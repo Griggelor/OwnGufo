@@ -2,7 +2,7 @@
 
 [Status](STATUS.md) · [Roadmap](ROADMAP.md) · [G63d und Änderungen in G64](G64.md) · [Paket](PORTABLE.md)
 
-Drei Startversuche unter Windows. Ein Nano-Prozess hat zwei Anfragen abgeschlossen. Die beiden anderen Prozesse endeten mit Code 2 im Studio-Adapter. Ihre Kurzprotokolle nennen weder das Modell noch die Werte der Optionen. Im Test waren laut Nutzer auch DeepSeek und Qwen4 dabei. Eine feste Zuordnung der Fehler zu den beiden Modellen ist anhand der Logs nicht möglich. Private Pfade, Anfragen und Rohprotokolle bleiben außerhalb des Repos.
+Der erste Feldtest umfasste drei Startversuche unter Windows. Ein Nano-Prozess hat zwei Anfragen abgeschlossen. Die beiden anderen Prozesse endeten mit Code 2 im Studio-Adapter. Ihre Kurzprotokolle nennen weder das Modell noch die Werte der Optionen. Im Test waren laut Nutzer auch DeepSeek und Qwen4 dabei. Eine feste Zuordnung der Fehler zu den beiden Modellen ist anhand der Logs nicht möglich. Der [zweite Nano-Lauf](#5-zweiter-nano-lauf) brachte vier weitere Antworten. Private Pfade, Anfragen und Rohprotokolle bleiben außerhalb des Repos.
 
 ## 1. Nano hat den residenten Pfad genommen
 
@@ -63,6 +63,27 @@ Für [Qwen4](../../docs/models/qwen4-35b-a3b.md) unterstützt G64 die zweiteilig
 
 Für [Flash Next](../../docs/models/qwen3.8-flash-next.md) alle vier Teile von `Qwen3.8-Flash-Next-UD-Q4_K_XL`, den dazugehörigen `mmproj-BF16.gguf` und vorzugsweise `Qwen3.8-Flash-Next-DFlash2-Q4_K_M.gguf` bereithalten. Alternativ unterstützt G64 `mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf`. Immer das erste Teil wählen. Kein vollständiger Umstieg vor erfolgreichen Modell-, Langkontext-, Bild- und Werkzeugtests.
 
-## 5. Nächste Messung
+## 5. Zweiter Nano-Lauf
 
-Gleicher Kurzchat mit identischem Modell, Kontext, Bildern und MTP. Zunächst in Studio explizit Temperatur 1, Top-k 0, Top-p 1, Min-p 0,005, Wiederholungsfaktor 1 sowie Presence und Frequency jeweils 0 setzen. Die alte Einstellung als zweite Variante getrennt messen. Prüfen, ob Studio die Werte tatsächlich weitergibt. Mindestens drei wechselnde Paare anstreben. Unter [G65](ROADMAP.md) danach gleiche Engine mit und ohne MTP bei gleichem Sampler vergleichen. Das Entfernen des Studio-Auto-Schalters schaltet MTP in G64 nicht zuverlässig ab. Ladeparameter und Nutzerinhalte nicht ungefiltert protokollieren.
+Nach der Anpassung der Samplingwerte in Studio lief dieselbe G64-Engine mit MTP. Der Start dauerte 18,533 s. Wieder meldet Nano `source=dedicated_vram mode=resident` und `allocation_fallback=0`. Bei 65.822 MiB Bedarf standen 97.959 MiB dediziert und 22.456 MiB auf dem Host zur Verfügung. Beim Ladeabschluss waren laut HIP 67.880 MiB belegt, 8 MiB weniger als zuvor. Die vier Chats endeten jeweils mit HTTP 200 und regulärem Stopp. Die vollständige Vorzählung stimmte viermal mit der Promptlänge überein.
+
+| Antwort | Frisch / übernommen | Ausgabe | TTFT in ms | Decode in Tokens/s | Draft angenommen | Ausgabe je Draft-Runde | Gufo in logischen Kernen | Gufo-CPU-ms je Ausgabetoken |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 5.763 / 0 | 472 | 2.998,5 | 44,8 | 198/484 (40,9 %) | 1,80 | 2,343 | 67,23 |
+| 2 | 9 / 6.235 | 457 | 62,8 | 76,8 | 303/423 (71,6 %) | 3,07 | 2,730 | 36,11 |
+| 3 | 9 / 6.701 | 407 | 61,6 | 122,1 | 330/378 (87,3 %) | 5,36 | 2,675 | 22,42 |
+| 4 | 317 / 7.117 | 336 | 277,9 | 136,0 | 280/297 (94,3 %) | 6,11 | 2,442 | 20,23 |
+
+**Durchsatz.** Der erste Prefill erreichte 1.945,6 Tokens/s. Die erste Antwort blieb mit 44,8 Tokens/s nahe den 45,5 des ersten Feldtests. Über alle vier Antworten ergeben sich rund 75,0 Tokens/s im Decode, über die drei Folgeantworten mit Live-Präfix rund 102,1. Dafür die 1.672 bzw. 1.200 Ausgabetokens durch die Summe der jeweiligen Decode-Zeiten teilen. Die Zeit je Antwort ergibt sich näherungsweise aus Ausgabelänge geteilt durch die gerundete Rate. Einschließlich Prefill ergeben sich über die vier HTTP-Laufzeiten rund 65,0 Ausgabetokens/s.
+
+**CPU.** Gufo verbrauchte 64,156 CPU-Sekunden in 25,786 s gemessener Chatzeit, entsprechend 2,49 logischen Kernen oder rechnerisch 7,8 % bei 32 logischen Prozessoren. Auf den Adapter entfielen 0,109 CPU-Sekunden. Alle CPU-Werte umfassen die gesamte Weiterleitung samt Prefill. Sie erlauben keine Aussage zur Lastspitze im Decode. Bei den Antworten 2 und 3 mit je neun frischen Positionen blieb die mittlere Last fast gleich. Die CPU-Zeit je ausgegebenem Token fiel von 36,11 auf 22,42 ms.
+
+**Einordnung.** Die 262, 149, 76 und 55 gezählten Draft-Runden entsprechen rechnerisch 40,21 / 39,94 / 43,86 / 44,92 ms pro Runde. Der [Runner](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/models/nemochonk_nano/nemochonk_runner.cpp#L1050-L1061) zählt nur Schritte mit Vorschlägen. Die gesamte Decode-Zeit je gezählter Runde enthält also auch andere Arbeit. Der hohe Durchsatz geht hier mit mehr Ausgabe pro Runde einher. Der Anteil von MTP und Kontexttreffern, die Platzierung des MTP-Kopfes sowie die CPU-Anteile von Planung, Sampling und HIP-Synchronisation bleiben offen. Die Daten liefern keinen Hinweis auf erneutes Experten-Streaming.
+
+`event=defaults` zeigt in beiden Läufen dieselben Startwerte, darunter Min-p 0,005. Damit lässt sich weder der aus Studio übermittelte Min-p-Wert noch der tatsächlich gewählte Samplingpfad belegen. Die Aufgaben und Antwortlängen unterscheiden sich. Der Spitzenwert von 136,0 bei 7.434 Promptpositionen ist kein belastbarer Wert für den 130k-Bildchat. Korrektheit und Wiederholungen lassen sich aus den Laufzeiten allein nicht beurteilen.
+
+## 6. Nächste Messung
+
+Den zurückgespulten Bildchat mit unveränderter Medienfolge zuerst kalt und dann mit wiederverwendetem Präfix messen. Vollständigkeit des Kontexts und der Antwort, Wiederholungen und Werkzeugwirkung prüfen. Für den Sampler-Vergleich dieselbe Aufgabe mit identischem Modell, Kontext, Bildern und MTP verwenden. Temperatur 1, Top-k 0, Top-p 1, Min-p 0,005 (bei Hundertstelschritten 0,01 gesondert kennzeichnen), Wiederholungsfaktor 1 sowie Presence und Frequency jeweils 0 gegen das frühere Profil testen. Mindestens drei wechselnde Paare anstreben.
+
+Unter [G65](ROADMAP.md) die effektiven Parameter je Anfrage, Auswahlpfad, Quelle der Vorschläge, CPU-Zeit je Phase und MTP-Zuteilung erfassen. Danach dieselbe Engine mit und ohne MTP bei gleichem Sampler vergleichen. Das Entfernen des Studio-Auto-Schalters schaltet MTP in G64 nicht zuverlässig ab. Ladeparameter und Nutzerinhalte nicht ungefiltert protokollieren.
