@@ -10,7 +10,9 @@ Nano soll im zurückgespulten Agentenverlauf um 130.000 Positionen einschließli
 - [Gufo über Lemonade](FIELD62.md) erreichte in einem Agentenlauf 2.048,9 / 55,8 bei 91.432 Positionen mit 7.162 frischen. Bei 118.911 Positionen waren es 1.984 / 49,4 mit 4.163 frischen und 805 Ausgabetokens. Sechs vorangegangene 400er im letzteren Verlauf und unterschiedlich große Anfragen machen eine Kürzung möglich. Ein kalter erfolgreicher 130k-Bildlauf ist weiterhin offen.
 - [Rulith](TRANSFER.md) bleibt Vergleichs- und Ideenquelle. Die eigene Gufo-Engine ist der aktive Weg. Wir ändern Studio nicht. Der bisherige Rulith-Ordner bleibt ein Rückweg für inkompatible Formate.
 
-## G64 · implementiert, Prüfung auf der 8060S offen
+## G64 · Windows-Bau bestanden, Prüfung auf der 8060S offen
+
+[Geprüftes Testpaket und Rückweg](PORTABLE.md) · [Testergebnisse](STATUS.md). Beim nächsten Lauf `event=studio_cpu` für Laden und Chat getrennt auswerten. Das neue Messfeld liefert Prozesszeit in mittleren logischen Kernen über das jeweilige Zeitfenster.
 
 1. **Speicherentscheidung und CPU.** [Prüfplan](G64.md#Abnahme-auf-dem-Zielgerät) mit dem Kurzchat ausführen. `source=dedicated_vram`, `mode=resident`, `allocation_fallback=0` und Wegfall der Experten-Intervalle bestätigen. Bei Streaming trotz freier Kapazität Budget und Bedarf einzeln erklären. Das Limit nicht blind anheben. CPU-Zeit, RAM, dedizierten und geteilten GPU-Speicher in allen Phasen vergleichen. Nach Entladen und erneutem Start nach verbleibender Belegung suchen.
 2. **Kontextvertrag.** In Studio die automatische Zählung mit und ohne Werkzeuge prüfen. `source=prepared` und korrekte Längen mit `input_tokens` abgleichen. HTTP 400, `context_length_exceeded`, zusätzliche Zählzeit und kleinere Ersatzanfragen erfassen. Die kurze Geschwindigkeitszeile mit dem HTTP-Abschluss vergleichen.

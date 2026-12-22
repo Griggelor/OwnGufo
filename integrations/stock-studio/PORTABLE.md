@@ -2,7 +2,27 @@
 
 Die [Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) erzeugt das vollständige ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
-## G63d · empfohlen für Studio
+## G64 · aktueller Test für die Radeon 8060S
+
+**[OwnGufo-Studio-G64 herunterladen](https://github.com/Griggelor/OwnGufo/actions/runs/51092380394/artifacts/17561816385)** · [Windows-Paketbau](https://github.com/Griggelor/OwnGufo/actions/runs/51092380394) · [Nativer Bau](https://github.com/Griggelor/OwnGufo/actions/runs/51078662506) · [Gerätetest](G64.md) · [Prüfstatus](STATUS.md)
+
+22.12.2026 · Das Paket enthält die neue eigene Engine, die Starter, das eingebettete Python, die vier Adaptermodule und alle Laufzeitbibliotheken. Zum Download der Actions-Artefakte bei GitHub anmelden. Das aktuelle Archiv ist laut GitHub bis zum 21.01.2027 vorgesehen. Nach Ablauf aus dem [Fork neu bauen](BUILD.md). Keine Gewichte enthalten.
+
+1. Modell entladen, beide ZIP-Ebenen in einen neuen Ordner entpacken und in unverändertem Studio dessen `hip` als benutzerdefinierten llama.cpp-Ordner auswählen. G63d unverändert als Rückweg behalten. Alte und neue Laufzeitdateien getrennt lassen.
+2. Nano UD-Q4_K_XL, Q8_0-MTP, BF16-Projektor, ein Slot, 262.144 Kontextpositionen und Spekulation Auto. [Detaillierte Einrichtung](README.md).
+3. Zuerst den identischen Kurzchat testen. `event=expert_placement`, `event=studio_speed` und `event=studio_cpu` im Protokoll suchen. Der erste G64-Feldnachweis ist offen.
+
+| Datei | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Actions-Download | 143505894 | `e3d4c5b7a32b52419ea21e7483f8922fc03278f665afab757e2a561bd38f9a89` |
+| `Gufo-Studio-G64-Windows-x64.zip` | 143505718 | `fcf7335263f47ec20d6e1569f4e2a197a8b2005e179b60a574baa5c0c47b5871` |
+| `hip/gufo/gufo.exe` | 42231808 | `bf2a359093c3db5b4d6256697fcc03270db9202610b28eabe767d879e48e790b` |
+
+[Engine 9886d5d1](https://github.com/Griggelor/OwnGufo/tree/9886d5d175e40cac27d8c199f3ec2a4427e64595) · [Paket und Starter 69a14094](https://github.com/Griggelor/OwnGufo/tree/69a1409496deb3dab9e664d4dbdc3a378fa2e055/integrations/stock-studio) · [Eingang und Digests](engine64.json)
+
+396 Dateien inklusive Manifest, davon 39 DLLs. Beide ZIP-Ebenen und alle 395 Manifest-Einträge nach dem Download geprüft. Die ausgelieferte EXE stimmt bytegenau mit dem nativen Build überein. Für reine Skriptänderungen ist dieses Vollpaket die [Bezugsrevision](adapter-base.txt). Das spätere kleine ZIP enthält nur die gegenüber dieser Basis geänderten Dateien unter `hip/runtime`.
+
+## G63d · Referenz und Rückweg
 
 **[OwnGufo-Studio-G63d herunterladen](https://github.com/Griggelor/OwnGufo/actions/runs/51073481578/artifacts/17551434506)** · [Windows-Prüflauf](https://github.com/Griggelor/OwnGufo/actions/runs/51073481578) · [Quellstand](https://github.com/Griggelor/OwnGufo/tree/12a70c87f31dcbce15ba4833fbc2d915b09b9801/integrations/stock-studio) · [Teststand](STATUS.md)
 
