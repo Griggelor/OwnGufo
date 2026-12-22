@@ -10,11 +10,11 @@ Nano soll im zurückgespulten Agentenverlauf um 130.000 Positionen einschließli
 - [Gufo über Lemonade](FIELD62.md) erreichte in einem Agentenlauf 2.048,9 / 55,8 bei 91.432 Positionen mit 7.162 frischen. Bei 118.911 Positionen waren es 1.984 / 49,4 mit 4.163 frischen und 805 Ausgabetokens. Sechs vorangegangene 400er im letzteren Verlauf und unterschiedlich große Anfragen machen eine Kürzung möglich. Ein kalter erfolgreicher 130k-Bildlauf ist weiterhin offen.
 - [Rulith](TRANSFER.md) bleibt Vergleichs- und Ideenquelle. Die eigene Gufo-Engine ist der aktive Weg. Wir ändern Studio nicht. Der bisherige Rulith-Ordner bleibt ein Rückweg für inkompatible Formate.
 
-## G64 · Windows-Bau bestanden, Prüfung auf der 8060S offen
+## G64 · Nano-Kurzchat auf der 8060S bestanden, weitere Prüfungen offen
 
-[Geprüftes Testpaket und Rückweg](PORTABLE.md) · [Testergebnisse](STATUS.md). Beim nächsten Lauf `event=studio_cpu` für Laden und Chat getrennt auswerten. Das neue Messfeld liefert Prozesszeit in mittleren logischen Kernen über das jeweilige Zeitfenster.
+[Geprüftes Testpaket und Rückweg](PORTABLE.md) · [Testergebnisse](STATUS.md). [Feldbefund vom 23.12.2026](FIELD64.md). Beide Nano-Anfragen endeten regulär. Die Hauptgewichte sind resident, die mittlere Rundendauer liegt wie bei G63d um 47,6 ms im ersten Chat. Der Leistungssprung steht aus.
 
-1. **Speicherentscheidung und CPU.** [Prüfplan](G64.md#Abnahme-auf-dem-Zielgerät) mit dem Kurzchat ausführen. `source=dedicated_vram`, `mode=resident`, `allocation_fallback=0` und Wegfall der Experten-Intervalle bestätigen. Bei Streaming trotz freier Kapazität Budget und Bedarf einzeln erklären. Das Limit nicht blind anheben. CPU-Zeit, RAM, dedizierten und geteilten GPU-Speicher in allen Phasen vergleichen. Nach Entladen und erneutem Start nach verbleibender Belegung suchen.
+1. **Speicherentscheidung und CPU.** Im Kurzchat bestätigt sind `source=dedicated_vram`, `mode=resident`, `allocation_fallback=0` und der Wegfall der Experten-Cache-Intervalle. Offen sind CPU-Zeit je Phase, die physische Speicherbelegung im laufenden Decode und die Freigabe nach Entladen.
 2. **Kontextvertrag.** In Studio die automatische Zählung mit und ohne Werkzeuge prüfen. `source=prepared` und korrekte Längen mit `input_tokens` abgleichen. HTTP 400, `context_length_exceeded`, zusätzliche Zählzeit und kleinere Ersatzanfragen erfassen. Die kurze Geschwindigkeitszeile mit dem HTTP-Abschluss vergleichen.
 3. **Qualität und Wirkung.** Kurze Bildfrage, Wechsel zum Text, zweites Bild, Abbruch, Rückspulen und Folgefrage. Werkzeugtest über isolierte Instanz mit mehrzeiligem, verschachteltem JSON, Bindestrich im Namen und Rechenzeichen im Inhalt getrennt. Bestehende Felder erhalten und nach simuliert verlorener Antwort vor jedem weiteren Versuch unabhängig zurücklesen. Genau eine Wirkung und intakte nächste Runde. Keine produktiven Schreibtests.
 4. **Langkontext.** 16k, 64k und 131.072 frische Textpositionen, 131.072 übernommene plus 2.048 neue, dann den realen Verlauf mit neun Bildern und denselben Kontrollfragen zu frühen und späten Informationen. Kalt, laufender Präfix und RAM-Wiederherstellung separat ausweisen. Echte Positionen, Medienfolge, Zählkosten, TTFT ab erstem Versuch, Prefill, Decode, akzeptierte Vorschläge, Runden, Gesamtzeit und bestätigte Antwort erfassen.
@@ -23,7 +23,14 @@ Für die Ursachenanalyse dieselbe G64-Engine nativ automatisch und mit erzwungen
 
 ## G65 · fester Bestandteil nach dem G64-Feldtest
 
-**Ein Adapter für Original-Gufo, OwnGufo und kompatible experimentelle Builds.** Nach Auswertung des G64-Tests auf der 8060S die [Austauschbarkeit der Engine](#engine-separat-aktualisieren) unabhängig vom gemessenen Leistungsengpass umsetzen. Das G64-Testpaket bleibt für den Vergleich unverändert.
+**Ein Adapter für Original-Gufo, OwnGufo und kompatible experimentelle Builds.** Entsprechend der G64-Auswertung die [Austauschbarkeit der Engine](#engine-separat-aktualisieren) unabhängig vom gemessenen Leistungsengpass umsetzen. Das G64-Testpaket bleibt für den Vergleich unverändert.
+
+### Prioritäten aus den drei Feldprotokollen
+
+1. **Platzierung sichtbar machen.** Für MTP den echten Bytebedarf, freien HIP- und dedizierten Speicher vor dem Versuch, gewählten und tatsächlich verwendeten Allokator und etwaigen Fallback protokollieren. Vision, Sitzungszustand und temporären Speicher separat erfassen. Windows-Budget und Nutzung während des Decodes stichprobenartig prüfen. Geräteauskunft an Studio und native Messung hinsichtlich des geteilten Anteils vergleichen. Eigene Host-Checkpoints weiter ausweisen.
+2. **CPU-Ursache trennen.** Prozesszeit für Prefill und Decode, wirksames Sampling einschließlich Strafen, Auswahl auf Gerät oder Host, kopierte Logit-Zeilen und Bytes, MTP gegen Lookup sowie Synchronisationszeiten differenziert messen. Diagnosezähler ohne zusätzliche Synchronisation im Normalbetrieb. Die Zeitanteile nicht als additive Wartezeit behandeln. Mit/ohne MTP und mit beiden Samplerprofilen einzeln vergleichen. Keine produktiven Einstellungen ungefragt überschreiben.
+3. **Startabbrüche.** Vor dem Abbruch datensparsam Modellfamilie, ausgewähltes Teil, Quantisierung und erlaubte Werte der beiden Schalter erfassen. Herkunft nur bei verfügbarer Evidenz angeben. `--load-mode` und `--lazy-mode` nach Bedeutung und Engine-Fähigkeiten behandeln. Keine still verworfenen expliziten Benutzervorgaben. Qwen4 und Flash Next anhand der Modellmanifeste prüfen. DeepSeek als separates Profil mit eigener Streaming- und Drafterlogik untersuchen. Ohne passende Variante präzise Diagnose erhalten.
+4. **Kontext.** Vorzählung, Promptlänge vor und nach Ausrichtung am Live-Verlauf und tatsächlich übernommenen Präfix vergleichen. Für die beobachteten 8.203 gegenüber 8.205 Positionen die Ursache vor einer Korrektur nachweisen.
 
 ### Abnahmekriterien für den Engine-Wechsel
 

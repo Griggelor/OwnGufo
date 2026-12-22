@@ -1,4 +1,4 @@
-# OwnGufo · Stand 22.12.2026
+# OwnGufo · Stand 23.12.2026
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
@@ -10,7 +10,8 @@
 - **[Nativer Windows-Bau bestanden](https://github.com/Griggelor/OwnGufo/actions/runs/51078662506).** [Engine 9886d5d1](https://github.com/Griggelor/OwnGufo/tree/9886d5d175e40cac27d8c199f3ec2a4427e64595), HIP für gfx1151. Kapazitätstest, Kompilierung, Windows-Anwendungsprüfungen, Paketvalidierung und Digest erfolgreich. Der Workflow verwendete den Teil `bundle`. Die vollständigen separaten CPU- und Rust-Suiten wurden nicht ausgeführt.
 - **[Windows-Paket bestanden](https://github.com/Griggelor/OwnGufo/actions/runs/51092380394).** 34 Tests einschließlich CPU-Zeitabfrage unter Windows, fünf isolierte MCP-Szenarien, CLI der eigenen Engine sowie zwölf weitere Prüfungen mit gepackten Startern und simuliertem Modellserver. Die Kurzzeile `event=studio_cpu` erschien für Lade- und Chatintervalle. Die Testprozesse liefern keine Aussage zur Last der realen Inferenz.
 - **[Auslieferung geprüft](PORTABLE.md).** Nach erneutem Download beide ZIP-Prüfsummen, 395 Manifest-Einträge und Identität der Engine bestätigt. Ordnerwahl und zwölf Startkombinationen aus unverändertem Studio-Code bestanden. Die lokale Probe des Skriptpakets lieferte nur das geänderte Modul und verweigerte einen Stand mit zusätzlicher Änderung im Engine-Quellbaum. Der erste reguläre Skriptversand steht noch aus.
-- **Auf der 8060S offen.** G64-Modellstart, tatsächlich gewähltes Budget, CPU-Zeit, Tokenzählung, Geschwindigkeit, Vision, langer Agentenlauf und überprüfte Werkzeugwirkung. [Reihenfolge und Erfolgskriterien](ROADMAP.md).
+- **[G64 im Feld am 23.12.](FIELD64.md)** Nano startete mit `dedicated_vram`, `resident` und `allocation_fallback=0`. Erster Chat 1.963,0 / 45,5 Tokens/s bei 7.535 neuen Positionen. 2,181 mittlere logische Kerne für Gufo und 0,005 für den Adapter. Folgechat 37,5 Tokens/s bei 8.200 übernommenen Positionen. Beide HTTP 200. Die beiden anderen Startversuche endeten bereits in der Profil- bzw. Argumentprüfung.
+- **Noch offen.** MTP-Allokation, CPU-Zeit im Decode, effektives Sampling, zwei Positionen Differenz bei der Folgeanfrage, eindeutige Startdiagnose je Profil, tatsächliche Bild- und Werkzeugwirkung sowie 130k-Leistung. [Reihenfolge und Erfolgskriterien](ROADMAP.md).
 
 ## Historie bis G63d
 

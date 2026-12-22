@@ -10,7 +10,7 @@ Die [Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions?query=branch
 
 1. Modell entladen, beide ZIP-Ebenen in einen neuen Ordner entpacken und in unverändertem Studio dessen `hip` als benutzerdefinierten llama.cpp-Ordner auswählen. G63d unverändert als Rückweg behalten. Alte und neue Laufzeitdateien getrennt lassen.
 2. Nano UD-Q4_K_XL, Q8_0-MTP, BF16-Projektor, ein Slot, 262.144 Kontextpositionen und Spekulation Auto. [Detaillierte Einrichtung](README.md).
-3. Zuerst den identischen Kurzchat testen. `event=expert_placement`, `event=studio_speed` und `event=studio_cpu` im Protokoll suchen. Der erste G64-Feldnachweis ist offen.
+3. Zuerst den identischen Kurzchat testen. `event=expert_placement`, `event=studio_speed` und `event=studio_cpu` im Protokoll suchen. Der [erste G64-Feldtest](FIELD64.md) bestätigt den residenten Pfad für Nano. Die Prüfung weiterer Modelle ist noch offen.
 
 | Datei | Bytes | SHA-256 |
 | --- | ---: | --- |
