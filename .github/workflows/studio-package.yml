@@ -1,0 +1,74 @@
+name: OwnGufo Studio full package
+on:
+  push:
+    branches: [studio]
+    paths:
+      - '.github/workflows/studio-package.yml'
+      - 'integrations/stock-studio/engine64.json'
+      - 'integrations/stock-studio/package.py'
+      - 'integrations/stock-studio/host.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checks:
+    uses: ./.github/workflows/studio-checks.yml
+  portable:
+    needs: checks
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the native workflow, source and digest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pin=integrations/stock-studio/engine64.json
+          id=$(jq -r .artifact_id "$pin")
+          source=$(jq -r .commit "$pin")
+          run=$(jq -r .run_id "$pin")
+          sha=$(jq -r .sha256 "$pin")
+          [[ "$id" =~ ^[0-9]+$ && "$run" =~ ^[0-9]+$ ]]
+          [[ "$source" =~ ^[0-9a-f]{40}$ && "$sha" =~ ^[0-9a-f]{64}$ ]]
+          repo="$GITHUB_REPOSITORY"
+          artifact="repos/$repo/actions/artifacts/$id"
+          gh api "$artifact" > artifact.json
+          jq -e --arg r "$run" --arg s "$source" --arg d "sha256:$sha" '
+            .expired == false and .digest == $d and .workflow_run.head_sha == $s and
+            (.workflow_run.id | tostring) == $r' artifact.json
+          gh api "repos/$repo/actions/runs/$run" > run.json
+          jq -e --arg s "$source" '.head_sha == $s and .conclusion == "success" and
+            .head_branch == "studio" and .path == ".github/workflows/studio-portable.yml"' run.json
+          echo "ARCHIVE=$artifact/zip" >> "$GITHUB_ENV"
+          echo "ENGINE=$source" >> "$GITHUB_ENV"
+          echo "DIGEST=$sha" >> "$GITHUB_ENV"
+          echo "OwnGufo $source, archive $id, SHA-256 $sha" >> "$GITHUB_STEP_SUMMARY"
+      - name: Download the validated engine bundle
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "%ARCHIVE%" > engine.zip
+          if errorlevel 1 exit /b 1
+      - name: Compile both hosts and check packaged adapter, real engine CLI and hashes
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          python -u integrations/stock-studio/package.py engine.zip "%DIGEST%" "%ENGINE%" final
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: OwnGufo-Studio-G64
+          path: final/Gufo-Studio-G64-Windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

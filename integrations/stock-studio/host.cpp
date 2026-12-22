@@ -46,7 +46,7 @@ int wmain(int argc, wchar_t **argv) {
         || !AddDllDirectory(runtime.c_str())) return 3;
     auto dll = LoadLibraryExW((runtime / "python314.dll").c_str(), nullptr,
                                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!dll) { std::cerr << "G63: missing Python runtime\n"; return 4; }
+    if (!dll) { std::cerr << "OwnGufo missing Python runtime\n"; return 4; }
     auto run = reinterpret_cast<int (*)(int,wchar_t**)>(GetProcAddress(dll, "Py_Main"));
     if (!run) return 5;
     int rc = run(static_cast<int>(values.size()), av.data());

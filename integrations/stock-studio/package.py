@@ -14,8 +14,6 @@ import pack_gufo
 PY = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
 PY_SHA = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 SOURCE = Path(__file__).parent.resolve()
-REFERENCE = "0c2b9356f51c1a3fa84124d604e5b51604bdd6fa"
-REFERENCE_SHA = "9f4234ceb876d2a1e820a52972aef0dcc395e953be1ff92933bdf8f8abb76f42"
 MODULES = ("bridge.py", "gufo_model.py", "vision.py", "win_guard.py")
 
 
@@ -64,7 +62,7 @@ def check_windows(top, work, revision):
     native = hip / "gufo" / "gufo.exe"
     for cmd, required in [
         ([server, "--help"], ["--spec-default", "--mmproj", "--chat-template-kwargs"]),
-        ([server, "--version"], ["G63d", revision[:12]]),
+        ([server, "--version"], ["G64", revision[:12]]),
         ([native, "serve", "llm", "--help"], ["--mtp-model", "--dflash-model", "--mmproj", "--sessions"]),
     ]:
         out = subprocess.run(cmd, check=True, capture_output=True, timeout=45, cwd=cmd[0].parent)
@@ -93,12 +91,21 @@ def main(archive, sha, engine_revision, work):
     hip = top / "hip"
     runtime = hip / "runtime"
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SOURCE, text=True).strip()
-    if engine_revision == REFERENCE:
-        if sha != REFERENCE_SHA:
-            raise RuntimeError("Unexpected reference archive")
-    elif engine_revision != revision:
-        raise RuntimeError("Native engine and adapter must use the same revision")
+    pin = json.loads((SOURCE / "engine64.json").read_text(encoding="utf-8"))
+    if (engine_revision, sha) != (pin["commit"], pin["sha256"]):
+        raise RuntimeError("Engine source/digest mismatch")
+    subprocess.run(["git", "diff", "--exit-code", "--stat", engine_revision, revision, "--",
+                    ".", ":(exclude)integrations/stock-studio/**", ":(exclude).github/workflows/studio-*.yml",
+                    ":(exclude)*.md"], check=True, cwd=SOURCE.parents[1])
     stage_engine(archive, sha, top, SOURCE.parents[1])
+    image = (hip / "gufo/gufo.exe").read_bytes()
+    if hashlib.sha256(image).hexdigest() != pin["exe_sha256"]:
+        raise RuntimeError("Engine executable mismatch")
+    # Release builds can inline the short query comparison as two overlapping words.
+    for marker in (b"event=expert_placement build=G64", b"event=studio_speed", b"chat tokens unavailable"):
+        if marker not in image:
+            raise RuntimeError("Missing G64 native marker " + repr(marker))
+    print("G64 native markers PASS", digest(hip / "gufo/gufo.exe"))
     runtime.mkdir()
     embedded = work / "python.zip"
     urllib.request.urlretrieve(PY, embedded)
@@ -126,11 +133,12 @@ def main(archive, sha, engine_revision, work):
     files = hashes(top)
     if any("fake_backend" in f or "test folder" in f or "__pycache__" in f for f in files):
         raise RuntimeError("Test files leaked into the payload")
-    info = dict(adapter=revision, adapter_repository="Griggelor/OwnGufo", upstream=engine_revision,
+    info = dict(adapter=revision, adapter_repository="Griggelor/OwnGufo", engine=engine_revision,
+                engine_repository="Griggelor/OwnGufo", native_build=pin,
                 gufo_validation_sha256=sha, python_zip_sha256=PY_SHA, sha256=files)
     manifest = top / "manifest.json"
     manifest.write_text(json.dumps(info, indent=2), encoding="utf-8")
-    bundle = work / "Gufo-Studio-G63d-Windows-x64.zip"
+    bundle = work / "Gufo-Studio-G64-Windows-x64.zip"
     expected = dict(files, **{"manifest.json": digest(manifest)})
     with ZipFile(bundle, "x", ZIP_DEFLATED, compresslevel=5) as z:
         for name in sorted(expected):
@@ -142,7 +150,7 @@ def main(archive, sha, engine_revision, work):
             with z.open(name) as part:
                 if hashlib.file_digest(part, "sha256").hexdigest() != value:
                     raise RuntimeError(name)
-    print("G63d VERIFIED", digest(bundle), bundle.stat().st_size, len(expected), revision)
+    print("G64 VERIFIED", digest(bundle), bundle.stat().st_size, len(expected), revision)
 
 
 if __name__ == "__main__":
