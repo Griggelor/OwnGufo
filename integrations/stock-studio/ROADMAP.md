@@ -19,9 +19,20 @@ Nano soll im zurückgespulten Agentenverlauf um 130.000 Positionen einschließli
 3. **Qualität und Wirkung.** Kurze Bildfrage, Wechsel zum Text, zweites Bild, Abbruch, Rückspulen und Folgefrage. Werkzeugtest über isolierte Instanz mit mehrzeiligem, verschachteltem JSON, Bindestrich im Namen und Rechenzeichen im Inhalt getrennt. Bestehende Felder erhalten und nach simuliert verlorener Antwort vor jedem weiteren Versuch unabhängig zurücklesen. Genau eine Wirkung und intakte nächste Runde. Keine produktiven Schreibtests.
 4. **Langkontext.** 16k, 64k und 131.072 frische Textpositionen, 131.072 übernommene plus 2.048 neue, dann den realen Verlauf mit neun Bildern und denselben Kontrollfragen zu frühen und späten Informationen. Kalt, laufender Präfix und RAM-Wiederherstellung separat ausweisen. Echte Positionen, Medienfolge, Zählkosten, TTFT ab erstem Versuch, Prefill, Decode, akzeptierte Vorschläge, Runden, Gesamtzeit und bestätigte Antwort erfassen.
 
-Für die Ursachenanalyse dieselbe G64-Engine nativ automatisch und mit erzwungenem Streaming vergleichen. Den Studio-Weg separat mit dem Direktzugriff auf die gleiche Engine messen. Studio „Aus“ ist beim Adapter keine Kontrolle ohne MTP. Modell, Quantisierung, Projektor, MTP, Sampler, Seed, Temperaturzustand und Antwortaufgabe konstant halten. Mindestens drei wechselnde Paare mit Median und Streuung anstreben. Diagnose mit Synchronisation vom normalen Durchsatzlauf trennen. Die Auswahl der nächsten Arbeit folgt den Ergebnissen.
+Für die Ursachenanalyse dieselbe G64-Engine nativ automatisch und mit erzwungenem Streaming vergleichen. Den Studio-Weg separat mit dem Direktzugriff auf die gleiche Engine messen. Studio „Aus“ ist beim Adapter keine Kontrolle ohne MTP. Modell, Quantisierung, Projektor, MTP, Sampler, Seed, Temperaturzustand und Antwortaufgabe konstant halten. Mindestens drei wechselnde Paare mit Median und Streuung anstreben. Diagnose mit Synchronisation vom normalen Durchsatzlauf trennen. Die Auswahl der Leistungsoptimierungen folgt den Ergebnissen.
 
-## G65 · nach dem Engpass entscheiden
+## G65 · fester Bestandteil nach dem G64-Feldtest
+
+**Ein Adapter für Original-Gufo, OwnGufo und kompatible experimentelle Builds.** Nach Auswertung des G64-Tests auf der 8060S die [Austauschbarkeit der Engine](#engine-separat-aktualisieren) unabhängig vom gemessenen Leistungsengpass umsetzen. Das G64-Testpaket bleibt für den Vergleich unverändert.
+
+### Abnahmekriterien für den Engine-Wechsel
+
+1. Bei entladenem Modell nur den vollständigen Ordner `hip/gufo/` einschließlich passender Bibliotheken und Daten austauschen. Studio, Ordnerwahl, Starter und Adapterskripte bleiben unverändert. Auch der Rückwechsel muss funktionieren.
+2. Beim Start die tatsächlich geladene Engine und die unterstützten Funktionen erkennen. Im Log die ermittelte Version, den gewählten Zählpfad und verfügbare Diagnosefunktionen ausweisen. Bei unbekannter Revision den Dateihash zur Identifikation verwenden. Keine alte Paketkennung als laufende Engine melden.
+3. Wo verfügbar die vorbereiteten Token-IDs des Forks verwenden. Für Original-Gufo einen getesteten Standardpfad für das Rendern und Zählen bereitstellen. Die fehlende Erweiterung allein darf keinen HTTP 502 verursachen. Keine erfundenen IDs oder stillen Nullwerte. Bei tatsächlich inkompatiblen Builds die fehlende Voraussetzung verständlich benennen.
+4. Mit demselben Adapter Original und Fork sowie einen experimentellen Build prüfen. Startargumente, Bereitschaft, Modellprofile, Tokenzählung mit und ohne Werkzeuge, Bildchat, Streaming und Abbruch abdecken. Die Zählung mit der nativen Eingabelänge vergleichen. Auf OwnGufo zusätzlich VRAM-Entscheidung und Durchsatzzeile kontrollieren.
+
+### G65 · Leistungsoptimierungen nach dem gemessenen Engpass auswählen
 
 | Befund | Nächster isolierter Versuch | Entscheidungskriterium |
 | --- | --- | --- |
@@ -40,7 +51,7 @@ G64 verwendet die [Gufo-Basis 131bc866](https://github.com/Griggelor/OwnGufo/tre
 
 - **Kompatibler OwnGufo-Bau.** Die Engine läuft in einem separaten Prozess. Für einen isolierten Vergleich das Modell entladen, den Paketordner kopieren und darin `hip/gufo` als geschlossene Einheit mit EXE, DLLs, Kerneln und Daten ersetzen. Den Starter und `hip/runtime` beibehalten. Die Revision in `hip/runtime/gufo-revision.txt` stammt aus dem Paket. Bei manuellem Austausch bleibt sie ohne Anpassung auf dem alten Stand. Manifest und Prüfsummen gelten nur für das Originalpaket. Für die reguläre Auslieferung gilt [BUILD.md](BUILD.md).
 - **Original-Gufo.** Der [G64-Adapter](bridge.py) fordert `/apply-template?studio_tokens=1` an. Der [geprüfte Originalstand](https://github.com/Griggelor/OwnGufo/blob/131bc8661ccd354501b6108d88219832ca7b773f/src/serving/api/openai_chat.cpp) lieferte vor dem G64-Patch nur den Prompt. Fehlen die Token-IDs bei einer HTTP-200-Antwort, meldet der Adapter HTTP 502 mit `invalid_template`. [Der isolierte Vertragstest](test_bridge.py) bestätigt diesen Fall. Ein erfolgreicher Start allein reicht nicht. Eigene Speicherregel und native Kurzzeile sind ebenfalls an den Engine-Bau gebunden. `Gufo-Direct.exe` umgeht die HTTP-Übersetzung. Kompatible Startargumente und Laufzeitdateien bleiben dafür Voraussetzung.
-- **Nächster Schritt für austauschbare Engines.** Fähigkeiten zur Laufzeit erkennen und die tatsächliche Engine-Version ausweisen. Bei fehlender Erweiterung einen separat getesteten Standardpfad für das Rendern und Zählen bereitstellen. Keine erfundenen Token-IDs oder stillen Nullwerte. Original und Fork jeweils mit CLI, Bereitschaft, Modellprofilen, Zählung, Bildern, Werkzeugen und Streaming prüfen. Eine verifizierte Lieferung nur des Engine-Ordners einschließlich passender Revisions- und Hashangaben bleibt eine Option.
+- **Geplant für G65.** Die [Abnahmekriterien für den Engine-Wechsel](#abnahmekriterien-für-den-engine-wechsel) gelten nach dem G64-Feldtest. Eine separate Auslieferung des Engine-Ordners mit Revisions- und Hashangaben bleibt eine Option.
 
 ## Weitere Modelle und Upstream
 
