@@ -1,5 +1,7 @@
 # Gufo: The ***Open Source*** AMD Ryzen AI engine
 
+**OwnGufo · Windows / Unsloth Studio** · [Start](integrations/stock-studio/README.md) · [Testpaket](integrations/stock-studio/PORTABLE.md) · [Status](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Build](integrations/stock-studio/BUILD.md)
+
 <p align="center">
   <img src="assets/gufo-logo.jpg" alt="Gufo logo" width="180">
 </p>

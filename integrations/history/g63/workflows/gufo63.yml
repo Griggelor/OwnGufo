@@ -1,0 +1,75 @@
+name: G63 Gufo for unmodified Studio
+on:
+  push:
+    branches: [test62-strix]
+    paths: ['gufo63/**', '.github/workflows/gufo63.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Component, lifecycle and stock HTTP checks
+        shell: pwsh
+        run: |
+          python -m unittest discover -s gufo63 -v
+          if ($LASTEXITCODE) {throw 'unit tests failed'}
+          python -I verification/test61/mcp61.py
+          if ($LASTEXITCODE) {throw 'MCP replay failed'}
+      - name: Compile x64 hosts and test isolated packaged transport before assembly
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          python -u gufo63/package.py
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Gufo-Studio-G63-Windows-x64
+          path: |
+            release63/Gufo-Studio-G63-Windows-x64.zip
+            release63/G63.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Preserve upstream ancestry and verify independent Git fork
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q gufo
+          git -C gufo remote add upstream https://github.com/gufo-org/gufo.git
+          git -C gufo fetch --no-tags upstream 0c2b9356f51c1a3fa84124d604e5b51604bdd6fa
+          git -C gufo switch -c studio-g63 FETCH_HEAD
+          git -C gufo merge-base --is-ancestor 56c030988aa6c470e803e78d71e1fc2dc9abb198 HEAD
+          mkdir -p gufo/integrations/stock-studio
+          cp gufo63/*.{py,cpp,md} gufo/integrations/stock-studio/
+          git -C gufo add -f integrations/stock-studio
+          git -C gufo -c user.name='G63 integration build' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add stock Studio Windows adapter and baseline comparison from $GITHUB_SHA"
+          git -C gufo bundle create ../Gufo-Studio-G63.bundle refs/heads/studio-g63
+          git -C gufo bundle verify ../Gufo-Studio-G63.bundle
+          git clone -q -b studio-g63 Gufo-Studio-G63.bundle checked
+          git -C checked fsck --full --no-dangling
+          git -C checked diff --exit-code HEAD^ HEAD -- . ':(exclude)integrations/stock-studio'
+          git -C checked log -2 --oneline
+          sha256sum Gufo-Studio-G63.bundle
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: G63-Gufo-Git-source
+          path: Gufo-Studio-G63.bundle
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

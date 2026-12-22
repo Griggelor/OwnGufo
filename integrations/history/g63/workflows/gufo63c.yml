@@ -1,0 +1,53 @@
+name: G63c OwnGufo stock Studio launch
+on:
+  push:
+    branches: [test62-strix]
+    paths: ['.github/workflows/gufo63c.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: Griggelor/OwnGufo
+          ref: d529a9391060cc3b6d5700e3ab38b713c5d344f2
+          path: own
+          persist-credentials: false
+      - name: Check stock launch arguments, lifecycle and isolated tool operations
+        shell: cmd
+        run: |
+          python -m unittest discover -s own/integrations/stock-studio -v
+          if errorlevel 1 exit /b 1
+          python -I verification/test61/mcp61.py
+          if errorlevel 1 exit /b 1
+      - name: Fetch complete G63b runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: cmd
+        run: |
+          gh api repos/Griggelor/Qwen4-Rulith/actions/artifacts/17550881801/zip > g63b.zip
+          if errorlevel 1 exit /b 1
+      - name: Run both packaged launchers with a synthetic child and verify real CLI and archive
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          python -u own/integrations/stock-studio/package_63c.py g63b.zip final
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Gufo-Studio-G63c
+          path: final/Gufo-Studio-G63c-Windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

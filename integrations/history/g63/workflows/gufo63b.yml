@@ -1,0 +1,36 @@
+name: G63b Gufo with the upstream long context fix
+on:
+  push:
+    branches: [test62-strix]
+    paths: ['verification/analysis62/gufo63_corrected.py', '.github/workflows/gufo63b.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch verified upstream validation and local release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: cmd
+        run: |
+          gh api repos/gufo-org/gufo/actions/artifacts/17545885841/zip > upstream.zip
+          if errorlevel 1 exit /b 1
+          gh api repos/Griggelor/Qwen4-Rulith/actions/artifacts/17549701900/zip > stable.zip
+          if errorlevel 1 exit /b 1
+      - name: Inspect exact manifests, run native CLI, assemble and verify
+        shell: pwsh
+        run: python -I verification/analysis62/gufo63_corrected.py stable.zip upstream.zip final
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Gufo-Studio-G63b
+          path: final/Gufo-Studio-G63b-Windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

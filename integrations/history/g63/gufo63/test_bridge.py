@@ -1,0 +1,174 @@
+from contextlib import contextmanager
+import http.client
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+import bridge as b
+import gufo_model as g
+
+HERE = Path(__file__).parent.resolve()
+TOKEN = "temporary-synthetic-test"
+AUTH = {"Authorization": "Bearer " + TOKEN}
+ARGS = {"config": {"state": "Über\n{{ a - b }}\n\"W\"\\x", "flags": [False, 3]}}
+TOOLS = [{"type": "function", "function": {"name": "mock-update", "parameters": {"type": "object"}}}]
+BODY = {"messages": [
+    {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}}]},
+    {"role": "assistant", "tool_calls": [{"id": "test-id", "type": "function",
+     "function": {"name": "mock-update", "arguments": json.dumps(ARGS, ensure_ascii=False)}}]},
+    {"role": "tool", "tool_call_id": "test-id", "content": "ok"}],
+    "tools": TOOLS, "tool_choice": "auto", "top_p": 1.0, "min_p": 0.005, "temperature": 1,
+    "return_progress": True, "stream_options": {"include_usage": True}}
+
+
+def fetch(port, path, body=None, headers=AUTH):
+    conn = http.client.HTTPConnection(b.HOST, port, timeout=5)
+    try:
+        conn.request("GET" if body is None else "POST", path,
+                     None if body is None else b.encode(body), headers)
+        res = conn.getresponse()
+        return res.status, res.read()
+    finally:
+        conn.close()
+
+
+@contextmanager
+def launch(direct=False, via_env=False, profile=g.PROFILES[0]):
+    packed = os.environ.get("TEST_G63_PACKED")
+    with tempfile.TemporaryDirectory(prefix="G63 local ") as tmp:
+        base = Path(tmp)
+        port_reservation = socket.socket()
+        port_reservation.bind((b.HOST, 0))
+        port = port_reservation.getsockname()[1]
+        key = base / "key"
+        key.write_text(TOKEN, encoding="utf-8")
+        pieces = [profile.first.replace("00001", f"{i:05d}") for i in
+                  range(1, (4 if profile.name == "gufo-flash-next" else 2) + 1)]
+        for file in (*pieces, profile.dflash or profile.mtp, g.MMPROJ):
+            (base / file).write_bytes(b"GGUF")
+        if packed:
+            cmd = [str(Path(packed) / ("Gufo-Direct.exe" if direct else "llama-server.exe"))]
+        else:
+            # Exercise the actual process manager with a synthetic child on Linux and Windows.
+            (base / "gufo.exe").touch()
+            code = ("import sys,pathlib; sys.path.insert(0,sys.argv[1]); import bridge as b;"
+                    "orig=b.command; b.command=lambda *a:[sys.executable,sys.argv[2]]+orig(*a)[1:];"
+                    "\ntry: sys.exit(b.main(sys.argv[4:],pathlib.Path(sys.argv[3])))"
+                    "\nexcept KeyboardInterrupt: sys.exit(130)")
+            cmd = [sys.executable, "-c", code, str(HERE), str(HERE / "fake_backend.py"), str(base)]
+            if direct:
+                cmd.append("--direct")
+        cmd.extend(["-m", str(base / profile.first), "--port", str(port), "--parallel", "1",
+                    "-c", "262144", "--fit", "off", "-ngl", "-1",
+                    "--batch-size", "2048", "--ubatch-size", "512", "--mmproj", str(base / g.MMPROJ)])
+        if profile == g.PROFILES[0]:
+            cmd.extend(["--alias", "test-nano"])
+        env = os.environ.copy()
+        env.pop("LLAMA_API_KEY", None)
+        if via_env:
+            env["LLAMA_API_KEY"] = TOKEN
+        elif not direct:
+            cmd.extend(["--api-key-file", str(key)])
+        port_reservation.close()
+        proc = subprocess.Popen(cmd, cwd=base, env=env)
+        try:
+            for _ in range(160):
+                if proc.poll() is not None:
+                    raise AssertionError(f"Child failed {proc.returncode}")
+                try:
+                    if fetch(port, "/ready" if direct else "/health", headers={})[0] == 200:
+                        break
+                except OSError:
+                    pass
+                time.sleep(.05)
+            else:
+                raise AssertionError("Startup timeout")
+            yield port
+        finally:
+            if os.name == "nt":
+                proc.kill()
+            else:
+                proc.send_signal(__import__("signal").SIGINT)
+            proc.wait(timeout=10)
+        for _ in range(100):
+            with socket.socket() as sock:
+                if sock.connect_ex((b.HOST, port)):
+                    break
+            time.sleep(.05)
+        else:
+            raise AssertionError("Listener survived shutdown")
+
+
+class BridgeTests(unittest.TestCase):
+    def test_bad_launch(self):
+        for args in (["--parallel", "2"], ["--host", "0.0.0.0"], ["--nonsense"],
+                     ["-ngl", "0"], ["--no-mmproj-auto"], ["-c", "-42"]):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                b.parse(["--port", "9011"] + args)
+        with patch.dict(os.environ, {}, clear=True), self.assertRaises(ValueError):
+            b.get_key(b.parse(["--port", "9011"]))
+
+    def test_readiness(self):
+        service = type("Service", (), {"args": b.parse(["--port", "1234", "--alias", "nano"])})
+        for alias, ctx, modes in [("bad", 262144, ["text", "image"]), ("nano", 8192, ["text", "image"]),
+                                  ("nano", 262144, ["text"])]:
+            row = {"id": alias, "context_length": ctx, "architecture": {"input_modalities": modes}}
+            with patch.object(b, "request_json", side_effect=[(200, {"status": "ready"}), (200, {"data": [row]})]):
+                self.assertFalse(b.ready(service))
+
+    def test_translation(self):
+        for payload in [b'{"tools":[],"tools":[]}', b'{"logit_bias":{"3":-100}}',
+                        b'{"repeat_penalty":1,"repetition_penalty":1.5}', b'{"continue_final_message":true}']:
+            with self.assertRaises(ValueError):
+                b.translate(b.CHAT, payload)
+        info = dict(BODY, verbose=True, timings_per_token=True, response_fields=["id_slot"],
+                    repetition_penalty=1.1, chat_template_kwargs={"tools": TOOLS, "enable_thinking": True})
+        expected = dict(BODY, repeat_penalty=1.1, chat_template_kwargs={"enable_thinking": True})
+        self.assertEqual(json.loads(b.translate(b.CHAT, b.encode(info))), expected)
+
+    def test_studio(self):
+        with launch() as port:
+            self.assertEqual(fetch(port, "/props", headers={})[0], 401)
+            self.assertEqual(fetch(port, "/props", headers=dict(AUTH, Origin="http://example.org"))[0], 400)
+            self.assertEqual(json.loads(fetch(port, "/props")[1])["default_generation_settings"]["n_ctx"], 262144)
+            for path in ("/completion", "/apply-template", "/tokenize"):
+                self.assertEqual(fetch(port, path, {"prompt": "Hi"})[0], 200)
+            self.assertEqual(fetch(port, "/slots/0?action=save", {})[0], 404)
+            self.assertEqual(fetch(port, b.CHAT, dict(BODY, seed=10))[0], 422)
+            status, data = fetch(port, b.CHAT, dict(BODY, seed=9))
+            self.assertEqual((status, json.loads(data)["error"]["code"]), (400, "context_length_exceeded"))
+            self.assertEqual(json.loads(fetch(port, b.CHAT, BODY)[1]), BODY)
+            status, data = fetch(port, b.CHAT, dict(BODY, stream=True))
+            self.assertEqual(status, 200)
+            chunks = [line[6:] for line in data.decode().splitlines() if line.startswith("data: ")]
+            self.assertEqual(chunks[-1], "[DONE]")
+            self.assertEqual(json.loads(chunks[-2])["choices"][0]["finish_reason"], "tool_calls")
+            calls = [json.loads(c)["choices"][0]["delta"]["tool_calls"][0] for c in chunks[:-2]]
+            self.assertEqual(calls[0]["function"]["name"], "mock-update")
+            self.assertEqual(json.loads("".join(c["function"]["arguments"] for c in calls)), ARGS)
+
+    def test_env(self):
+        with launch(via_env=True) as port:
+            self.assertEqual(fetch(port, "/v1/models")[0], 200)
+
+    def test_direct(self):
+        with launch(direct=True) as port:
+            self.assertEqual(fetch(port, "/v1/models", headers={})[0], 200)
+
+    def test_qwen_start(self):
+        for profile in g.PROFILES[1:]:
+            with self.subTest(qwen=profile.name), launch(profile=profile) as port:
+                status, data = fetch(port, "/v1/models")
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(data)["data"][0]["id"], profile.name)
+
+
+if __name__ == "__main__":
+    unittest.main()
