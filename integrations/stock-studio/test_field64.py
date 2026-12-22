@@ -9,6 +9,7 @@ class FieldMetrics(unittest.TestCase):
         result = summarize([
             "event=expert_placement mode=resident source=dedicated_vram host_mib=1",
             "event=completed path=/tokenize status=400",
+            "event=studio_cpu phase=chat engine_cores=1.25",
             "event=studio_speed generated=100",
             "event=completed path=/v1/chat/completions status=200 duration_ms=2000 "
             "generated_tokens=100 draft_rounds=40 finish=stop",
@@ -21,6 +22,7 @@ class FieldMetrics(unittest.TestCase):
         self.assertEqual(result["http_errors"]["/tokenize 400"], 1)
         self.assertEqual(result["placements"][0]["mode"], "resident")
         self.assertEqual(result["speed_lines"], 1)
+        self.assertEqual(result["cpu"], [{"phase": "chat", "engine_cores": 1.25}])
         self.assertEqual(result["expert_intervals"], 0)
 
     def test_internal_units(self):

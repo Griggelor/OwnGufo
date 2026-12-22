@@ -5,8 +5,8 @@
 ## G64
 
 - **Referenz auf der 8060S bestätigt.** [G63d erreichte den ersten Chat](G64.md) mit 7.535 neuen Positionen, 2.005,5 Prefill-Tokens/s, 43,3 Ausgabetokens/s und 901 akzeptierten Vorschlägen. Das Vorladen aller Experten funktionierte. CPU-Ursache und Ausmaß einer möglichen Verbesserung sind offen.
-- **Umgesetzt.** Nano entscheidet bei großem dediziertem Windows-Speicher nach HIP und DXGI über residente Gewichte. Kurze Geschwindigkeitszeile und exakte Token-IDs für die Studio-Zählung ergänzt. [Native Pipeline](https://github.com/Griggelor/OwnGufo/actions/runs/51078662506) · [Tests und Lieferstand](PORTABLE.md).
-- **Lokal bestanden.** 132.651 Kombinationen plus Grenzfälle für die Speicherentscheidung, 32 Python-Tests und fünf isolierte MCP-Szenarien. Ein zusätzlicher Test setzt Windows voraus. Zwölf Startvarianten aus dem unveränderten Studio-Quellstand bestanden.
+- **Umgesetzt.** Nano entscheidet bei großem dediziertem Windows-Speicher nach HIP und DXGI über residente Gewichte. CPU-Zeiten für Engine und Adapter, kurze Geschwindigkeitszeile und exakte Token-IDs für die Studio-Zählung ergänzt. [Native Pipeline](https://github.com/Griggelor/OwnGufo/actions/runs/51078662506) · [Tests und Lieferstand](PORTABLE.md).
+- **Lokal bestanden.** 132.651 Kombinationen plus Grenzfälle für die Speicherentscheidung, 33 Python-Tests und fünf isolierte MCP-Szenarien. Ein zusätzlicher Test setzt Windows voraus. Zwölf Startvarianten aus dem unveränderten Studio-Quellstand bestanden.
 - **Auf der 8060S offen.** G64-Modellstart, tatsächlich gewähltes Budget, CPU-Zeit, Tokenzählung, Geschwindigkeit, Vision, langer Agentenlauf und überprüfte Werkzeugwirkung. [Reihenfolge und Erfolgskriterien](ROADMAP.md).
 
 ## Historie bis G63d

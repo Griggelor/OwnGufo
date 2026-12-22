@@ -15,6 +15,24 @@ import subprocess
 import sys
 
 
+def child_cpu_seconds(process):
+    """Cumulative kernel + user CPU time for this child handle, or unavailable."""
+    if os.name != "nt":
+        return None
+    try:
+        from ctypes import wintypes
+        query = ctypes.WinDLL("kernel32").GetProcessTimes
+        query.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        query.restype = wintypes.BOOL
+        stamps = [wintypes.FILETIME() for _ in range(4)]
+        if query(int(process._handle), *(ctypes.byref(stamp) for stamp in stamps)):
+            return sum((stamp.dwHighDateTime << 32) + stamp.dwLowDateTime
+                       for stamp in stamps[2:]) / 10_000_000
+    except (OSError, AttributeError, TypeError, ValueError, ctypes.ArgumentError):
+        pass
+    return None
+
+
 @contextlib.contextmanager
 def child(argv, env=None, cwd=None):
     """Start argv, inherit output, and stop the process tree when the owner exits."""

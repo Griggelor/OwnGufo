@@ -205,6 +205,19 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(calls[0]["function"]["name"], "mock-update")
             self.assertEqual(json.loads("".join(c["function"]["arguments"] for c in calls)), ARGS)
 
+    def test_cpu_intervals(self):
+        from unittest.mock import patch
+        with patch.object(b, "note") as log, patch.object(b, "cpu_snapshot") as sample:
+            sample.return_value = (4, 2.25, 10)
+            b.cpu_report(None, "chat", (2, 2, 7))
+            log.assert_called_once_with("event=studio_cpu phase=chat wall_ms=2000.0 "
+                                        "engine_cpu_ms=3000.0 engine_cores=1.500 "
+                                        "adapter_cpu_ms=250.0 adapter_cores=0.125")
+            log.reset_mock()
+            for start in ((2, 2, None), (2, 2, 12), (4, 2, 10)):
+                b.cpu_report(None, "chat", start)
+            log.assert_not_called()
+
     def test_prepared_ids(self):
         with launch() as port:
             status, data = fetch(port, "/apply-template", BODY)

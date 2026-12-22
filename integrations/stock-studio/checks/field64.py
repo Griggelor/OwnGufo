@@ -24,6 +24,7 @@ def counters(fields, keys):
 
 def summarize(lines):
     placements, chats, errors, stats = [], [], {}, []
+    cpu = []
     short = prepared = 0
     for line in lines:
         if "expert cache interval:" in line:
@@ -41,6 +42,9 @@ def summarize(lines):
             if f.get("source") in ("host", "dedicated_vram", "explicit"):
                 v["source"] = f["source"]
             placements.append(v)
+        elif event == "studio_cpu" and f.get("phase") in ("chat", "load"):
+            cpu.append(dict(phase=f["phase"], **counters(f, "wall_ms engine_cpu_ms engine_cores "
+                                                          "adapter_cpu_ms adapter_cores")))
         elif event == "studio_speed":
             short += 1
         elif event == "studio_tokenize" and f.get("source") == "prepared":
@@ -61,7 +65,7 @@ def summarize(lines):
                 if row.get("draft_rounds"):
                     row["output_per_round"] = round(row["generated_tokens"] / row["draft_rounds"], 3)
             chats.append(row)
-    result = dict(placements=placements, http_errors=errors, chats=chats, speed_lines=short,
+    result = dict(placements=placements, cpu=cpu, http_errors=errors, chats=chats, speed_lines=short,
                   prepared_counts=prepared, expert_intervals=len(stats))
     # These are internal work units. They can differ from delivered tokens with speculation.
     for name, items in (("large_blocks", [s for s in stats if s[-1] >= 1024]),

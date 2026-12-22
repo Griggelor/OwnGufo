@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 
-from win_guard import _format_device, child, device_lines, owns_listener
+from win_guard import _format_device, child, child_cpu_seconds, device_lines, owns_listener
 
 
 class GuardTest(unittest.TestCase):
@@ -44,6 +44,7 @@ class GuardTest(unittest.TestCase):
                         break
                     time.sleep(.05)
                 port = int(port_file.read_text())
+                self.assertGreaterEqual(child_cpu_seconds(proc), 0.0)
                 self.assertTrue(owns_listener(proc, port))
                 self.assertFalse(owns_listener(proc, port + 1 if port < 65535 else port - 1))
             wrapper = ("import os,sys,time; sys.path.insert(0,sys.argv[1]); "

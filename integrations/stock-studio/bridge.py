@@ -18,7 +18,7 @@ import time
 from urllib.parse import urlsplit
 
 from gufo_model import command, resolve
-from win_guard import child, device_lines, owns_listener
+from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
 HOST = "127.0.0.1"
 CHAT = "/v1/chat/completions"
@@ -209,6 +209,23 @@ def connect(service, timeout):
     return conn
 
 
+def cpu_snapshot(process):
+    return time.monotonic(), time.process_time(), child_cpu_seconds(process)
+
+
+def cpu_report(process, phase, start):
+    """Two samples per interval. Process totals include concurrent requests."""
+    end = cpu_snapshot(process)
+    wall = end[0] - start[0]
+    if wall <= 0 or start[2] is None or end[2] is None or end[2] < start[2]:
+        return
+    adapter = end[1] - start[1]
+    engine = end[2] - start[2]
+    note(f"event=studio_cpu phase={phase} wall_ms={1000*wall:.1f} "
+         f"engine_cpu_ms={1000*engine:.1f} engine_cores={engine/wall:.3f} "
+         f"adapter_cpu_ms={1000*adapter:.1f} adapter_cores={adapter/wall:.3f}")
+
+
 class PreparedPrompts:
     """Pair Studio's two requests without retaining prompt text or guessing a BOS."""
     def __init__(self):
@@ -367,6 +384,7 @@ class Handler(BaseHTTPRequestHandler):
                                      f"Input has {count} positions, context is {service.args.ctx_size}. No output fits.")
                 if select.select([self.connection], [], [], 0)[0] and not self.connection.recv(1, socket.MSG_PEEK):
                     return
+        cpu = cpu_snapshot(service.proc) if path == CHAT else None
         conn = connect(service, 1200)
         stop = threading.Event()
         try:
@@ -387,6 +405,8 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             stop.set()
             conn.close()
+            if cpu:
+                cpu_report(service.proc, "chat", cpu)
 
     def do_GET(self):
         self.started = False
@@ -426,6 +446,7 @@ def run_studio(args, key, build, env, home):
         with socket.socket() as reserve:
             reserve.bind((HOST, 0))
             server.inner = reserve.getsockname()[1]
+        load_start = (time.monotonic(), time.process_time(), 0.0)
         with child(build(server.inner), env, home) as proc:
             server.proc = proc
             threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -434,6 +455,7 @@ def run_studio(args, key, build, env, home):
                 while proc.poll() is None:
                     try:
                         if ready(server):
+                            cpu_report(proc, "load", load_start)
                             server.live.set()
                             note(f"ready context={args.ctx_size} session=1 vision=on draft={args.draft_mode}")
                             return proc.wait()
