@@ -1,5 +1,7 @@
 # AGENTS.md
 
+For OwnGufo Windows and Unsloth Studio work, use the [studio branch](https://github.com/Griggelor/OwnGufo/tree/studio) and read [START_HERE.md](https://github.com/Griggelor/OwnGufo/blob/studio/START_HERE.md) before making changes. This branch tracks upstream sources.
+
 ## Platform and build
 
 Production packages target Linux x86-64 on an AMD RDNA 3.5 integrated GPU:

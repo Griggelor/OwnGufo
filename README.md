@@ -1,5 +1,7 @@
 # Gufo: The ***Open Source*** AMD Ryzen AI engine
 
+**[OwnGufo für Windows und Unsloth Studio · Projektstart, Status und Übergabe](https://github.com/Griggelor/OwnGufo/blob/studio/START_HERE.md)** · [Testpaket](https://github.com/Griggelor/OwnGufo/blob/studio/integrations/stock-studio/PORTABLE.md) · [Roadmap](https://github.com/Griggelor/OwnGufo/blob/studio/integrations/stock-studio/ROADMAP.md) · Arbeitszweig [studio](https://github.com/Griggelor/OwnGufo/tree/studio).
+
 <p align="center">
   <img src="assets/gufo-logo.jpg" alt="Gufo logo" width="180">
 </p>
