@@ -2,10 +2,12 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from vision import PROJECTOR as MMPROJ, choose_projector
+
 MODEL = "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf"
 SECOND = MODEL.replace("-00001-", "-00002-")
 MTP = "mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
-MMPROJ = "mmproj-BF16.gguf"
+
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class Components:
     mmproj: Path
     profile: Profile
     mode: str
+    projector_replaced: bool = False
 
 
 def _file(path: Path, label: str) -> Path:
@@ -58,7 +61,7 @@ def _one(paths, label):
 
 
 def resolve(model: str, mtp_model: str | None = None, mmproj: str | None = None,
-            dflash_model: str | None = None) -> Components:
+            dflash_model: str | None = None, *, studio: bool = False) -> Components:
     """Only search the selected repository. Never borrow another model's projector."""
     selected = Path(model).expanduser().absolute()
     if selected.is_dir():
@@ -92,8 +95,9 @@ def resolve(model: str, mtp_model: str | None = None, mmproj: str | None = None,
         draft = sidecar(dflash_model, profile.dflash, "DFlash2 model")
     else:
         draft = sidecar(mtp_model, profile.mtp, "MTP model")
-    parts = Components(first, draft, sidecar(mmproj, MMPROJ, "vision projector"),
-                       profile, "dflash2" if use_dflash else "mtp")
+    supplied = _file(Path(mmproj), "vision projector") if mmproj is not None else None
+    projector, replaced = choose_projector(supplied, dirs, profile.name == "gufo-nano", studio)
+    parts = Components(first, draft, projector, profile, "dflash2" if use_dflash else "mtp", replaced)
     paths = [*shards, parts.draft, parts.mmproj]
     if len({p.resolve() for p in paths}) != len(paths):
         raise ValueError("Model components must be distinct files.")

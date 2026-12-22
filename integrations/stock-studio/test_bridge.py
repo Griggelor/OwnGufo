@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import bridge as b
 import gufo_model as g
+from vision_fixture import write_projector
 
 HERE = Path(__file__).parent.resolve()
 TOKEN = "temporary-synthetic-test"
@@ -53,6 +54,11 @@ def launch(direct=False, via_env=False, profile=g.PROFILES[0]):
                   range(1, (4 if profile.name == "gufo-flash-next" else 2) + 1)]
         for file in (*pieces, profile.dflash or profile.mtp, g.MMPROJ):
             (base / file).write_bytes(b"GGUF")
+        write_projector(base / g.MMPROJ, nano=profile == g.PROFILES[0])
+        supplied = base / g.MMPROJ
+        if not direct and not via_env:
+            supplied = base / "mmproj-F16.gguf"
+            write_projector(supplied, nano=profile == g.PROFILES[0], dtype=1)
         if packed:
             cmd = [str(Path(packed) / ("Gufo-Direct.exe" if direct else "llama-server.exe"))]
         else:
@@ -70,7 +76,7 @@ def launch(direct=False, via_env=False, profile=g.PROFILES[0]):
                     "--batch-size", "2048", "--ubatch-size", "512"])
         if not direct:
             cmd.append("--spec-default")
-        cmd.extend(["--mmproj", str(base / g.MMPROJ)])
+        cmd.extend(["--mmproj", str(supplied)])
         if profile == g.PROFILES[0]:
             cmd.extend(["--alias", "test-nano"])
         env = os.environ.copy()

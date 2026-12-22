@@ -1,0 +1,121 @@
+name: OwnGufo Studio portable
+on:
+  push:
+    branches: [studio]
+    paths:
+      - 'integrations/stock-studio/**.py'
+      - 'integrations/stock-studio/**.cpp'
+      - '.github/workflows/studio-*.yml'
+      - '.github/workflows/windows-build.yml'
+      - 'src/**'
+      - 'include/**'
+      - 'cmake/**'
+      - 'CMake*.txt'
+      - 'CMakePresets.json'
+  workflow_dispatch:
+    inputs:
+      native:
+        description: Compile the current fork instead of using the G63 reference
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checks:
+    uses: ./.github/workflows/studio-checks.yml
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.pick.outputs.native }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: pick
+        name: Keep the G63c engine for the adapter comparison while it is available
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_NATIVE: ${{ inputs.native }}
+        run: |
+          set -euo pipefail
+          native=true
+          if [[ "$FORCE_NATIVE" != true ]] &&
+             [[ "$(git rev-parse HEAD:src)" == 8ad387896a8c59aebafe517b5ddb4342e2366a69 ]] &&
+             [[ "$(git rev-parse HEAD:include)" == 74c9c138ca15f35aacfab19cab88f6c0950706fb ]] &&
+             [[ "$(git rev-parse HEAD:cmake)" == 19f0e96d73ef672358523168a6e7ef537f1af872 ]] &&
+             [[ "$(git rev-parse HEAD:CMakeLists.txt)" == 811c6c71ca1bd06fe79f087fa87581e7ad52392a ]] &&
+             [[ "$(git rev-parse HEAD:CMakePresets.json)" == effc93d412fa0d25c46059d281bcc9128ef4f268 ]] &&
+             gh api repos/gufo-org/gufo/actions/runs/51052066626/artifacts |
+               jq -e 'any(.artifacts[]; .id == 17545885841 and .expired == false and .digest == "sha256:9f4234ceb876d2a1e820a52972aef0dcc395e953be1ff92933bdf8f8abb76f42")'
+          then
+            native=false
+          fi
+          echo "native=$native" | tee -a "$GITHUB_OUTPUT"
+  native:
+    needs: [select, checks]
+    if: needs.select.outputs.native == 'true'
+    uses: ./.github/workflows/windows-build.yml
+    with:
+      part: bundle
+  portable:
+    needs: [checks, select, native]
+    if: >-
+      ${{ !cancelled() && needs.checks.result == 'success' && needs.select.result == 'success' &&
+          (needs.native.result == 'success' || needs.select.outputs.native == 'false') }}
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Identify the exact engine input
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE: ${{ needs.select.outputs.native }}
+          BUNDLE: ${{ needs.native.outputs.bundle-id }}
+        run: |
+          set -euo pipefail
+          if [[ "$NATIVE" == true ]]; then
+            [[ "$BUNDLE" =~ ^[0-9]+$ ]]
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" == "$GITHUB_SHA" ]]
+            repo="$GITHUB_REPOSITORY"
+            source="$GITHUB_SHA"
+            sha=$(gh api "repos/$repo/actions/artifacts/$BUNDLE" --jq .digest)
+            sha=${sha#sha256:}
+          else
+            repo=gufo-org/gufo
+            source=0c2b9356f51c1a3fa84124d604e5b51604bdd6fa
+            BUNDLE=17545885841
+            sha=9f4234ceb876d2a1e820a52972aef0dcc395e953be1ff92933bdf8f8abb76f42
+          fi
+          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+          echo "ARCHIVE=repos/$repo/actions/artifacts/$BUNDLE/zip" >> "$GITHUB_ENV"
+          echo "ENGINE=$source" >> "$GITHUB_ENV"
+          echo "DIGEST=$sha" >> "$GITHUB_ENV"
+          echo "Engine $source, archive $BUNDLE, SHA-256 $sha" >> "$GITHUB_STEP_SUMMARY"
+      - name: Download the validated engine bundle
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "%ARCHIVE%" > engine.zip
+          if errorlevel 1 exit /b 1
+      - name: Compile both hosts and check packaged adapter, real engine CLI and hashes
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          python -u integrations/stock-studio/package.py engine.zip "%DIGEST%" "%ENGINE%" final
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: OwnGufo-Studio-G63d
+          path: final/Gufo-Studio-G63d-Windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

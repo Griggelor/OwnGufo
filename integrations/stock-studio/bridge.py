@@ -26,7 +26,7 @@ LIMIT = 128 * 1024 * 1024
 GETS = {"/props", "/slots", "/v1/slots", "/models", "/v1/models", "/ready"}
 POSTS = {CHAT, COUNT, "/apply-template", "/tokenize", "/completion",
          "/v1/completions", "/v1/responses", "/v1/responses/input_tokens"}
-HELP = """Gufo Studio adapter G63c for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
+HELP = """Gufo Studio adapter G63d for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
 -m, --model FILE             first split
 -c, --ctx-size N             total context (0 selects 262144)
 --port PORT                  Studio loopback port
@@ -44,11 +44,13 @@ HELP = """Gufo Studio adapter G63c for Nano, Flash-Next and Qwen4 GGUF (one GPU 
 --direct                     native Gufo control, port 8091 by default
 --version                    show adapter version
 """
-VERSION = "version: Gufo Studio G63c / Gufo 0c2b935, MTP, DFlash2 and vision"
+_revision = Path(__file__).with_name("gufo-revision.txt")
+ENGINE = _revision.read_text(encoding="ascii").strip()[:12] if _revision.is_file() else "source"
+VERSION = f"version: Gufo Studio G63d / Gufo {ENGINE}, MTP, DFlash2 and vision"
 
 
 def note(message):
-    print("G63c " + message, file=sys.stderr, flush=True)
+    print("G63d " + message, file=sys.stderr, flush=True)
 
 
 class Options(argparse.ArgumentParser):
@@ -247,7 +249,7 @@ def watch_cancel(sock, upstream, done):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG63c"
+    server_version = "GufoStudioG63d"
     sys_version = ""
     timeout = 60
 
@@ -406,7 +408,10 @@ def main(argv, home, direct=False):
     args = parse(argv + (["--direct"] if direct else []))
     if not args.model:
         raise ValueError("Select the first supported GGUF split.")
-    parts = resolve(args.model, args.mtp_model, args.mmproj, args.dflash_model)
+    parts = resolve(args.model, args.mtp_model, args.mmproj, args.dflash_model, studio=not args.direct)
+    if parts.projector_replaced:
+        note("Studio supplied mmproj-F16.gguf. Using the matching local mmproj-BF16.gguf.")
+    note(f"projector={parts.mmproj.name} attention=BF16")
     args.alias = args.alias or parts.profile.name
     args.draft_mode = parts.mode
     exe = home / "gufo.exe"
@@ -419,8 +424,8 @@ def main(argv, home, direct=False):
         note(f"studio_spec=default draft={parts.mode} (native Gufo profile)")
     if args.chat_template_kwargs:
         note("Studio thinking defaults: " + ", ".join(sorted(args.chat_template_kwargs)))
-    note(f"Gufo 0c2b935 profile={parts.profile.name} native scheduler/KV/template, "
-         f"draft={parts.mode}, BF16 vision, context={args.ctx_size}")
+    note(f"Gufo {ENGINE} profile={parts.profile.name} native scheduler/KV/template, "
+         f"draft={parts.mode}, vision=on, context={args.ctx_size}")
     if args.direct:
         note(f"Native local provider http://127.0.0.1:{args.port}/v1 (no authentication)")
         with child(build(args.port), env, home) as proc:

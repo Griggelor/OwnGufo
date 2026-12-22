@@ -1,8 +1,10 @@
-# G63c · Gufo in unverändertem Unsloth Studio
+# G63d · OwnGufo in unverändertem Unsloth Studio
 
-Windows x64 · Radeon 8060S / gfx1151 · Einzelplatztest · Gufo 0c2b935
+Windows x64 · Radeon 8060S / gfx1151 · Einzelplatztest · Engine-Stand im Paketmanifest
 
-G63c übernimmt die Engine mit dem Nano-Langkontext-Fix [#2331](https://github.com/gufo-org/gufo/pull/2331) aus G63b. Der Adapter akzeptiert Studios automatisches `--spec-default`. Die frühere Aufforderung zum Zurücksetzen war für diesen Fall falsch. Eigene Einstellungen können erhalten bleiben.
+[Paket und Prüfsummen](https://github.com/Griggelor/OwnGufo/blob/studio/integrations/stock-studio/PORTABLE.md) · [Roadmap](https://github.com/Griggelor/OwnGufo/blob/studio/integrations/stock-studio/ROADMAP.md) · [Teststand](https://github.com/Griggelor/OwnGufo/blob/studio/integrations/stock-studio/STATUS.md)
+
+G63d prüft den Bildprojektor vor dem Modellstart. Die Referenz-Engine enthält den Nano-Langkontext-Fix [#2331](https://github.com/gufo-org/gufo/pull/2331). Der Adapter akzeptiert Studios automatisches `--spec-default`. Die frühere Aufforderung zum Zurücksetzen war für diesen Fall falsch. Eigene Einstellungen können erhalten bleiben.
 
 ## Start in Unsloth Studio
 
@@ -10,7 +12,7 @@ G63c übernimmt die Engine mit dem Nano-Langkontext-Fix [#2331](https://github.c
 2. Andere lokale Modellserver mit demselben großen Modell entladen, darunter Lemonade. Im vorhandenen Studio-Dialog für den benutzerdefinierten llama.cpp-Ordner **`hip`** wählen. Der darin enthaltene Starter heißt für Studio `llama-server.exe`. Die eigentliche Inferenz übernimmt `gufo/gufo.exe`. Es gibt keinen neuen Eintrag im Engine-Menü.
 3. Das **lokale** Nano UD-Q4_K_XL auswählen. Einen parallelen Slot, GPU-Offload Auto oder vollständig, KV und Flash Attention Auto, Vision aktiv, keine eigenen Serverargumente, kein eigenes Template und keinen zusätzlichen Studio-Drafter einstellen. Gufo lädt Q8_0-MTP selbst. Für den Langtest 262144 Kontext explizit setzen. Die Automatik im Adapter wählt bei `-c 0` denselben Wert. Kleinere positive Vorgaben bleiben erhalten.
 4. Zum Vergleich mit den Gufo-Vorgaben die tatsächlich gesendeten Werte prüfen. Temperatur 1, Top-k 0, Top-p 1, Min-p 0,005, Wiederholungsfaktor 1, Presence und Frequency jeweils 0. Der Adapter ersetzt keine gesetzten Samplingwerte.
-5. Im Studio-Log auf `G63c ready` und `G63c input_tokens` achten. Bei Problemen das Modell entladen und den bisherigen Ordner wieder auswählen. Das Paket schreibt weder in Studio noch in dessen Einstellungen.
+5. Im Studio-Log auf `G63d ready` und `G63d input_tokens` achten. Bei Problemen das Modell entladen und den bisherigen Ordner wieder auswählen. Das Paket schreibt weder in Studio noch in dessen Einstellungen.
 
 Vorhandene Dateien, jeweils aus demselben Nano-Repository, ohne Umbenennen verwenden. Der Projektor und das MTP-Modell dürfen neben den Teilen oder eine Ebene über dem Ordner `UD-Q4_K_XL` liegen.
 
@@ -18,6 +20,12 @@ Vorhandene Dateien, jeweils aus demselben Nano-Repository, ohne Umbenennen verwe
 - `NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf`
 - `mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf`
 - `mmproj-BF16.gguf`
+
+## Falls Studio mmproj-F16.gguf auswählt
+
+Der häufigste Fall beim Wechsel von llama.cpp ist ein Ordner mit beiden Projektoren. G63d prüft den ersten Attention-Tensor. Bei der lokalen Standarddatei `mmproj-F16.gguf` mit echtem F16-Gewicht nutzt der Studio-Adapter automatisch die eindeutig passende `mmproj-BF16.gguf` aus dem Modellordner. Die Auswahl erscheint als `G63d projector=mmproj-BF16.gguf attention=BF16`. Studio unterscheidet in der Kommandozeile keine manuelle und automatische Auswahl derselben Standarddatei. Anders benannte und externe Dateien sowie der Direktstart werden nicht umgeleitet.
+
+Fehlt die Datei, [Nano-Projektor aus dem von Gufo festgelegten Unsloth-Stand herunterladen](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/25d0e9572ce7fec24a70273d1b1e745f5f052290/mmproj-BF16.gguf). Neben die MTP-Datei im zugehörigen Nano-Ordner legen. Die vorhandene F16-Datei kann bleiben. Umbenennen ändert das Format nicht. Die [Gufo-Vorgabe](https://github.com/Griggelor/OwnGufo/blob/studio/src/models/nemochonk_nano/models.lock.json) nennt 3.375.479.264 Bytes und SHA-256 `6bbdcc3e5c69bc909d19fbd9f7eaaf35096018354398ec723198d932b0b1087b`. Der Adapter lädt keine Gewichte herunter. Gufo prüft nach der Vorauswahl alle weiteren Tensoren.
 
 ## Weitere lokale Modelle
 
@@ -35,9 +43,9 @@ Die genauen Basenamen stehen in [gufo_model.py](https://github.com/Griggelor/Own
 
 Bei entladenem Modell `hip/Gufo-Direct.exe` doppelklicken. Das erste GGUF-Teilstück im Windows-Dateidialog wählen. Im normalen OpenAI-kompatiblen Anbieter von Studio `http://127.0.0.1:8091/v1` und Modell `gufo-nano` wählen. Gufo ignoriert den API-Schlüssel. Wenn die Oberfläche einen Wert verlangt, einen Platzhalter verwenden. Keine Zugangsdaten eintragen. Fenster zum Entladen schließen. Dieser Weg lässt Gufo HTTP selbst bedienen und umgeht die Übersetzung und die zusätzliche Zählung des Ordnerwegs.
 
-## Was G63c beim Start übernimmt
+## Was G63d beim Start übernimmt
 
-- Studio kann im Modus Auto [`--spec-default` ohne Wert senden](https://github.com/unslothai/unsloth/blob/28affbc99932c51de59b0bb4809c0f0a12edd060/studio/backend/core/inference/llama_cpp.py#L57553-L57557). Bei Nano erscheint dann `G63c studio_spec=default draft=mtp`. Wenn die Option ausbleibt, gilt weiterhin das native Profil. Die Abwesenheit des Schalters signalisiert dem Adapter kein verlässliches Abschalten von MTP. Die Auswahl der spekulativen Dekodierung in Studio auf Auto lassen. Explizite llama.cpp-Strategien wie `--spec-type ngram-simple` sind inkompatibel.
+- Studio kann im Modus Auto [`--spec-default` ohne Wert senden](https://github.com/unslothai/unsloth/blob/28affbc99932c51de59b0bb4809c0f0a12edd060/studio/backend/core/inference/llama_cpp.py#L57553-L57557). Bei Nano erscheint dann `G63d studio_spec=default draft=mtp`. Wenn die Option ausbleibt, gilt weiterhin das native Profil. Die Abwesenheit des Schalters signalisiert dem Adapter kein verlässliches Abschalten von MTP. Die Auswahl der spekulativen Dekodierung in Studio auf Auto lassen. Explizite llama.cpp-Strategien wie `--spec-type ngram-simple` sind inkompatibel.
 - Startwerte aus [`--chat-template-kwargs`](https://github.com/unslothai/unsloth/blob/28affbc99932c51de59b0bb4809c0f0a12edd060/studio/backend/core/inference/llama_cpp.py#L16127-L16138) gelten für die Chat-Eingabe und deren Zählung. Zulässig sind `enable_thinking`, `preserve_thinking` und `reasoning_effort` gemäß [Gufo](https://github.com/gufo-org/gufo/blob/0c2b9356f51c1a3fa84124d604e5b51604bdd6fa/docs/internal/server.md#L446-L475). Angaben im einzelnen Aufruf haben Vorrang. Der Direktstart reicht HTTP unmittelbar an Gufo.
 - Die neue Versionskennung muss im Log auftauchen. Bei `G63 Unsupported Studio option` läuft noch ein alter Starter oder eine alte Laufzeit. Den ausgewählten Ordner kontrollieren und das Modell neu laden.
 
@@ -49,4 +57,4 @@ Bei entladenem Modell `hip/Gufo-Direct.exe` doppelklicken. Das erste GGUF-Teilst
 - Modellnamen und GGUF-Kopf werden vor dem Start geprüft. Die vollständige Kompatibilität der Gewichte prüft die Engine. Für Muse und nicht aufgeführte Profile vorerst den bisherigen Ordner wieder auswählen.
 - Windows-Tests mit simulierten Antworten prüfen die Schnittstellen. Reale Studio-, HIP-, Agenten-, Vision- und Langkontextläufe bleiben gesonderte Abnahmeschritte. Keine produktiven Schreiboperationen als Ersttest.
 
-[Gufo-Quelle](https://github.com/gufo-org/gufo/tree/0c2b9356f51c1a3fa84124d604e5b51604bdd6fa) · [Windows-Prüfung](https://github.com/gufo-org/gufo/actions/runs/51052066626)
+[Gufo-Quelle](https://github.com/gufo-org/gufo/tree/0c2b9356f51c1a3fa84124d604e5b51604bdd6fa) · [Windows-Prüfung](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio)

@@ -14,7 +14,7 @@ assert not {"--spec-default", "--chat-template-kwargs", "--spec-type"}.intersect
 assert sys.argv.count("--speculative") == sys.argv.count("--mmproj") == 1
 assert sys.argv.count("--mtp-model") + sys.argv.count("--dflash-model") == 1
 mode = flag("--speculative")
-assert mode in ("mtp", "dflash2") and flag("--mmproj")
+assert mode in ("mtp", "dflash2") and flag("--mmproj").endswith("mmproj-BF16.gguf")
 assert flag("--mtp-model" if mode == "mtp" else "--dflash-model")
 assert ("Qwen" in flag("--model")) == (mode == "dflash2")
 assert "LLAMA_API_KEY" not in __import__("os").environ
