@@ -65,6 +65,28 @@ std::optional<ReasoningEffort> ParseReasoningEffortName(
 
 namespace {
 
+// Repeat the native counters on a short line visible in Studio's log pane.
+// The full HTTP record remains unchanged for existing analysis tools.
+void RecordChatMetrics(const TextGenerationBackend::Result& result) {
+  RecordServerMetrics(result);
+  std::ostringstream out;
+  out << std::fixed << std::setprecision(1)
+      << "event=studio_speed prefill_tps=" << PrefillTokensPerSecond(result)
+      << " decode_tps="
+      << (result.decode_ms > 0
+              ? 1000.0 * result.completion_tokens / result.decode_ms
+              : 0.0)
+      << " fresh=" << result.prefill_tokens
+      << " cached=" << result.cached_prompt_tokens
+      << " generated=" << result.completion_tokens
+      << " ttft_ms=" << result.ttft_ms
+      << " draft=" << result.draft_accepted_tokens << "/" << result.draft_tokens
+      << " rounds=" << result.draft_rounds
+      << " cancelled=" << result.cancelled;
+  Logger::Info("chat", out.str());
+}
+
+
 struct ParsedChatRequest {
   ChatRequest chat;
   std::string model;
@@ -558,7 +580,7 @@ HttpResponse NonStreamingResponse(
   };
   std::string body;
   (void)gufo_chat_non_streaming_response(&input, &WriteToString, &body);
-  RecordServerMetrics(result);
+  RecordChatMetrics(result);
 
   std::ostringstream timing;
   timing << std::fixed << std::setprecision(3) << "ttft;dur=" << result.ttft_ms
@@ -710,7 +732,7 @@ HttpResponse StreamingResponse(
                   },
                   on_progress, begin);
               stream_log->details = GenerationLogDetails(result);
-              RecordServerMetrics(result);
+              RecordChatMetrics(result);
               if (!connected || result.cancelled) {
                 return;
               }
@@ -944,7 +966,7 @@ HttpResponse CreateCompatibilityResponse(
                     on_progress, begin)
               : generation->Wait();
       stream_log->details = GenerationLogDetails(result);
-      RecordServerMetrics(result);
+      RecordChatMetrics(result);
       if (!writer) {
         std::ostringstream value;
         value << std::fixed << std::setprecision(3)

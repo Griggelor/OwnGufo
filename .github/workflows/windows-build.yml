@@ -92,7 +92,7 @@ jobs:
           persist-credentials: false
           # A release builds its tag, not the calling ref.
           repository: ${{ inputs.release-tag && 'gufo-org/gufo' || github.repository }}
-          ref: ${{ inputs.release-tag && format('refs/tags/{0}', inputs.release-tag) || github.ref }}
+          ref: ${{ inputs.release-tag && format('refs/tags/{0}', inputs.release-tag) || github.sha }}
 
       # The executable stays at the release tag. Packaging tools may be newer
       # (for example, repairing a missing runtime in an already released ZIP).

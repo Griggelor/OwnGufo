@@ -25,6 +25,7 @@
 #include "src/models/nemochonk_nano/hip/nemochonk_kernels.hpp"
 #include "src/models/nemochonk_nano/hip/nemochonk_sparse_gemv.hpp"
 #include "src/models/nemochonk_nano/nemochonk_config.hpp"
+#include "src/models/nemochonk_nano/nemochonk_residency.hpp"
 
 namespace gufo::core {
 class GgufReader;
@@ -242,16 +243,8 @@ struct ExpertStreaming {
   /// Memory the host keeps resident beside the engine (the vision
   /// encoder), counted when Load decides whether the model fits.
   std::uint64_t other_resident_bytes{0};
-};
-
-/// How Load chose to stream: `needed` is what the resident model would take
-/// (weights, MTP, other_resident_bytes, a 4 GiB reserve) and `available`
-/// the host's available memory then; both are zero when streaming was asked
-/// for.
-struct ExpertStreamingDecision {
-  bool automatic{false};
-  std::uint64_t needed_bytes{0};
-  std::uint64_t available_bytes{0};
+  // Maximum image scratch and cached image rows beside projector weights.
+  std::uint64_t vision_extra_bytes{0};
 };
 
 class Engine {
@@ -494,7 +487,7 @@ private:
     mem::StateBufferId logits{};
     mem::StateBufferId mtp_k{}, mtp_v{}, mtp_idx{}, h_last{};
   };
-  [[nodiscard]] StateLayout DeclareState() const;
+  [[nodiscard]] StateLayout DeclareState(bool with_mtp) const;
   [[nodiscard]] Scratch& PrefillScratch(int rows);
   [[nodiscard]] bool WideFits() const;
   /// Without demand mapping: allocates and carves wide_block_ (false when

@@ -1508,6 +1508,9 @@ std::shared_ptr<ext::TextModelRunner> CreateNemoChonkTextRunner(
           std::filesystem::file_size(options.vision_model_path, size_error);
       if (!size_error)
         streaming.other_resident_bytes = bytes;
+      streaming.vision_extra_bytes =
+          v::ImageCache::kRowsBytes +
+          v::VisionEncoder::ScratchBytes({v::kMaxGridSide, v::kMaxGridSide});
     }
     auto access = std::make_shared<EngineAccess>();
     access->engine = Engine::Load(options.model_path, max_context, &why,
@@ -1517,8 +1520,23 @@ std::shared_ptr<ext::TextModelRunner> CreateNemoChonkTextRunner(
         *error = "nemochonk: " + why;
       return nullptr;
     }
+    const auto& placement = access->engine->streaming_decision();
+    std::ostringstream admission;
+    admission << "event=expert_placement build=G64 source=" << placement.source
+              << " mode="
+              << (access->engine->expert_store() ? "stream" : "resident")
+              << " needed_mib=" << (placement.needed_bytes >> 20)
+              << " available_mib=" << (placement.available_bytes >> 20)
+              << " dedicated_free_mib=" << (placement.dedicated_free_bytes >> 20)
+              << " budget_left_mib=" << (placement.budget_left_bytes >> 20)
+              << " host_mib=" << (placement.host_bytes >> 20)
+              << " session_mib=" << (placement.session_bytes >> 20)
+              << " vision_extra_mib=" << (placement.vision_extra_bytes >> 20)
+              << " trunk_mib=" << (access->engine->weight_bytes() >> 20)
+              << " allocation_fallback=" << placement.allocation_fallback;
+    server::Logger::Info("nemochonk", admission.str());
     if (access->engine->expert_store()) {
-      const ExpertStreamingDecision& d = access->engine->streaming_decision();
+      const ExpertStreamingDecision& d = placement;
       const std::string resident =
           std::to_string(access->engine->weight_bytes() >> 20) +
           " MiB resident weights";

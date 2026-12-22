@@ -6,6 +6,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <gufo/ext/experimental/admission_query.hpp>
 #include <gufo/ext/experimental/device_error.hpp>
 #include <gufo/ext/experimental/expert_stream.hpp>
 #include <gufo/ext/experimental/host_allocations.hpp>
@@ -861,13 +862,50 @@ std::unique_ptr<Engine> Engine::Load(
                                    streaming.other_resident_bytes +
                                    kResidentReserveBytes;
       const std::uint64_t available = ext::HostAvailableBytes();
-      stream = available != 0 && needed > available;
-      e->streaming_decision_ = {stream, needed, available};
+      // Windows VGM: count only the dedicated part of HIP's mixed heap.
+      // Keep Gufo's host policy on platforms without a large carve-out.
+      std::optional<DedicatedCapacity> device;
+      if (const auto local = hip::QueryDeviceLocalBudget();
+          local && hip::PrefersDedicatedMemory(local->dedicated_bytes,
+                                               available)) {
+        std::size_t free = 0, total = 0;
+        if (mem::MemGetInfo(&free, &total) == hipSuccess) {
+          device = DedicatedCapacity{
+              hip::DedicatedFreeBytes(free, total, local->dedicated_bytes),
+              local->budget_bytes, local->usage_bytes};
+        } else {
+          (void)hipGetLastError();
+        }
+      }
+      const auto session =
+          device ? e->DeclareState(!mtp_model.empty())
+                       .state.Bytes(mem::StateBytes::kSize)
+                 : 0;
+      auto& decision = e->streaming_decision_;
+      decision = PlanNanoResidency(needed, available, session,
+                                   streaming.vision_extra_bytes, device);
+      stream = decision.automatic;
+      if (device && !stream) {
+        // Reserve the entire trunk before uploading anything. A racing
+        // allocation must not spill the trunk into managed host memory.
+        const auto status = hipMalloc(&e->arena_, whole.total());
+        if (status == hipErrorOutOfMemory) {
+          (void)hipGetLastError();
+          e->arena_ = nullptr;
+          decision.allocation_fallback = true;
+          decision.automatic = true;
+          stream = true;
+        } else {
+          Check(status, "dedicated trunk weights");
+        }
+      }
     }
     WeightLoader L(*e->reader_, e->stream_);
     plan(L, stream);
-    const hip::WeightAllocator alloc(L.total());
-    Check(alloc.Allocate(&e->arena_, L.total()), "weights");
+    if (e->arena_ == nullptr) {
+      const hip::WeightAllocator alloc(L.total());
+      Check(alloc.Allocate(&e->arena_, L.total()), "weights");
+    }
     e->weight_bytes_ = L.total();
     L.Begin(e->arena_);
     e->blocks_.resize(w.blocks.size());
@@ -1114,7 +1152,7 @@ std::unique_ptr<Engine> Engine::Load(
   }
 }
 
-Engine::StateLayout Engine::DeclareState() const {
+Engine::StateLayout Engine::DeclareState(bool with_mtp) const {
   StateLayout L;
   using C = Config;
   const std::size_t ctx = max_context_;
@@ -1139,7 +1177,7 @@ Engine::StateLayout Engine::DeclareState() const {
     }
   }
   L.logits = L.state.Fixed(static_cast<std::size_t>(C::kVocab) * 4);
-  if (mtp_loaded_) {
+  if (with_mtp) {
     L.mtp_k = L.state.Context({.row_bytes = C::kHeadDim * 2, .rows = ctx});
     L.mtp_v = L.state.Context({.row_bytes = C::kHeadDim * 2, .rows = ctx});
     L.mtp_idx = L.state.Context({.row_bytes = C::kIdxDim * 2, .rows = ctx});
@@ -1151,18 +1189,18 @@ Engine::StateLayout Engine::DeclareState() const {
 std::size_t Engine::session_bytes() const {
   const auto count =
       mem::DemandMapped() ? mem::StateBytes::kPages : mem::StateBytes::kSize;
-  return DeclareState().state.Bytes(count);
+  return DeclareState(mtp_loaded_).state.Bytes(count);
 }
 
 std::size_t Engine::demand_mapped_bytes() const {
   if (!mem::DemandMapped())
     return 0;
-  return DeclareState().state.ContextBytes(mem::StateBytes::kPages);
+  return DeclareState(mtp_loaded_).state.ContextBytes(mem::StateBytes::kPages);
 }
 
 std::unique_ptr<Session> Engine::NewSession() {
   std::unique_ptr<Session> s(new Session());
-  const StateLayout layout = DeclareState();
+  const StateLayout layout = DeclareState(mtp_loaded_);
   std::string error;
   s->state_ = mem::SessionState::Create(layout.state, &error);
   if (!s->state_)
