@@ -1,0 +1,85 @@
+"""Synthetic child for lifecycle and HTTP tests. Never ship this file."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import sys
+import time
+
+def flag(key):
+    return sys.argv[sys.argv.index(key) + 1]
+
+ALIAS = flag("--served-model-name")
+CONTEXT = int(flag("--context"))
+assert flag("--host") == "127.0.0.1" and flag("--sessions") == "1"
+assert not {"--spec-default", "--chat-template-kwargs", "--spec-type"}.intersection(sys.argv)
+assert sys.argv.count("--speculative") == sys.argv.count("--mmproj") == 1
+assert sys.argv.count("--mtp-model") + sys.argv.count("--dflash-model") == 1
+mode = flag("--speculative")
+assert mode in ("mtp", "dflash2") and flag("--mmproj")
+assert flag("--mtp-model" if mode == "mtp" else "--dflash-model")
+assert ("Qwen" in flag("--model")) == (mode == "dflash2")
+assert "LLAMA_API_KEY" not in __import__("os").environ
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, value, code=200):
+        data = json.dumps(value).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        assert not self.headers.get("Authorization")
+        if self.path == "/ready":
+            return self.send({"status": "ready", "model": "native"})
+        if self.path == "/v1/models":
+            return self.send({"data": [{"id": ALIAS, "context_length": CONTEXT,
+                                        "architecture": {"input_modalities": ["text", "image"]}}]})
+        if self.path == "/props":
+            return self.send({"default_generation_settings": {"n_ctx": CONTEXT}, "modalities": {"vision": True}})
+        self.send({}, 404)
+
+    def do_POST(self):
+        assert not self.headers.get("Authorization")
+        raw = self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.loads(raw)
+        if self.path == "/v1/chat/completions/input_tokens":
+            count = CONTEXT if body.get("seed") == 9 else 1191
+            self.server.payload = raw
+            return self.send({"input_tokens": count})
+        if self.path == "/v1/chat/completions":
+            assert self.server.payload == raw
+            if body.get("seed") == 9:
+                return self.send({"bad": True}, 500)
+            if body.get("seed") == 10:
+                return self.send({"error": {"code": "test_rejection"}}, 422)
+            if not body.get("stream"):
+                return self.send(body)
+            assert body["stream_options"] == {"include_usage": True}
+            args = body["messages"][1]["tool_calls"][0]["function"]["arguments"]
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for i, part in enumerate((args[:9], args[9:])):
+                fn = {"arguments": part}
+                call = {"index": 0, "function": fn}
+                if not i:
+                    fn["name"] = "mock-update"
+                    call.update({"id": "test-id", "type": "function"})
+                frame = {"choices": [{"index": 0, "delta": {"tool_calls": [call]}}]}
+                data = ("data: " + json.dumps(frame, ensure_ascii=False) + "\r\n\r\n").encode()
+                for byte in data:
+                    self.wfile.write(bytes([byte]))
+                time.sleep(.02)
+            self.wfile.write(b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n')
+            return
+        if self.path in ("/completion", "/tokenize", "/apply-template"):
+            return self.send({"content": "ok", "prompt": "prompt", "tokens": [1]})
+        self.send({}, 404)
+
+
+ThreadingHTTPServer(("127.0.0.1", int(flag("--port"))), Handler).serve_forever()

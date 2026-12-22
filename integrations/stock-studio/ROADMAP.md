@@ -1,0 +1,13 @@
+# G63c · Studio integration
+
+The `studio` branch carries the adapter. Keep `main` available for upstream sync. The first G63c build uses the Windows engine at [0c2b935](https://github.com/gufo-org/gufo/tree/0c2b9356f51c1a3fa84124d604e5b51604bdd6fa), which includes the long-context fix for Nano. The fork base and the engine in the Windows package are independent pins.
+
+## 22 December 2026
+
+The G63 launcher exited with code 2 before spawning Gufo when Studio supplied `--spec-default`. The message suggesting that the user reset custom flags was misleading. [Studio can emit this switch automatically](https://github.com/unslothai/unsloth/blob/28affbc99932c51de59b0bb4809c0f0a12edd060/studio/backend/core/inference/llama_cpp.py#L57553-L57557). G63c consumes the switch and uses the existing profile. Launch-time thinking defaults apply to both token counts and chat requests. Explicit per-request controls take precedence. CLI, child process and synthetic HTTP tests cover both paths. No change to Studio, Gufo kernels, weights, sampling or the context limit.
+
+1. Check both launchers on Windows. The [build workflow](https://github.com/Griggelor/Qwen4-Rulith/blob/test62-strix/.github/workflows/gufo63c.yml) pins this integration and verifies every file against the G63b runtime. The [Windows host source](https://github.com/Griggelor/Qwen4-Rulith/blob/4420884795bdc6477e06db0589ea95d6d2aed468/gufo63/host.cpp) is also in the package. Keep the inner G63b archive for future rebuilds after CI expiry. `package_63c.py` accepts the pinned inner ZIP or the original Actions archive and a new output directory. Use Python 3.11+ and the VS 2022 x64 developer prompt in a clean checkout.
+2. On gfx1151 start Nano in Studio with Auto. Check `ready`, actual MTP proposals, vision, streaming tools, independent readback on a disposable helper, cancellation and reload. Compare against direct Gufo using the same model and prompt. Test 131,072 fresh positions separately from cached and rewound conversations. Record input counts, time to first token, generation, cache and verified result. Target 2,000 prompt and 50–70 generated tokens/s together.
+3. Qualify Flash Next and Qwen4 independently. Review transfer of Rulith's long-history lookup and proposal scheduling only after measuring the current Gufo path. Keep independent performance changes in separate upstream candidates. Require repeated paired evidence and tool parity before proposing any upstream change.
+
+[Packages and hashes](https://github.com/Griggelor/Qwen4-Rulith/blob/test62-strix/docs/PORTABLE.md) · [Test history](https://github.com/Griggelor/Qwen4-Rulith/blob/test62-strix/docs/STATUS.md) · [Full plan](https://github.com/Griggelor/Qwen4-Rulith/blob/test62-strix/docs/ROADMAP.md)
