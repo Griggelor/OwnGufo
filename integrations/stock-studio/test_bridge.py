@@ -205,6 +205,39 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(calls[0]["function"]["name"], "mock-update")
             self.assertEqual(json.loads("".join(c["function"]["arguments"] for c in calls)), ARGS)
 
+    def test_prepared_ids(self):
+        with launch() as port:
+            status, data = fetch(port, "/apply-template", BODY)
+            self.assertEqual((status, json.loads(data)), (200, {"prompt": "☀ / template"}))
+            payload = dict(content="☀ / template", add_special=True)
+            self.assertEqual(fetch(port, "/tokenize", payload, headers={})[0], 401)
+            for other in (dict(payload, content="☀ / template "), dict(payload, with_pieces=True)):
+                self.assertEqual(fetch(port, "/tokenize", other)[0], 400)
+            status, data = fetch(port, "/tokenize", payload)
+            self.assertEqual((status, json.loads(data)), (200, {"tokens": [1, 0, 262143]}))
+            self.assertEqual(fetch(port, "/tokenize", payload)[0], 400)
+            self.assertEqual(fetch(port, "/apply-template", dict(BODY, seed=10))[0], 502)
+
+    def test_prepared_limits(self):
+        from unittest.mock import patch
+        cache = b.PreparedPrompts()
+        query = {"content": "0", "add_special": True}
+        for ids in (["1"], [True], [-1], [2**32], {}):
+            with self.assertRaises(ValueError):
+                cache.record("0", ids)
+        with patch.object(b.time, "monotonic", return_value=1) as clock:
+            cache.record("0", [1])
+            cache.record("0", [2])
+            self.assertIsNone(cache.take(query))
+            clock.return_value = 32
+            cache.record("0", [1])
+            clock.return_value = 63
+            self.assertIsNone(cache.take(query))
+            for i in range(5):
+                cache.record(str(i), [i])
+            self.assertIsNone(cache.take(query))
+            self.assertEqual(cache.take(dict(query, content="4")), {"tokens": [4]})
+
     def test_env(self):
         with launch(via_env=True) as port:
             self.assertEqual(fetch(port, "/v1/models")[0], 200)

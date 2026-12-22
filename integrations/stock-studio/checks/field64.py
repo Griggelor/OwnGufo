@@ -1,0 +1,80 @@
+"""Summarize Studio logs locally. Emit only known counters, never prompt data or file paths."""
+import json
+from pathlib import Path
+import re
+import sys
+
+INTERVAL = re.compile(
+    r"expert cache interval: ([\d.]+)% route hits, ([\d.]+) MiB read/token .*?, "
+    r"([\d.]+) ms host wait/token \(([\d.]+) routes, ([\d.]+) reads\), "
+    r"([\d.]+) GiB allocated, (\d+) tokens")
+PLACEMENT = "needed_mib available_mib dedicated_free_mib budget_left_mib host_mib session_mib vision_extra_mib trunk_mib allocation_fallback"
+PERFORMANCE = ("prompt_tokens prefill_tokens cached_tokens generated_tokens prefill_tps decode_tps "
+               "ttft_ms duration_ms cache_restore_ms draft_accepted draft_proposed draft_rounds acceptance_pct")
+
+
+def counters(fields, keys):
+    result = {}
+    for k in keys.split():
+        v = fields.get(k, "")
+        if re.fullmatch(r"[0-9]{1,16}(?:\.[0-9]{1,10})?", v):
+            result[k] = float(v) if "." in v else int(v)
+    return result
+
+
+def summarize(lines):
+    placements, chats, errors, stats = [], [], {}, []
+    short = prepared = 0
+    for line in lines:
+        if "expert cache interval:" in line:
+            m = INTERVAL.search(line)
+            if m:
+                stats.append(tuple(map(float, m.groups())))
+        if "event=" not in line:
+            continue
+        f = dict(re.findall(r"(?:^|\s)([a-z_]+)=(\S+)", line))
+        event = f.get("event")
+        if event == "expert_placement":
+            v = counters(f, PLACEMENT)
+            if f.get("mode") in ("resident", "stream"):
+                v["mode"] = f["mode"]
+            if f.get("source") in ("host", "dedicated_vram", "explicit"):
+                v["source"] = f["source"]
+            placements.append(v)
+        elif event == "studio_speed":
+            short += 1
+        elif event == "studio_tokenize" and f.get("source") == "prepared":
+            prepared += 1
+        elif event == "completed":
+            code = counters(f, "status").get("status", 0)
+            path = f.get("path")
+            if code >= 400:
+                key = (path if path in ("/apply-template", "/tokenize", "/v1/chat/completions",
+                                        "/v1/chat/completions/input_tokens") else "other") + " " + str(code)
+                errors[key] = errors.get(key, 0) + 1
+            if path != "/v1/chat/completions" or code != 200:
+                continue
+            row = counters(f, PERFORMANCE)
+            row["stopped"] = f.get("finish") == "stop"
+            if row.get("duration_ms") and row.get("generated_tokens"):
+                row["http_output_tps"] = round(row["generated_tokens"] * 1000 / row["duration_ms"], 2)
+                if row.get("draft_rounds"):
+                    row["output_per_round"] = round(row["generated_tokens"] / row["draft_rounds"], 3)
+            chats.append(row)
+    result = dict(placements=placements, http_errors=errors, chats=chats, speed_lines=short,
+                  prepared_counts=prepared, expert_intervals=len(stats))
+    # These are internal work units. They can differ from delivered tokens with speculation.
+    for name, items in (("large_blocks", [s for s in stats if s[-1] >= 1024]),
+                        ("small_blocks", [s for s in stats if s[-1] < 1024])):
+        total = sum(i[-1] for i in items)
+        if total:
+            result[name] = dict(intervals=len(items), internal_tokens=int(total),
+                                min_hit_pct=min(i[0] for i in items), max_read_mib=max(i[1] for i in items),
+                                wait_ms=round(sum(i[2] * i[-1] for i in items) / total, 3),
+                                route_ms=round(sum(i[3] * i[-1] for i in items) / total, 3))
+    return result
+
+
+if __name__ == "__main__":
+    with Path(sys.argv[1]).open(encoding="utf-8-sig", errors="replace") as stream:
+        print(json.dumps(summarize(stream), indent=2))

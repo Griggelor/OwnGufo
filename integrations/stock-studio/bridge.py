@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import hmac
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,7 +27,7 @@ LIMIT = 128 * 1024 * 1024
 GETS = {"/props", "/slots", "/v1/slots", "/models", "/v1/models", "/ready"}
 POSTS = {CHAT, COUNT, "/apply-template", "/tokenize", "/completion",
          "/v1/completions", "/v1/responses", "/v1/responses/input_tokens"}
-HELP = """Gufo Studio adapter G63d for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
+HELP = """Gufo Studio adapter G64 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
 -m, --model FILE             first split
 -c, --ctx-size N             total context (0 selects 262144)
 --port PORT                  Studio loopback port
@@ -46,11 +47,11 @@ HELP = """Gufo Studio adapter G63d for Nano, Flash-Next and Qwen4 GGUF (one GPU 
 """
 _revision = Path(__file__).with_name("gufo-revision.txt")
 ENGINE = _revision.read_text(encoding="ascii").strip()[:12] if _revision.is_file() else "source"
-VERSION = f"version: Gufo Studio G63d / Gufo {ENGINE}, MTP, DFlash2 and vision"
+VERSION = f"version: Gufo Studio G64 / Gufo {ENGINE}, MTP, DFlash2 and vision"
 
 
 def note(message):
-    print("G63d " + message, file=sys.stderr, flush=True)
+    print("G64 " + message, file=sys.stderr, flush=True)
 
 
 class Options(argparse.ArgumentParser):
@@ -208,14 +209,51 @@ def connect(service, timeout):
     return conn
 
 
-def request_json(service, path, body=None, timeout=2):
+class PreparedPrompts:
+    """Pair Studio's two requests without retaining prompt text or guessing a BOS."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.pending = {}
+
+    def record(self, prompt, ids):
+        if (not isinstance(prompt, str) or not isinstance(ids, list)
+                or len(ids) > 1048576 or any(type(t) is not int or not 0 <= t < 2**32 for t in ids)):
+            raise ValueError("Invalid native prompt response")
+        key = hashlib.sha256(prompt.encode()).digest()
+        data = encode({"tokens": ids})
+        with self.lock:
+            now = time.monotonic()
+            self.pending = {k: v for k, v in self.pending.items() if v[0] > now}
+            previous = self.pending.pop(key, None)
+            if previous is not None and previous[1] != data:
+                # The same display text may represent different multimodal inputs.
+                data = None
+            if len(self.pending) >= 4:
+                self.pending.pop(next(iter(self.pending)))
+            self.pending[key] = (now + 30, data, len(ids))
+
+    def take(self, body):
+        if (not isinstance(body, dict) or set(body) != {"content", "add_special"}
+                or body["add_special"] is not True or not isinstance(body["content"], str)):
+            return None
+        key = hashlib.sha256(body["content"].encode()).digest()
+        with self.lock:
+            entry = self.pending.get(key)
+            if not entry or entry[0] <= time.monotonic() or entry[1] is None:
+                return None
+            self.pending.pop(key)
+        note(f"event=studio_tokenize source=prepared count={entry[2]}")
+        return json.loads(entry[1])
+
+
+def request_json(service, path, body=None, timeout=2, limit=1024 * 1024):
     conn = connect(service, timeout)
     try:
         conn.request("GET" if body is None else "POST", path, body,
                      {"Content-Type": "application/json", "Connection": "close"})
         res = conn.getresponse()
-        data = res.read(1024 * 1024 + 1)
-        if len(data) > 1024 * 1024:
+        data = res.read(limit + 1)
+        if len(data) > limit:
             raise ValueError("Oversized metadata")
         return res.status, json.loads(data)
     finally:
@@ -249,7 +287,7 @@ def watch_cancel(sock, upstream, done):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG63d"
+    server_version = "GufoStudioG64"
     sys_version = ""
     timeout = 60
 
@@ -299,6 +337,22 @@ class Handler(BaseHTTPRequestHandler):
                 payload = translate(path, raw, service.args.chat_template_kwargs)
             except (ValueError, TypeError, RecursionError):
                 return self.fail(400, "unsupported_request", "Check duplicate fields, tool catalogues, bias or continuation.")
+            if path == "/apply-template" and not url.query:
+                status, result = request_json(service, path + "?studio_tokens=1", payload, 180, LIMIT)
+                if status == 200:
+                    try:
+                        service.rendered.record(result["prompt"], result.pop("tokens"))
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        return self.fail(502, "invalid_template", "Expected OwnGufo G64 prompt and token IDs")
+                return self.reply(status, result)
+            if path == "/tokenize" and not url.query:
+                try:
+                    matched = service.rendered.take(json.loads(payload, object_pairs_hook=unique))
+                except (ValueError, TypeError, RecursionError):
+                    return self.fail(400, "invalid_request", "Invalid tokenizer arguments")
+                if matched is not None:
+                    return self.reply(200, matched)
+                note("event=studio_tokenize source=native")
             if path == CHAT:
                 start = time.monotonic()
                 status, result = request_json(service, COUNT, payload, 180)
@@ -362,6 +416,7 @@ class StudioServer(ThreadingHTTPServer):
     def __init__(self, args, key):
         self.args = args
         self.key = key
+        self.rendered = PreparedPrompts()
         self.live = threading.Event()
         super().__init__((HOST, args.port), Handler)
 

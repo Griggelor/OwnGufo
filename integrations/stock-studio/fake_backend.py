@@ -77,6 +77,12 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(.02)
             self.wfile.write(b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n')
             return
+        if self.path == "/apply-template?studio_tokens=1":
+            if body.get("seed") == 10:
+                return self.send({"prompt": "bad"})
+            return self.send({"prompt": "☀ / template", "tokens": [1, 0, 262143]})
+        if self.path == "/tokenize" and body.get("add_special"):
+            return self.send({"error": "invalid_request"}, 400)
         if self.path in ("/completion", "/tokenize", "/apply-template"):
             return self.send({"content": "ok", "prompt": "prompt", "tokens": [1]})
         self.send({}, 404)
