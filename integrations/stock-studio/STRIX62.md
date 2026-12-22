@@ -1,6 +1,6 @@
 # Strix Halo · Vergleich für Test62 vom 22.12.2026
 
-> Historischer Stand vom 22.12.2026. [Aktueller Einstieg](https://github.com/Griggelor/Qwen4-Rulith/blob/926b18619b470071597a9d22560832a3f0ee789b/docs/README.md) · [Status](STATUS.md) · [Roadmap](ROADMAP.md).
+> Historischer Stand vom 22.12.2026. [Aktueller Einstieg](../../START_HERE.md) · [Status](STATUS.md) · [Roadmap](ROADMAP.md).
 
 [Eigene Messungen](https://github.com/Griggelor/Qwen4-Rulith/blob/926b18619b470071597a9d22560832a3f0ee789b/docs/FIELD61.md) · [Roadmap](ROADMAP.md) · [Bisherige Recherche](https://github.com/Griggelor/Qwen4-Rulith/blob/926b18619b470071597a9d22560832a3f0ee789b/docs/STRIX60.md)
 

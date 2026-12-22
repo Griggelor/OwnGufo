@@ -1,30 +1,53 @@
-# Portable Windows-Version von OwnGufo bauen
+# OwnGufo für Windows x64 bauen
 
-Die Quelle für die Studio-Integration ist [OwnGufo, Zweig studio](https://github.com/Griggelor/OwnGufo/tree/studio/integrations/stock-studio). Die Windows-Pipeline benötigt weder einen Checkout noch ein Artefakt aus Qwen4-Rulith. `main` bleibt für Upstream-Updates frei.
+[Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
-## Eingänge und Prüfung
+Arbeitszweig `studio` in [Griggelor/OwnGufo](https://github.com/Griggelor/OwnGufo/tree/studio). Für G64 werden Engine und Starter aus diesem Fork gebaut. Unsloth Studio, Lemonade, ein anderes Entwicklungsrepo, eine alte Installation und Gewichte werden zum Paketbau nicht benötigt. Die nativen Windows-Tools laden ihre üblichen externen Abhängigkeiten. Gewichte und Nutzerprotokolle gehören nicht ins Repo.
 
-1. [Studio portable](../../.github/workflows/studio-portable.yml) startet beim Push der überwachten Python-, Host-, Workflow- oder Engine-Dateien auf `studio`. Reine Dokumentationsänderungen erzeugen kein neues Windows-Paket. Die [Windows-Prüfungen](../../.github/workflows/studio-checks.yml) laufen im Fork. Das umfasst einen Test mit echten Windows-Prozessen, simuliertem Modellserver, Authentifizierung, SSE, Beendigung, Portbesitz, MTP/DFlash2 und eine separate synthetische MCP-Probe mit Schreibvorgang und Rücklesen.
-2. Für den ersten Vergleich mit G63c prüft die Pipeline die Quellstände der Engine und die Verfügbarkeit des [Windows-Eingangsarchivs](https://github.com/gufo-org/gufo/actions/runs/51052066626/artifacts/17545885841) von [0c2b935](https://github.com/Griggelor/OwnGufo/tree/0c2b9356f51c1a3fa84124d604e5b51604bdd6fa). Die SHA-256 lautet `9f4234ceb876d2a1e820a52972aef0dcc395e953be1ff92933bdf8f8abb76f42`. Dieser Eingang stammt von Gufo, die bisherigen Studio-Pakete werden nicht benötigt.
-3. Sobald die Referenz abgelaufen ist oder sich die geprüften Quellbäume bzw. CMake-Dateien ändern, ruft die Pipeline den [nativen Windows-Bau des Forks](../../.github/workflows/windows-build.yml) mit `part: bundle` auf. Dieser erzeugt Gufo für gfx1151 aus dem aktuellen Zweig. Der Paketjob prüft den Zweigstand, die Artefakt-ID und den von GitHub gemeldeten Digest. Wenn sich der Zweig währenddessen verschiebt, muss der Lauf auf dem aktuellen Commit wiederholt werden. Die Quelle der Engine steht im Manifest und in `hip/runtime/gufo-revision.txt`. Einen Quellenwechsel bei Leistungsmessungen gesondert ausweisen.
-4. [package.py](package.py) prüft Eingangsdigest, Dateiliste, Dateigrößen, Lizenzen und die eingebettete Python-Laufzeit 3.14.11. Der Workflow kompiliert den [Windows-Starter](host.cpp) mit MSVC 2022 x64. Die beiden Startwege verwenden dieselbe Binärdatei. Nur ein separates Testverzeichnis erhält das simulierte Backend. Die tatsächliche Gufo-CLI bestätigt die benötigten Optionen. Der Build öffnet das fertige Archiv erneut und prüft alle Dateihashes. Artefaktaufbewahrung 30 Tage.
-5. [Paketliste](PORTABLE.md) nach erneutem Download abgleichen. [Gerätetests](ROADMAP.md) folgen separat. Die Auslieferung umfasst keine Gewichte, Benutzerkonfiguration oder Studio-Installation.
+## Welche Lieferung passt zur Änderung?
 
-## Lokale Reproduktion für Entwickler
+| Änderung | Verfahren |
+| --- | --- |
+| Ausschließlich `bridge.py`, `gufo_model.py`, `vision.py` oder `win_guard.py` | Kumulatives Skriptarchiv gegen die veröffentlichte Vollversion |
+| `host.cpp`, eingebettetes Python oder Paketlayout | Neues Vollpaket. Das vorhandene eigene Engine-Artefakt darf nur mit identischen nativen Quellen und passendem Digest weiterverwendet werden |
+| Native Quellen oder Bauvorgaben | Eigene Engine neu bauen, den geprüften Eingang festlegen und ein vollständiges Paket erzeugen |
+| Nur Dokumentation | Kein Binärbau |
 
-Auf Windows x64 im VS-2022-Entwicklerterminal ab Repository-Wurzel mit Python ab 3.11. Für die Referenz das vollständige oben genannte Gufo-Eingangsarchiv als `engine.zip` verwenden. Eine frische Ausgabe angeben.
+## Eigene Engine und Paket
 
-```bat
-python -m unittest discover -s integrations/stock-studio -v
+1. Änderungen auf `studio` vorbereiten. [studio-portable.yml](../../.github/workflows/studio-portable.yml) startet für Änderungen an `src`, `include`, CMake oder dem nativen Workflow und ruft [windows-build.yml](../../.github/workflows/windows-build.yml) mit `part=bundle` auf. Dieser Job verwendet den SHA des auslösenden Commits. Für einen notwendigen Neubau nach Ablauf des Eingangs kann der Workflow erneut ausgeführt werden. Falls der Workflow im Hauptzweig nicht vorhanden ist, lässt er sich durch eine dokumentierte Änderung an der Workflowdatei auf `studio` starten. Keine leeren Versionsbehauptungen aus einem älteren Build übernehmen.
+2. Die CPU-Probe prüft die Speicherentscheidung ohne GPU. Der Windows-Runner baut die Anwendung für gfx1151 samt Laufzeitbibliotheken und validiert die extrahierte Windows-Distribution. Der Job `attest` protokolliert Artefakt-ID und SHA-256. Der native Windows-Zwischenstand hat eine kurze Aufbewahrung. Die Diagnoseprogramme und die Paketprüfung ersetzen keinen HIP-Modelltest und keine vollständige Upstream-Testsuite.
+3. Nach grünem Lauf in `integrations/stock-studio/engine64.json` genau `commit`, `run_id`, `artifact_id` und `sha256` des erfolgreichen nativen Laufs eintragen. Der Digest ist der des kompletten Actions-ZIP ohne Präfix. Bei geänderten Engine-Kennungen auch die geprüften Marker und Versionsnamen aktualisieren. Erst jetzt das Paket auf `studio` auslösen. Bei gemeinsamer Änderung der Laufzeitskripte im Commit `[full-package]` angeben, damit kein paralleles Skriptarchiv entsteht.
+4. [studio-package.yml](../../.github/workflows/studio-package.yml) startet bei Änderungen an Pin, Workflow, Host oder Paketprogramm. Es prüft Repo, Lauf, Quellzweig, Erfolg, Artefakt, Digest und den Stand der nativen Quellen. Das Eingangsarchiv muss aus OwnGufo stammen. [package.py](package.py) prüft Größen, Dateisatz, enthaltene native G64-Kennungen und Lizenzen, bindet CPython 3.14.11 mit festgelegter Prüfsumme ein und kompiliert den Windows-Starter mit MSVC 2022 x64. Die zwei Startnamen verwenden denselben Host. Das Test-Backend bleibt in einem separaten Prüfverzeichnis.
+5. [Windows-Vertragstests](../../.github/workflows/studio-checks.yml), CLI-Optionen der echten Engine, gekapselte HTTP- und Prozessproben, synthetische MCP-Schreib- und Rückleseproben sowie erneutes Öffnen und Hashen des fertigen ZIP abwarten. Der abschließende Download ist als Actions-Artefakt für 30 Tage geplant. Nach erneutem Download beide ZIP-Digests und jeden Eintrag in `manifest.json` kontrollieren. `engine` ist die native Revision, `adapter` der Paketcommit. Die Zeitpunkte dürfen voneinander abweichen. Die gepackte EXE muss bytegleich mit dem nativen Eingangsarchiv sein.
+6. Erst nach bestandener Prüfung [Paketliste](PORTABLE.md), [Status](STATUS.md), [Roadmap](ROADMAP.md) und `adapter-base.txt` aktualisieren. Letztere enthält den vollen SHA des geprüften Paketcommits. Neue Produktionstests mit realer GPU als eigenen Schritt dokumentieren. Rückweg ist ein unveränderter zweiter Ordner.
+
+## Kleine Adapterupdates
+
+[studio-adapter.yml](../../.github/workflows/studio-adapter.yml) wird bei Änderungen der vier Laufzeitmodule aktiv. [pack_adapter.py](pack_adapter.py) vergleicht den veröffentlichten Paketcommit mit dem aktuellen Stand und packt nur geänderte Module in `hip/runtime`. Unbekannte Änderungen sperren diesen Weg. ZIP und Modulhashes stehen im Jobprotokoll. Kein Austausch von Engine, DLLs oder Starter. Neue Kundenordner auf Basis der angegebenen Vollversion erstellen und bei gestopptem Server das kleine ZIP darüber entpacken. Bei voneinander abweichenden Patchständen wieder vom benannten Vollpaket ausgehen. Der ursprüngliche Quellordner und das Manifest belegen weiterhin den Stand des Vollpakets.
+
+## Lokale Prüfungen ab Repo-Wurzel
+
+```sh
+python -B -m unittest discover -s integrations/stock-studio -v
 python -I integrations/stock-studio/checks/mcp61.py
-python -u integrations/stock-studio/package.py engine.zip 9f4234ceb876d2a1e820a52972aef0dcc395e953be1ff92933bdf8f8abb76f42 0c2b9356f51c1a3fa84124d604e5b51604bdd6fa final
+g++ -std=c++20 -Wall -Wextra -Werror -I. integrations/stock-studio/checks/placement64.cpp -o placement64
+./placement64
+python -I integrations/stock-studio/checks/field64.py studio.log
 ```
 
-Der direkte Quellbau benötigt den Commit des ausgecheckten Forks statt der letzten SHA sowie den zugehörigen Eingangs-Digest. Kein automatischer Rückfall auf eine ältere Release-Version. Für die zwei isolierten Studio-Proben die unveränderten Dateien von [28affbc](https://github.com/unslothai/unsloth/tree/28affbc99932c51de59b0bb4809c0f0a12edd060/studio/backend) verwenden. Die Skripte prüfen vor Ausführung jeweils die erwartete Prüfsumme.
+Der letzte Befehl benötigt ein privates Protokoll. Die folgenden zwei optionalen Gegenproben lesen nur die unveränderten Dateien des [Studio-Stands 28affbc](https://github.com/unslothai/unsloth/tree/28affbc99932c51de59b0bb4809c0f0a12edd060/studio/backend) und das entpackte Paket. Beide Skripte prüfen vor Ausführung jeweils die erwartete Prüfsumme. Die ersten beiden Dateipfade an den lokalen Checkout anpassen.
 
-```bat
+```sh
 python -I integrations/stock-studio/checks/stock_launch63c.py llama_cpp.py final/package/hip/runtime
 python -I integrations/stock-studio/checks/stock_folder63.py llama_cpp_path_settings.py final/package/hip
 ```
 
-Die [ältere ServerEngine-Probe](checks/gufo_studio_probe.py) bleibt als historische Studie verfügbar. Die [früheren Rezepte für G63 bis G63c](../history/g63/README.md) sind auf ihren Originalstand festgelegt. Sie werden im aktuellen Ablauf nicht aufgerufen.
+Bei vorhandenem Windows-Eingangsarchiv ist der lokale Paketbau in einer x64 Developer PowerShell mit ausgechecktem Paketcommit und vollständiger Git-Historie möglich. `final` darf noch nicht existieren.
+
+```powershell
+$pin = Get-Content -Raw integrations/stock-studio/engine64.json | ConvertFrom-Json
+python -u integrations/stock-studio/package.py engine.zip $pin.sha256 $pin.commit final
+```
+
+Die [ServerEngine-Probe](checks/gufo_studio_probe.py) und [G63-Rezepte](../history/g63/README.md) sind historisch. Der aktuelle Bau ruft sie nicht auf.

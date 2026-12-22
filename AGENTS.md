@@ -1,5 +1,12 @@
 # AGENTS.md
 
+## OwnGufo Windows and Studio work
+
+Start with [START_HERE.md](START_HERE.md) on the [studio branch](https://github.com/Griggelor/OwnGufo/tree/studio).
+It covers project goals, workflow, the native Windows build, the last measured
+results and the next hardware checks. Keep the upstream guidance below for
+Gufo internals. Keep stock Studio unchanged.
+
 ## Platform and build
 
 Production packages target Linux x86-64 on an AMD RDNA 3.5 integrated GPU:
