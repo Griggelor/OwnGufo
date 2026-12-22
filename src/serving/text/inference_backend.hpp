@@ -212,6 +212,9 @@ public:
   [[nodiscard]] std::optional<std::string> render_chat_prompt(
       const ChatRequest& request) const override;
 
+  [[nodiscard]] std::optional<RenderedChat> render_chat_with_tokens(
+      const ChatRequest& request) const override;
+
   /// Token ids of raw text, as complete() tokenizes a prompt.
   [[nodiscard]] std::optional<std::vector<std::uint32_t>> tokenize(
       std::string_view text) const override;

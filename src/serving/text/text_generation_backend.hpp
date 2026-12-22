@@ -489,6 +489,16 @@ public:
     return std::nullopt;
   }
 
+  // One model snapshot for both halves of Studio's render/count sequence.
+  struct RenderedChat {
+    std::string text;
+    std::vector<std::uint32_t> ids;
+  };
+  [[nodiscard]] virtual std::optional<RenderedChat> render_chat_with_tokens(
+      const ChatRequest&) const {
+    return std::nullopt;
+  }
+
   /// Token ids of raw text as a raw prompt tokenizes: control-token spellings
   /// become their special tokens and nothing is prepended. Empty when the
   /// backend cannot tell.

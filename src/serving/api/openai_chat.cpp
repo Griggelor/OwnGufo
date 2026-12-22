@@ -81,11 +81,9 @@ void RecordChatMetrics(const TextGenerationBackend::Result& result) {
       << " generated=" << result.completion_tokens
       << " ttft_ms=" << result.ttft_ms
       << " draft=" << result.draft_accepted_tokens << "/" << result.draft_tokens
-      << " rounds=" << result.draft_rounds
-      << " cancelled=" << result.cancelled;
+      << " rounds=" << result.draft_rounds << " cancelled=" << result.cancelled;
   Logger::Info("chat", out.str());
 }
-
 
 struct ParsedChatRequest {
   ChatRequest chat;
@@ -1147,6 +1145,21 @@ HttpResponse HandleApplyTemplate(const HttpRequest& request,
   }
   // As in llama-server, `stream` is ignored: the prompt is one JSON response.
   try {
+    if (request.query == "studio_tokens=1") {
+      const auto pair = backend.render_chat_with_tokens(parsed.chat);
+      if (!pair)
+        return Error(501, "Not Implemented", "chat tokens unavailable",
+                     "not_implemented");
+      auto response = json::Value::object();
+      response["prompt"] = pair->text;
+      auto ids = json::Value::array();
+      for (const auto token : pair->ids)
+        ids.push_back(static_cast<std::size_t>(token));
+      response["tokens"] = std::move(ids);
+      HttpResponse rendered;
+      rendered.body = response.dump();
+      return rendered;
+    }
     auto prompt = backend.render_chat_prompt(parsed.chat);
     if (!prompt) {
       std::string body;

@@ -29,7 +29,8 @@ jobs:
         continue-on-error: true
         run: |
           clang-format --version
-          clang-format --Werror --dry-run src/models/nemochonk_nano/nemochonk_{engine.cpp,engine.hpp,residency.hpp,runner.cpp} src/serving/api/openai_chat.cpp
+          clang-format -i src/models/nemochonk_nano/nemochonk_{engine.cpp,engine.hpp,residency.hpp,runner.cpp} src/serving/api/openai_chat.cpp src/serving/text/{inference_backend.cpp,inference_backend.hpp,text_generation_backend.hpp}
+          git diff --exit-code
   native:
     uses: ./.github/workflows/windows-build.yml
     with:

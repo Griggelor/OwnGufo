@@ -866,8 +866,8 @@ std::unique_ptr<Engine> Engine::Load(
       // Keep Gufo's host policy on platforms without a large carve-out.
       std::optional<DedicatedCapacity> device;
       if (const auto local = hip::QueryDeviceLocalBudget();
-          local && hip::PrefersDedicatedMemory(local->dedicated_bytes,
-                                               available)) {
+          local &&
+          hip::PrefersDedicatedMemory(local->dedicated_bytes, available)) {
         std::size_t free = 0, total = 0;
         if (mem::MemGetInfo(&free, &total) == hipSuccess) {
           device = DedicatedCapacity{
@@ -877,10 +877,11 @@ std::unique_ptr<Engine> Engine::Load(
           (void)hipGetLastError();
         }
       }
-      const auto session =
-          device ? e->DeclareState(!mtp_model.empty())
-                       .state.Bytes(mem::StateBytes::kSize)
-                 : 0;
+      std::uint64_t session = 0;
+      if (device) {
+        const auto layout = e->DeclareState(!mtp_model.empty());
+        session = layout.state.Bytes(mem::StateBytes::kSize);
+      }
       auto& decision = e->streaming_decision_;
       decision = PlanNanoResidency(needed, available, session,
                                    streaming.vision_extra_bytes, device);

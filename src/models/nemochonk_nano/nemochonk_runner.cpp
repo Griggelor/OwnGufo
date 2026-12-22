@@ -1527,7 +1527,8 @@ std::shared_ptr<ext::TextModelRunner> CreateNemoChonkTextRunner(
               << (access->engine->expert_store() ? "stream" : "resident")
               << " needed_mib=" << (placement.needed_bytes >> 20)
               << " available_mib=" << (placement.available_bytes >> 20)
-              << " dedicated_free_mib=" << (placement.dedicated_free_bytes >> 20)
+              << " dedicated_free_mib="
+              << (placement.dedicated_free_bytes >> 20)
               << " budget_left_mib=" << (placement.budget_left_bytes >> 20)
               << " host_mib=" << (placement.host_bytes >> 20)
               << " session_mib=" << (placement.session_bytes >> 20)

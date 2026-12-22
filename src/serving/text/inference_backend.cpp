@@ -1519,6 +1519,26 @@ std::optional<std::string> InferenceBackend::render_chat_prompt(
   return state->scheduler->runner().RenderPrompt(effective_request);
 }
 
+std::optional<TextGenerationBackend::RenderedChat>
+InferenceBackend::render_chat_with_tokens(const ChatRequest& request) const {
+  const auto state = impl_->Snapshot();
+  if (state == nullptr)
+    return std::nullopt;
+  (void)state->Admit(request.lora);
+  auto sampling = sampling::SamplingConfig{};
+  auto& runner = state->scheduler->runner();
+  auto constrained = ConstrainChatRequest(request, runner, &sampling);
+  const auto& effective = constrained ? *constrained : request;
+  auto text = runner.RenderPrompt(effective);
+  if (!text)
+    return std::nullopt;
+  // A raw re-tokenization loses control boundaries and the image grid.
+  auto prompt = runner.PreparePrompt(effective);
+  if (!prompt)
+    return std::nullopt;
+  return RenderedChat{std::move(*text), std::move(prompt->tokens)};
+}
+
 std::optional<std::vector<std::uint32_t>> InferenceBackend::tokenize(
     std::string_view text) const {
   const auto state = impl_->Snapshot();

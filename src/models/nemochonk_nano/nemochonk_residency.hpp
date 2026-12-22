@@ -43,8 +43,8 @@ struct DedicatedCapacity {
   }
   d.source = "dedicated_vram";
   d.dedicated_free_bytes = device->free_bytes;
-  d.budget_left_bytes =
-      device->budget_bytes - std::min(device->budget_bytes, device->usage_bytes);
+  d.budget_left_bytes = device->budget_bytes -
+                        std::min(device->budget_bytes, device->usage_bytes);
   d.available_bytes = std::min(d.dedicated_free_bytes, d.budget_left_bytes);
   d.session_bytes = session;
   d.vision_extra_bytes = vision_extra;
