@@ -25,6 +25,15 @@ Für die Ursachenanalyse dieselbe G64-Engine nativ automatisch und mit erzwungen
 
 **Ein Adapter für Original-Gufo, OwnGufo und kompatible experimentelle Builds.** Entsprechend der G64-Auswertung die [Austauschbarkeit der Engine](#engine-separat-aktualisieren) unabhängig vom gemessenen Leistungsengpass umsetzen. Das G64-Testpaket bleibt für den Vergleich unverändert.
 
+### Priorität 0 für Flash Next unter Windows
+
+[Systemstillstand und isolierte Budgetprüfung](FIELD64.md#7-flash-next-systemstillstand). Auf dem betroffenen Rechner keine erneute Flash-Ausführung vor der Absicherung. Der ausgelieferte G64-Stand bleibt unverändert. Ziel ist ein nachvollziehbarer Abbruch, bevor der Prozess den Rechner unter kritischen Speicherdruck setzt.
+
+1. Vorhandenes Log und Windows-Ereignisse zeitlich abgleichen. Start, Modellwechsel, Prefill und Decode unterscheiden. Beim Wechsel die Freigabe des vorherigen Prozesses prüfen. Keine automatische Wiederholung nach einer Budgetablehnung.
+2. Vor dem großen Upload die gemessenen Tensorgrößen, Drafter, Bildprojektor, Sitzungszustand und maximale gleichzeitig aktive Arbeitsbereiche berücksichtigen. Dedizierten Rest, DXGI-Budget, Host-RAM und Commit-Spielraum gesondert prüfen. Zusagen genau einmal anrechnen. Reserve für Desktop und Treiber erhalten. N-Gramm-Tabelle und Host-Checkpoints separat begrenzen.
+3. Vor jeder weiteren großen Zuteilung neu prüfen. Den Übergang zu geteiltem oder verwaltetem Speicher im geschützten Profil explizit kontrollieren. Bei fehlender belastbarer Messung oder zu kleinem Budget früh und mit konkretem Grund abbrechen. Keine stillen Kontextkürzungen. Die Prüfung muss auch bei einem Engine-Wechsel verlässlich sein.
+4. Zuerst synthetische Grenzfälle ohne reale Speicherlast prüfen. Dazu zählen das Beispiel mit 6.144 MiB dediziert frei, null Rest, fehlendes DXGI, konkurrierende Belegung, Host-Druck und fehlgeschlagene Zuteilung. Ablehnung vor dem Upload, Freigabe und ausbleibende Wiederholung prüfen. Erst nach bestandener Absicherung einen begrenzten Hardwaretest planen. Nano und die übrigen Plattformen separat auf Regressionen testen.
+
 ### Prioritäten aus den Feldprotokollen
 
 1. **Platzierung sichtbar machen.** Für MTP den echten Bytebedarf, freien HIP- und dedizierten Speicher vor dem Versuch, gewählten und tatsächlich verwendeten Allokator und etwaigen Fallback protokollieren. Vision, Sitzungszustand und temporären Speicher separat erfassen. Windows-Budget und Nutzung während des Decodes stichprobenartig prüfen. Geräteauskunft an Studio und native Messung hinsichtlich des geteilten Anteils vergleichen. Eigene Host-Checkpoints weiter ausweisen.
@@ -62,6 +71,6 @@ G64 verwendet die [Gufo-Basis 131bc866](https://github.com/Griggelor/OwnGufo/tre
 
 ## Weitere Modelle und Upstream
 
-Flash Next als zweite Kontrolle mit gleicher Quantisierung, MTP und DFlash2 einzeln. G64 enthält bereits die Gufo-Änderungen [#2343](https://github.com/gufo-org/gufo/pull/2343) zum DFlash2-Ring und [#2344](https://github.com/gufo-org/gufo/pull/2344) zur CLI. Bei künftigen Synchronisierungen Help-Ausgabe und Startargumente erneut testen. Qwen4 anschließend über die [vorhandenen Profile](README.md) prüfen. Muse bleibt zurückgestellt. EXL3 und GGUF getrennt beurteilen.
+Flash Next erst nach der Absicherung als zweite Kontrolle mit gleicher Quantisierung, MTP und DFlash2 einzeln. G64 enthält bereits die Gufo-Änderungen [#2343](https://github.com/gufo-org/gufo/pull/2343) zum DFlash2-Ring und [#2344](https://github.com/gufo-org/gufo/pull/2344) zur CLI. Bei künftigen Synchronisierungen Help-Ausgabe und Startargumente erneut testen. Qwen4 anschließend über die [vorhandenen Profile](README.md) prüfen. Muse bleibt zurückgestellt. EXL3 und GGUF getrennt beurteilen.
 
 Für Upstream kleine eigenständige Patches gegen den dann aktuellen Gufo-Stand vorbereiten. Zuerst die Windows-Speicherentscheidung mit reproduzierbarem Vorher/Nachher und Tests für knappen Speicher. Studio-Speziallogik separat halten. Diffs, Lizenzen und Regressionen prüfen. Erst nach fachlicher Freigabe und explizitem Auftrag veröffentlichen.

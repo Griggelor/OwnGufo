@@ -61,7 +61,9 @@ Der MTP-Kopf wird separat [geladen](https://github.com/Griggelor/OwnGufo/blob/98
 
 Für [Qwen4](../../docs/models/qwen4-35b-a3b.md) unterstützt G64 die zweiteiligen 35B-A3B-Varianten UD-Q4_K_XL und UD-Q8_K_XL mit eigenem BF16-Projektor. Q4 kann DFlash2 oder MTP verwenden, Q8 benötigt im Adapter DFlash2. Der Direktstarter umgeht die von Studio erzeugten Argumente, behält aber die Profilprüfung. [DeepSeek V4.1 Flash](../../docs/models/deepseek-v4.1-flash.md) benötigt bei den dokumentierten 128-GiB-Profilen einen eigenen SSD-Streaming-Pfad. Keine ungeprüfte Übernahme der Nano-Speicherlogik.
 
-Für [Flash Next](../../docs/models/qwen3.8-flash-next.md) alle vier Teile von `Qwen3.8-Flash-Next-UD-Q4_K_XL`, den dazugehörigen `mmproj-BF16.gguf` und vorzugsweise `Qwen3.8-Flash-Next-DFlash2-Q4_K_M.gguf` bereithalten. Alternativ unterstützt G64 `mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf`. Immer das erste Teil wählen. Kein vollständiger Umstieg vor erfolgreichen Modell-, Langkontext-, Bild- und Werkzeugtests.
+**Nachtrag zum [Systemstillstand](#7-flash-next-systemstillstand).** Die folgende Liste dient nur der Identifikation. Flash Next auf dem betroffenen System vorerst nicht starten.
+
+Zum [Flash-Next-Profil](../../docs/models/qwen3.8-flash-next.md) gehören alle vier Teile von `Qwen3.8-Flash-Next-UD-Q4_K_XL`, der dazugehörige `mmproj-BF16.gguf` und standardmäßig `Qwen3.8-Flash-Next-DFlash2-Q4_K_M.gguf`. Alternativ unterstützt G64 `mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf`. Kein vollständiger Umstieg vor erfolgreichen Modell-, Langkontext-, Bild- und Werkzeugtests.
 
 ## 5. Zweiter Nano-Lauf
 
@@ -87,3 +89,33 @@ Nach der Anpassung der Samplingwerte in Studio lief dieselbe G64-Engine mit MTP.
 Den zurückgespulten Bildchat mit unveränderter Medienfolge zuerst kalt und dann mit wiederverwendetem Präfix messen. Vollständigkeit des Kontexts und der Antwort, Wiederholungen und Werkzeugwirkung prüfen. Für den Sampler-Vergleich dieselbe Aufgabe mit identischem Modell, Kontext, Bildern und MTP verwenden. Temperatur 1, Top-k 0, Top-p 1, Min-p 0,005 (bei Hundertstelschritten 0,01 gesondert kennzeichnen), Wiederholungsfaktor 1 sowie Presence und Frequency jeweils 0 gegen das frühere Profil testen. Mindestens drei wechselnde Paare anstreben.
 
 Unter [G65](ROADMAP.md) die effektiven Parameter je Anfrage, Auswahlpfad, Quelle der Vorschläge, CPU-Zeit je Phase und MTP-Zuteilung erfassen. Danach dieselbe Engine mit und ohne MTP bei gleichem Sampler vergleichen. Das Entfernen des Studio-Auto-Schalters schaltet MTP in G64 nicht zuverlässig ab. Ladeparameter und Nutzerinhalte nicht ungefiltert protokollieren.
+
+## 7. Flash Next Systemstillstand
+
+Am 23.12.2026 meldete der Nutzer bei Flash Next über OwnGufo G64 direkt in Unsloth Studio einen vollständigen Stillstand von Windows. Hohe CPU-Last und voller Grafikspeicher, Maus eingefroren und Task-Manager nicht erreichbar. Kein zugehöriges Serverprotokoll liegt bislang vor. Zeitpunkt im Ablauf, tatsächlich verwendeter Drafter, Kontextgröße, parallele Prozesse, Windows-Speicherzustand und Treiberereignisse sind offen. Die letzte erfolgreiche Nano-Messung beschreibt einen anderen Prozess.
+
+**Bis zur Klärung auf dem betroffenen Windows-Rechner keine erneute Flash-Ausführung.** Auch ein kleinerer Kontext oder ein anderer Drafter ist allein kein geprüfter Schutz. Kein Versuch, den Hänger zum Sammeln von Diagnosedaten zu wiederholen.
+
+### Was G64 tatsächlich prüft
+
+1. Der [ausgelieferte Adapter](https://github.com/Griggelor/OwnGufo/blob/69a1409496deb3dab9e664d4dbdc3a378fa2e055/integrations/stock-studio/bridge.py#L117-L119) ersetzt Kontext 0 durch 262.144. Eine explizite kleinere Einstellung bleibt erhalten. Die Startzeile nennt Profil, Draft und Kontext. Diese Zeile ist für den Vorfall noch unbekannt.
+2. [Flash Next](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/models/qwen38_flash_next/runner.cpp) läuft über die Qwen4exp-Engine. Der [Uploader](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/families/qwen/qwen4exp_engine/rocm/device_model.cpp#L1750-L1781) misst die hochzuladenden Tensoren. Der [Allocator](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/runtime/hip/managed_alloc.hpp#L66-L103) entscheidet anhand des HIP-Pools über Geräte- oder verwalteten Speicher. Der eigene G64-Check für die Nano-Hauptgewichte wird hier nicht aufgerufen. Die Summe der vier GGUF-Dateigrößen wäre als VRAM-Schätzung irreführend. Die [N-Gramm-Tabelle](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/families/qwen/qwen4exp_engine/engine.cpp#L486-L526) hat eine separate Speicherentscheidung.
+3. Der [Runner](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/families/qwen/qwen4exp_engine/runner.cpp#L424-L449) bestimmt das Sitzungsbudget nach dem Laden und zieht zurückgestellten Arbeitsbereich ab. [AdmissionFreeBytes](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/runtime/hip/admission_memory.hpp#L44-L58) verwendet bei vollständigen Messwerten `max(HIP_frei, min(DXGI_Rest, Host_frei_nach_Reserve))`. Das Ergebnis kann über dem [dedizierten Rest](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/runtime/hip/admission_memory.hpp#L70-L83) liegen. Auf dem Zielsystem hat HIP bei Nano 110.505 MiB gesamt gemeldet, die Firmware reserviert etwa 96 GiB für die GPU. Dies sind zwei Sichtweisen auf Speicher, keine addierbaren Kontingente.
+4. Die [Referenzmessung auf Strix Halo](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/docs/internal/models/qwen3.8-flash-next/BENCHMARKS.md#L327-L336) meldet mit 133.121 Kontextplätzen, einer Sitzung und ohne Drafter 90,79 bzw. 96,16 GiB HIP-Spitze. Der [Nix-Build](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/docs/internal/models/qwen3.8-flash-next/BENCHMARKS.md#L1-L11) ist kein Messwert für dieses Windows-System. Insbesondere gibt [Windows](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/platform/os/pages_windows.cpp#L108-L110) den [Seitenpool](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/runtime/hip/state_page_pool.cpp#L25-L30) für bedarfsweises Mapping nicht frei. Ohne diesen Pool fehlt die [zusätzliche Scratch-Arena](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/runtime/hip/scratch_arena.cpp#L23-L34) und der [Executor](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/families/qwen/qwen4exp_engine/rocm/executor.cpp#L670-L687) begrenzt die Prefill-Breite. Eine pauschal angenommene zusätzliche Spitze von 4,6 GiB aus dem breiten Prefill wäre für diesen Pfad unbegründet.
+
+### Isolierter Rechentest
+
+C++20 mit den originalen Funktionen aus G64, ohne GPU-Allokation. Synthetische Eingaben in MiB mit HIP gesamt 110.505, dediziert 98.304, Belegung 92.160, DXGI-Budget 113.465, DXGI-Nutzung 92.160, Host frei 20.480 und Hostreserve 5.632. Für die Rechnung ergibt sich vor Abzug des Arbeitsbereichs folgende Differenz.
+
+| Größe | MiB |
+| --- | ---: |
+| HIP frei | 18.345 |
+| Ergebnis von `AdmissionFreeBytes` | 18.345 |
+| Ergebnis von `DedicatedFreeBytes` | 6.144 |
+| Differenz | 12.201 |
+
+Beide Funktionswerte per Assertion bestätigt. Bei vollständig belegtem dediziertem Anteil blieb das allgemeine Budget im zweiten Test positiv. Das ist bei erlaubter Nutzung von geteiltem Speicher möglich. Der Test belegt die fehlende dedizierte Obergrenze in dieser Rechnung. Er simuliert weder den kompletten Start noch die Ursache des Systemstillstands.
+
+### Vorhandene Spuren sichern
+
+Aus dem letzten Flash-Log den Start mit `profile=gufo-flash-next`, `draft`, `context`, gegebenenfalls `ngram_table`, `state_capacity`, `load_completed` und die letzten Zeilen vor dem Stillstand prüfen. Bei Abbruch während des Ladens können spätere Zeilen fehlen. In Windows das Systemprotokoll zum selben Zeitpunkt auf [Ressourcenerschöpfung (2004)](https://learn.microsoft.com/en-us/troubleshoot/windows-server/performance/troubleshoot-application-service-memory-leaks) und [Grafiktreiber-Timeouts](https://learn.microsoft.com/en-us/windows-hardware/drivers/display/timeout-detection-and-recovery) prüfen. [Kernel-Power 41](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/event-id-41-restart) allein erklärt den Auslöser nicht. Keine personenbezogenen Pfade, Anfragen oder Speicherabbilder ins Repo übernehmen.

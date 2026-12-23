@@ -6,6 +6,8 @@ Windows x64 · Radeon 8060S / gfx1151 · Einzelplatztest · Engine-Stand im Pake
 
 G64 ist das erste Paket mit eigener Windows-Engine aus OwnGufo. Die neue Speicherprüfung betrifft Nano auf Strix Halo. Die kurze Durchsatzzeile und die Tokenzählung betreffen den Studio-Betrieb. BF16-Auswahl, automatisches `--spec-default` und der Nano-Langkontext-Fix [#2331](https://github.com/gufo-org/gufo/pull/2331) bleiben erhalten. [Was G64 ändert und wie wir es prüfen](https://github.com/Griggelor/OwnGufo/blob/studio/integrations/stock-studio/G64.md).
 
+**Flash Next auf dem Windows-Testsystem vorerst nicht erneut starten.** Beim Betrieb mit G64 in Studio fror der gesamte Rechner ein. [Befund und offene Diagnose](FIELD64.md#7-flash-next-systemstillstand). Der Hinweis ist eine Vorsichtsmaßnahme. Das vorhandene Paket sperrt den Start technisch nicht.
+
 ## Start in Unsloth Studio
 
 1. Das Actions-Archiv und das enthaltene ZIP vollständig in einen **neuen Ordner** entpacken. Das bisherige Paket behalten. Die Dateien unter `hip` gehören zusammen. Keine DLLs austauschen.

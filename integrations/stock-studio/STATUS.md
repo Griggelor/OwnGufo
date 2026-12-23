@@ -4,6 +4,8 @@
 
 ## G64
 
+- **[Flash Next · Systemstillstand am 23.12.](FIELD64.md#7-flash-next-systemstillstand)** G64 in unverändertem Studio, hohe CPU-Last, voller Grafikspeicher und keine Bedienung mehr möglich. Flash-Tests auf dem betroffenen Rechner pausieren. Die allgemeine Sitzungsprüfung kann geteilten Speicher mitrechnen. Die konkrete Ursache bleibt offen. [G65 · Priorität 0](ROADMAP.md#priorität-0-für-flash-next-unter-windows).
+
 - **Referenz auf der 8060S bestätigt.** [G63d erreichte den ersten Chat](G64.md) mit 7.535 neuen Positionen, 2.005,5 Prefill-Tokens/s, 43,3 Ausgabetokens/s und 901 akzeptierten Vorschlägen. Das Vorladen aller Experten funktionierte. CPU-Ursache und Ausmaß einer möglichen Verbesserung sind offen.
 - **Umgesetzt.** Nano entscheidet bei großem dediziertem Windows-Speicher nach HIP und DXGI über residente Gewichte. CPU-Zeiten für Engine und Adapter, kurze Geschwindigkeitszeile und exakte Token-IDs für die Studio-Zählung ergänzt. [Native Pipeline](https://github.com/Griggelor/OwnGufo/actions/runs/51078662506) · [Tests und Lieferstand](PORTABLE.md).
 - **Lokal bestanden.** 132.651 Kombinationen plus Grenzfälle für die Speicherentscheidung, 33 Python-Tests und fünf isolierte MCP-Szenarien. Ein zusätzlicher Test setzt Windows voraus. Zwölf Startvarianten aus dem unveränderten Studio-Quellstand bestanden.
