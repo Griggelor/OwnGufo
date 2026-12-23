@@ -43,6 +43,8 @@ Der [Expertenspeicher](https://github.com/Griggelor/OwnGufo/blob/0c2b9356f51c1a3
 
 ## Verlauf und Quellen
 
-23.12.2026 · [Vergleich von Muse und Flash Next](ROADMAP.md#muse-und-flash-next-im-leistungsvergleich) ergänzt. Die Muse-Werte sind Fremdmessungen. Eigener Muse-Test und neue Flash-Messungen **NOT_RUN**. G64 und die Priorität der Speicherabsicherung bleiben unverändert.
+23.12.2026 · [Nano hat im Leistungsvergleich Vorrang](ROADMAP.md#nano-und-flash-next-im-leistungsvergleich). Gufo #2350 für Nano-Prefill und #2366 für die Ausgabe von Flash Next und Qwen4 als offene Entwürfe geprüft. [Analyse im Rulith-Projekt](https://github.com/Griggelor/Qwen4-Rulith/blob/0e0b4207fd9b31a7728990574d51231f80b57516/docs/NANO_HW63.md) mit getrennten Kalt- und Warmwerten. Kein Engine- oder Adapterwechsel, neue Gerätemessungen **NOT_RUN**. G65 beginnt weiterhin mit dem Speicherschutz nach dem G64-Stillstand.
+
+23.12.2026 · [Frühere Gegenüberstellung von Muse und Flash Next](ROADMAP.md#nano-und-flash-next-im-leistungsvergleich) ergänzt. Die Muse-Werte sind Fremdmessungen. Eigener Muse-Test und neue Flash-Messungen **NOT_RUN**. G64 und die Priorität der Speicherabsicherung bleiben unverändert.
 
 [Integration und Chronik bis G63c](G63.md) · [Vorstudie](GUFO_STUDIO.md) · [Lemonade-Messreihen](FIELD62.md) · [Externe Benchmarks und Optimierungskandidaten](STRIX62.md)
