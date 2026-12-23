@@ -43,4 +43,6 @@ Der [Expertenspeicher](https://github.com/Griggelor/OwnGufo/blob/0c2b9356f51c1a3
 
 ## Verlauf und Quellen
 
+23.12.2026 · [Vergleich von Muse und Flash Next](ROADMAP.md#muse-und-flash-next-im-leistungsvergleich) ergänzt. Die Muse-Werte sind Fremdmessungen. Eigener Muse-Test und neue Flash-Messungen **NOT_RUN**. G64 und die Priorität der Speicherabsicherung bleiben unverändert.
+
 [Integration und Chronik bis G63c](G63.md) · [Vorstudie](GUFO_STUDIO.md) · [Lemonade-Messreihen](FIELD62.md) · [Externe Benchmarks und Optimierungskandidaten](STRIX62.md)
