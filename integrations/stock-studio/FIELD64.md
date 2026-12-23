@@ -172,9 +172,31 @@ Am 23.12.2026 meldete der Nutzer nach dem Neustart einen kurzen erfolgreichen Fl
 | [Rulith Test59](https://github.com/Griggelor/Qwen4-Rulith/blob/926b18619b470071597a9d22560832a3f0ee789b/docs/FIELD59.md#L39-L56) mit Flash Next, MTP und DFlash2 | HIP nach Laden beider Drafter | 31.348 MiB |
 | [Rulith Test61](https://github.com/Griggelor/Qwen4-Rulith/blob/926b18619b470071597a9d22560832a3f0ee789b/docs/FIELD61.md#L71-L84) mit EXL3 4,05 Bit | Nutzbares GPU-Budget nach dem Laden, DFlash2 bei Bildern geparkt | 31.348 MiB |
 | [OwnGufo G64](#abgleich-mit-dem-flash-serverlog) mit UD-Q4_K_XL und DFlash2 | HIP nach dem Laden, 110.505 minus 94.581 MiB | 15.924 MiB |
+| Gufo über Lemonade, Flash Next mit MTP | HIP nach dem Laden, 110.505 minus 96.440 MiB | 14.065 MiB |
 | Gufo über Lemonade, kurzer Verlauf | Task-Manager, systemweit dediziert | rund 4,5 GB |
 
-Die beiden HIP-Messungen aus Test59 und G64 liegen **15.424 MiB bzw. 15,06 GiB** auseinander. Die Starts unterscheiden sich bei Formaten, Programmen und Drafterkonfiguration. Aus der Differenz folgt keine exakte Speicherrechnung pro Prozess. Der Windows-Wert in der letzten Zeile erfasst nur den dedizierten Bereich und ist nicht von einem HIP-Wert abzuziehen. Die aktuelle Kapazität, der Drafter, der Build und der HIP-Ladewert unter Lemonade sind aus dem Bild nicht ablesbar. Für den Abgleich genügt zunächst die vorhandene Zeile `event=load_completed`.
+Die beiden HIP-Messungen aus Test59 und G64 liegen **15.424 MiB bzw. 15,06 GiB** auseinander. Die Starts unterscheiden sich bei Formaten, Programmen und Drafterkonfiguration. Aus der Differenz folgt keine exakte Speicherrechnung pro Prozess. Der Windows-Wert in der letzten Zeile erfasst nur den dedizierten Bereich und ist nicht von einem HIP-Wert abzuziehen. Das nachgereichte Serverlog nennt Kapazität, Drafter und HIP-Ladewert. Die genaue Engine-Revision unter Lemonade ist weiterhin offen.
+
+### Lemonade mit MTP
+
+Nachtrag vom 23.12.2026 zum kurzen Flash-Next-Verlauf. Eine Sitzung, 262.144 konfigurierte Positionen, `speculative=mtp`, Draft-Limit 7. Nach 25,427 s Ladezeit meldet HIP 96.440 von 110.505 MiB belegt (94,18 GiB), 13,74 GiB frei. Das sind 16,88 GiB weniger HIP-Spielraum als nach dem Rulith-Start in Test59. Gegenüber G64 mit DFlash2 waren beim Laden 1.859 MiB mehr belegt. Ein Drafterwechsel allein erklärt die Differenz nicht nachweislich. Die 91,3 GB des Screenshots sind die systemweite dedizierte Belegung zu einem späteren Messpunkt.
+
+| Messwert | Erste Antwort | Zweite Antwort |
+| --- | ---: | ---: |
+| Eingabe / davon frisch | 5.509 / 5.509 | 5.663 / 159 |
+| RAM-Präfix / Wiederherstellung | 0 / 0 ms | 5.504 / 8,9 ms |
+| Ausgabetokens | 184 | 709 |
+| TTFT | 3.403,2 ms | 324,1 ms |
+| Prefill in Tokens/s | 1.630,6 | 555,9 |
+| Decode laut Gufo in Tokens/s | 41,6 | 37,9 |
+| Draft angenommen / angeboten | 95 / 156 | 287 / 500 |
+| Draft-Runden | 89 | 310 |
+
+Beide Anfragen endeten mit HTTP 200 und regulärem Stopp. Das Entladen gelang gut fünf Minuten nach Ende der zweiten Antwort, ohne sichtbare Druckwarnung im Auszug. 10,19 GiB genehmigter RAM-Cache, anfangs 2,10 GiB für Host-Seiten zugesagt. Ein kurzer erfolgreicher Chat bei großer Kapazität ist kein Nachweis für eine lange Anfrage. Keine Wiederholung des Systemstillstands anfordern.
+
+**Textvergleich.** Gufo erzeugte 893 Tokens. Vom jeweils ersten Token bis zum HTTP-Ende ergeben sich 4.427,3 und 18.725,3 ms. Über beide Antworten somit 891 Folgetokens / 23,1526 s = **38,48 Tokens/s**. Mit den getrennt gerundeten Gufo-Raten wäre das Ergebnis leicht anders. Die [Rulith-Serie Test60](https://github.com/Griggelor/Qwen4-Rulith/blob/e575de127d10297a2bf4d2c1f76370f75d9634ed/docs/FIELD60.md#L45-L57) ergab 38,46 Tokens/s über vier Textantworten und 37,01 über die ersten zwei. Kein belastbarer Decode-Vorsprung in diesen Stichproben. Bei kaltem Text stehen 1.630,6 bei 5.509 neuen Positionen rund 1.117,2 bei 8.920 Positionen gegenüber. Ein Vorteil beim Prefill bleibt plausibel. Inhalte, Quantisierung, Drafter und Messgrenzen unterscheiden sich, ein direkt vergleichbarer langer Bildlauf fehlt.
+
+Für den laufenden Einsatz bleibt Flash Next mit Rulith/EXL3 die Wahl mit mehr beobachtetem Speicherpuffer. Nano liefert den stärksten bisherigen Anlass für [gezielte Gegenproben in Rulith](https://github.com/Griggelor/Qwen4-Rulith/blob/e575de127d10297a2bf4d2c1f76370f75d9634ed/docs/ROADMAP.md#test63--frühere-rulith-varianten-als-vergleich). Die Messwerte lassen keine allgemeine Rangfolge für Qwen4 oder Muse zu.
 
 ### Woher kann der Unterschied kommen?
 
