@@ -160,3 +160,36 @@ Beide Funktionswerte per Assertion bestätigt. Bei vollständig belegtem dedizie
 ### Vorhandene Spuren sichern
 
 Vorhandene Studio-Protokolle sowie weitere Modellprozesse ab 00:59:36 bis zum Neustart zeitlich abgleichen. In Windows das Systemprotokoll besonders um 01:00:19 bis 01:00:22 und danach auf [Ressourcenerschöpfung (2004)](https://learn.microsoft.com/en-us/troubleshoot/windows-server/performance/troubleshoot-application-service-memory-leaks) und [Grafiktreiber-Timeouts](https://learn.microsoft.com/en-us/windows-hardware/drivers/display/timeout-detection-and-recovery) prüfen. [Kernel-Power 41](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/event-id-41-restart) allein erklärt den Auslöser nicht. Keine personenbezogenen Pfade, Anfragen oder Speicherabbilder ins Repo übernehmen.
+
+## 8. Flash Next mit Lemonade und Rulith im Vergleich
+
+Am 23.12.2026 meldete der Nutzer nach dem Neustart einen kurzen erfolgreichen Flash-Next-Lauf mit Gufo über Lemonade. Der Windows-Task-Manager zeigt bei 1 % GPU-Auslastung **91,3 von 95,8 GB dediziert**, also 95,3 % belegt und rund 4,5 GB übrig. Gleichzeitig sind 14,2 GB Host-RAM belegt, die SSD zeigt 2 % aktive Zeit. Der gemeinsame GPU-Speicher liegt laut Kurve weit unter der Obergrenze, der genaue Wert ist abgeschnitten. Das unterscheidet den Moment vom [Stillstand](#7-flash-next-systemstillstand). Die hohe Grundbelegung tritt auch ohne G64-Adapter auf. Der Auslöser des Stillstands bleibt ungeklärt.
+
+### Welche Messwerte sind vergleichbar?
+
+| Lauf auf der 8060S | Messpunkt | Freier Speicher |
+| --- | --- | ---: |
+| [Rulith Test59](https://github.com/Griggelor/Qwen4-Rulith/blob/926b18619b470071597a9d22560832a3f0ee789b/docs/FIELD59.md#L39-L56) mit Flash Next, MTP und DFlash2 | HIP nach Laden beider Drafter | 31.348 MiB |
+| [Rulith Test61](https://github.com/Griggelor/Qwen4-Rulith/blob/926b18619b470071597a9d22560832a3f0ee789b/docs/FIELD61.md#L71-L84) mit EXL3 4,05 Bit | Nutzbares GPU-Budget nach dem Laden, DFlash2 bei Bildern geparkt | 31.348 MiB |
+| [OwnGufo G64](#abgleich-mit-dem-flash-serverlog) mit UD-Q4_K_XL und DFlash2 | HIP nach dem Laden, 110.505 minus 94.581 MiB | 15.924 MiB |
+| Gufo über Lemonade, kurzer Verlauf | Task-Manager, systemweit dediziert | rund 4,5 GB |
+
+Die beiden HIP-Messungen aus Test59 und G64 liegen **15.424 MiB bzw. 15,06 GiB** auseinander. Die Starts unterscheiden sich bei Formaten, Programmen und Drafterkonfiguration. Aus der Differenz folgt keine exakte Speicherrechnung pro Prozess. Der Windows-Wert in der letzten Zeile erfasst nur den dedizierten Bereich und ist nicht von einem HIP-Wert abzuziehen. Die aktuelle Kapazität, der Drafter, der Build und der HIP-Ladewert unter Lemonade sind aus dem Bild nicht ablesbar. Für den Abgleich genügt zunächst die vorhandene Zeile `event=load_completed`.
+
+### Woher kann der Unterschied kommen?
+
+- **Modellformat.** Die vier [GGUF-Dateien](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/models/qwen38_flash_next/models.lock.json) umfassen 103,69 GiB. Nach Abzug der laut G64-Log 26,82 GiB großen, separat gelesenen N-Gramm-Tabelle verbleiben 76,87 GiB Dateidaten. [Rulith Test57](https://github.com/Griggelor/Qwen4-Rulith/blob/926b18619b470071597a9d22560832a3f0ee789b/docs/VRAM59.md#L9-L18) meldete 61.575,93 MiB bzw. 60,13 GiB für den ROCm-Modellpuffer des EXL3-Ziels. Damit ist das Gewichtsformat eine plausible große Einflussgröße. Dateigröße und GPU-Puffer messen verschiedene Dinge. Beim [Upload](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/families/qwen/qwen4exp_engine/rocm/device_model.cpp#L1386-L1415) können sich Formate und Kopien ändern. Der tatsächliche Beitrag erfordert getrennte Messungen der hochgeladenen Daten.
+- **Kontext.** Ein kurzer Chat kann mit einem großen konfigurierten Fenster laufen. G64 legt unter Windows für die [Sitzung](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/families/qwen/qwen4exp_engine/rocm/executor.cpp#L1495-L1529) die [Speicherregionen](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/runtime/hip/session_state.cpp#L53-L62) ohne bedarfsweises Mapping [in voller Größe](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/runtime/hip/state_region.cpp#L130-L144) an. Für den G64-Lauf belegt das Log 262.000 Plätze. Die folgende Rechnung gilt für dessen Zielmodell und DFlash2.
+- **Weitere Kosten.** Arbeitsbereiche, Bildprojektor, Drafter, rekurrenter Zustand und Grafiktreiber separat erfassen. Das [Sitzungsbudget](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/families/qwen/qwen4exp_engine/engine.cpp#L535-L548) enthält bei 262.000 Plätzen rund 2,50 GiB rechnerische Vision-Vorsorge. [Bildvektoren](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/families/qwen/vision/device_input.hip#L105-L122) werden nach Bedarf erzeugt. Eine kleinere Vision-Schätzung entspricht deshalb nicht automatisch ebenso viel freigegebenem VRAM.
+
+### Kontextrechnung für G64
+
+Aus [48 Schichten](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/families/qwen/qwen4exp_model/config.hpp#L34-L36), [der geprüften Geometrie](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/families/qwen/qwen4exp_model/config.cpp#L295-L309) und [der Speicherdeklaration](https://github.com/Griggelor/OwnGufo/blob/9886d5d175e40cac27d8c199f3ec2a4427e64595/src/families/qwen/qwen4exp_engine/rocm/executor.cpp#L2014-L2050) ergeben sich für zwölf Attention-Schichten 12 × 2 (K und V) × 2 Köpfe × 256 Werte × 2 Byte = 24.576 Byte je Position. Der gepoolte Index benötigt zusätzlich 12 × 128 × 2 Byte je Viererblock einschließlich einer zusätzlichen Zeile pro Schicht. Die Tabelle enthält ausschließlich diese beiden größenabhängigen Anteile, ohne Allokatorrundung und weitere Puffer.
+
+| Konfigurierte Plätze | KV und gepoolter Index | Minderbedarf gegenüber 262.000 |
+| ---: | ---: | ---: |
+| 262.000 | 6,18 GiB | – |
+| 131.072 | 3,09 GiB | 3,09 GiB |
+| 32.768 | 0,77 GiB | 5,41 GiB |
+
+Die Werte sind Rechenbeispiele. 131.072 Plätze können für den vollständigen Bildchat samt Werkzeugdefinitionen und Antwort zu klein sein. Kein erneuter Belastungstest auf dem betroffenen Rechner. Für bestehende lange Flash-Verläufe bleibt Rulith mit EXL3 der Referenzpfad. Nano bleibt der Schwerpunkt von OwnGufo.

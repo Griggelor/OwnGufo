@@ -72,6 +72,8 @@ G64 verwendet die [Gufo-Basis 131bc866](https://github.com/Griggelor/OwnGufo/tre
 
 ## Weitere Modelle und Upstream
 
+[Speichervergleich auf der 8060S](FIELD64.md#8-flash-next-mit-lemonade-und-rulith-im-vergleich). Für lange Flash-Next-Aufgaben Rulith mit EXL3 als Referenz behalten. Die G64-Rechnung ergibt beim Schritt von 262.000 auf 131.072 Plätze rund 3,09 GiB weniger für KV und den gepoolten Index. Der beobachtete HIP-Abstand zu Test59 ist deutlich größer. Die Nutzerkapazität deshalb nicht ungefragt reduzieren. Vor einer Formatentscheidung im eigenen Build die gemessenen Upload-Bytes des Ziels, Umwandlungen und Zusatzkopien, feste Arbeitsbereiche, Sitzungsdaten und Drafter getrennt ausweisen. Meldungen zu Maximalbudget und real belegten Bytes klar unterscheiden. Die vorhandenen Gufo- und Lemonade-Logs nach Startparametern und identischem Messzeitpunkt abgleichen.
+
 Flash Next erst nach der Absicherung als zweite Kontrolle mit gleicher Quantisierung, MTP und DFlash2 einzeln. G64 enthält bereits die Gufo-Änderungen [#2343](https://github.com/gufo-org/gufo/pull/2343) zum DFlash2-Ring und [#2344](https://github.com/gufo-org/gufo/pull/2344) zur CLI. Bei künftigen Synchronisierungen Help-Ausgabe und Startargumente erneut testen. Qwen4 anschließend über die [vorhandenen Profile](README.md) prüfen. Muse bleibt zurückgestellt. EXL3 und GGUF getrennt beurteilen.
 
 Für Upstream kleine eigenständige Patches gegen den dann aktuellen Gufo-Stand vorbereiten. Zuerst die Windows-Speicherentscheidung mit reproduzierbarem Vorher/Nachher und Tests für knappen Speicher. Studio-Speziallogik separat halten. Diffs, Lizenzen und Regressionen prüfen. Erst nach fachlicher Freigabe und explizitem Auftrag veröffentlichen.
