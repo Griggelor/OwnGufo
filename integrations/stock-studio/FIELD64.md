@@ -92,7 +92,25 @@ Unter [G65](ROADMAP.md) die effektiven Parameter je Anfrage, Auswahlpfad, Quelle
 
 ## 7. Flash Next Systemstillstand
 
-Am 23.12.2026 meldete der Nutzer bei Flash Next über OwnGufo G64 direkt in Unsloth Studio einen vollständigen Stillstand von Windows. Hohe CPU-Last und voller Grafikspeicher, Maus eingefroren und Task-Manager nicht erreichbar. Kein zugehöriges Serverprotokoll liegt bislang vor. Zeitpunkt im Ablauf, tatsächlich verwendeter Drafter, Kontextgröße, parallele Prozesse, Windows-Speicherzustand und Treiberereignisse sind offen. Die letzte erfolgreiche Nano-Messung beschreibt einen anderen Prozess.
+Am 23.12.2026 meldete der Nutzer bei Flash Next über OwnGufo G64 direkt in Unsloth Studio einen Systemstillstand **während des Prefills**. Die Maus fror ein, der Task-Manager reagierte nicht mehr und anschließend wurde der Bildschirm schwarz. Der Zeitpunkt im Prefill beruht auf der Beobachtung des Nutzers. Ein zugehöriges Serverprotokoll fehlt bislang.
+
+### Task-Manager unmittelbar vor dem schwarzen Bildschirm
+
+Das Foto zeigt die systemweite Leistungsansicht. Die Werte sind wie angezeigt gerundet. Das Foto selbst bleibt privat.
+
+| Messgröße | Beobachtung |
+| --- | --- |
+| Dedizierter GPU-Speicher | 95,2 von 95,8 GB |
+| Gemeinsamer GPU-Speicher | 15,7 von 15,9 GB, steiler Anstieg während der Aufzeichnung |
+| GPU-Speicher insgesamt | 111 von 112 GB |
+| Arbeitsspeicher | 31,2 GB belegt, nahe am Anschlag. Exakter Nenner im Foto abgeschnitten |
+| SSD | 100 % aktive Zeit |
+| CPU / GPU | 25 % / 6 % zum Zeitpunkt der Aufnahme |
+| GPU-Temperatur | 38 °C |
+
+Beide GPU-Speicherbereiche und der Windows-Arbeitsspeicher waren gleichzeitig nahezu ausgeschöpft. Der [gemeinsame GPU-Speicher stammt aus dem System-RAM](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/). Die 15,7 GB dürfen deshalb nicht nochmals zu den 31,2 GB addiert werden. Die globale Ansicht erlaubt keine Zuordnung aller Belegungen zum Gufo-Prozess.
+
+Starker Speicherdruck im Prefill ist belegt. Auslagerungsverkehr, Modellzugriffe und andere SSD-Aktivität sind in dieser Aufnahme nicht unterscheidbar. Ein Treiber-Timeout oder eine bestimmte fehlgeschlagene Zuteilung sind ebenfalls nicht nachgewiesen. Offen bleiben der konkrete Prefill-Schritt, Drafter, Kontextgröße, parallele Prozesse, Commit-Spielraum und Treiberereignisse. Die letzte erfolgreiche Nano-Messung beschreibt einen anderen Prozess.
 
 **Bis zur Klärung auf dem betroffenen Windows-Rechner keine erneute Flash-Ausführung.** Auch ein kleinerer Kontext oder ein anderer Drafter ist allein kein geprüfter Schutz. Kein Versuch, den Hänger zum Sammeln von Diagnosedaten zu wiederholen.
 
