@@ -31,3 +31,18 @@ class FieldMetrics(unittest.TestCase):
         data = summarize([row.format(1, 1500), row.format(1, 20), row.format(4, 10)])
         self.assertEqual(data["small_blocks"]["wait_ms"], 2)
         self.assertEqual(data["large_blocks"]["intervals"], 1)
+
+    def test_idle_sampling_and_unknown_are_distinct(self):
+        data = summarize(["event=memory phase=idle ram_free_mib=7000 gpu_shared_mib=unknown",
+                          "event=memory phase=idle ram_free_mib=4100 gpu_dedicated_mib=22000",
+                          "event=memory phase=chat gpu_shared_mib=0 ram_free_mib=8000",
+                          "event=memory_plan slots=1 draft=mtp checkpoint_bytes=off personal=secret",
+                          "event=studio_tokenize source=studio_count_only count=1200",
+                          "event=chat_options temperature=1.0@props top_k=0@request effort=high min_p=secret"])
+        self.assertEqual(data["memory_logged"]["idle"],{"logged_samples":2, "min_ram_free_mib":4100,
+                                                        "max_gpu_dedicated_mib":22000})
+        self.assertEqual(data["memory_logged"]["chat"]["max_gpu_shared_mib"],0)
+        self.assertEqual(data["memory_plans"],[{"slots":1,"draft":"mtp","checkpoint_bytes":"off"}])
+        self.assertEqual(data["chat_options"],[{"temperature":"1.0@props","top_k":"0@request","effort":"high"}])
+        self.assertNotIn("secret",json.dumps(data))
+        self.assertEqual(data["stock_counts"],1)

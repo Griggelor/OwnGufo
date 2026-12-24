@@ -18,6 +18,9 @@ import time
 from urllib.parse import urlsplit
 
 from gufo_model import command, resolve
+from adapter_config import (EFFORTS, engine_home, identity, memory_options, plan,
+                            request_settings, safe_build)
+from memory_watch import monitor
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
 HOST = "127.0.0.1"
@@ -27,7 +30,7 @@ LIMIT = 128 * 1024 * 1024
 GETS = {"/props", "/slots", "/v1/slots", "/models", "/v1/models", "/ready"}
 POSTS = {CHAT, COUNT, "/apply-template", "/tokenize", "/completion",
          "/v1/completions", "/v1/responses", "/v1/responses/input_tokens"}
-HELP = """Gufo Studio adapter G64 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
+HELP = """Gufo Studio adapter G65 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
 -m, --model FILE             first split
 -c, --ctx-size N             total context (0 selects 262144)
 --port PORT                  Studio loopback port
@@ -40,18 +43,23 @@ HELP = """Gufo Studio adapter G64 for Nano, Flash-Next and Qwen4 GGUF (one GPU a
 --dflash-model FILE          DFlash2 Q4_K_M for supported Qwen profiles
 --spec-default               select the native Gufo draft profile
 --chat-template-kwargs JSON  Studio thinking defaults for chat
+--reasoning on|off|auto      thinking default, request controls take precedence
+--reasoning-effort LEVEL     none, minimal, low, medium, high, xhigh or max
+--reasoning-budget N         default thinking token budget, -1 unlimited
+--memory-plan                validate local components and print estimates without starting Gufo
+--cache-ram-mib N            checkpoint cap in MiB, 0 disables RAM checkpoints
+--cache-reserve-mib N        host reserve in MiB, pair with explicit cap
+--allow-flash-next           diagnostic opt-in after the G64 system freeze (unsafe on affected PC)
 --no-context-shift           preserves context boundaries
 --list-devices               query HIP runtime
 --direct                     native Gufo control, port 8091 by default
 --version                    show adapter version
 """
-_revision = Path(__file__).with_name("gufo-revision.txt")
-ENGINE = _revision.read_text(encoding="ascii").strip()[:12] if _revision.is_file() else "source"
-VERSION = f"version: Gufo Studio G64 / Gufo {ENGINE}, MTP, DFlash2 and vision"
+VERSION = "version: Gufo Studio G65, MTP, DFlash2 and vision"
 
 
 def note(message):
-    print("G64 " + message, file=sys.stderr, flush=True)
+    print("G65 " + message, file=sys.stderr, flush=True)
 
 
 class Options(argparse.ArgumentParser):
@@ -78,6 +86,13 @@ def parse(argv):
     p.add_argument("--spec-default", action="store_true")
     p.add_argument("--chat-template-kwargs", type=thinking_defaults)
     p.add_argument("--jinja", action="store_true")
+    p.add_argument("--reasoning", choices=("auto", "on", "off"))
+    p.add_argument("--reasoning-effort", choices=EFFORTS)
+    p.add_argument("--reasoning-budget", type=int)
+    p.add_argument("--memory-plan", action="store_true")
+    p.add_argument("--allow-flash-next", action="store_true")
+    p.add_argument("--cache-ram-mib", type=int)
+    p.add_argument("--cache-reserve-mib", type=int)
     # These are Studio's automatic llama.cpp scheduling hints. Gufo owns them.
     for flags in (("-ngl", "--gpu-layers", "--n-gpu-layers"), ("--fit", "-fit"),
                   ("-b", "--batch-size"), ("-ub", "--ubatch-size"), ("-t", "--threads"),
@@ -91,6 +106,13 @@ def parse(argv):
         flags = sorted({n for n in names if re.fullmatch(r"--?[A-Za-z][A-Za-z0-9_-]{0,59}", n)})
         raise ValueError("Unsupported Studio arguments: " + (", ".join(flags[:8]) or "unexpected value")
                          + ". Check adapter compatibility with --help.")
+    if args.reasoning_budget is not None and not -1 <= args.reasoning_budget <= 2147483647:
+        raise ValueError("Invalid reasoning budget.")
+    for value in (args.cache_ram_mib, args.cache_reserve_mib):
+        if value is not None and not 0 <= value < 2**43:
+            raise ValueError("Invalid cache size in MiB.")
+    if args.cache_reserve_mib == 0:
+        raise ValueError("Set a positive host reserve or omit it.")
     if args.host not in (HOST, "localhost") or args.parallel != 1:
         raise ValueError("Use loopback and one parallel slot.")
     if args.no_mmproj_auto and not args.mmproj:
@@ -107,11 +129,29 @@ def parse(argv):
         note("Studio supplied a template file. Gufo uses its own built-in template exclusively.")
     if args.direct:
         if args.chat_template_kwargs:
-            raise ValueError("Direct mode requires thinking settings in the HTTP request.")
+            raise ValueError("Direct mode accepts --reasoning, --reasoning-effort or HTTP settings.")
         if args.api_key_file:
             raise ValueError("Direct mode has no authentication. Use the Studio engine for bearer checks.")
         if args.port is None:
             args.port = 8091
+    if not args.direct:
+        kw = dict(args.chat_template_kwargs or {})
+        for key, value in (("enable_thinking", {"on": True, "off": False}.get(args.reasoning)),
+                           ("reasoning_effort", args.reasoning_effort)):
+            if value is not None:
+                if key in kw and kw[key] != value:
+                    raise ValueError("Conflicting thinking defaults.")
+                kw[key] = value
+        args.chat_template_kwargs = kw if kw or args.chat_template_kwargs is not None else None
+    else:
+        kw = {"enable_thinking": {"on": True, "off": False}.get(args.reasoning),
+              "reasoning_effort": args.reasoning_effort}
+    if ((kw.get("enable_thinking") is True and kw.get("reasoning_effort") == "none")
+            or (kw.get("enable_thinking") is False and kw.get("reasoning_effort") not in (None, "none")
+                and (args.reasoning_effort is not None or args.reasoning == "off"))):
+        raise ValueError("Conflicting thinking defaults.")
+    if args.memory_plan and args.port is None:
+        args.port = 8091
     if args.port is None or not 1 <= args.port <= 65535:
         raise ValueError("A valid local port is required.")
     args.ctx_size = args.ctx_size or 262144
@@ -148,19 +188,48 @@ def thinking_defaults(raw):
     for name, value in values.items():
         if name in ("enable_thinking", "preserve_thinking") and type(value) is bool:
             continue
-        if name == "reasoning_effort" and value in ("none", "minimal", "low", "medium", "high", "xhigh", "max"):
+        if name == "reasoning_effort" and value in EFFORTS:
             continue
         raise ValueError("Unsupported thinking option")
     return values
 
 
-def translate(path, raw, defaults=None):
+def translate(path, raw, defaults=None, budget=None, report=None):
     """Keep arguments, tool names, call ids, reasoning, images and sampling intact."""
+    if path in ("/v1/responses", "/v1/responses/input_tokens") and (defaults or budget is not None):
+        payload = json.loads(raw, object_pairs_hook=unique)
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid Responses body")
+        reasoning = payload.get("reasoning")
+        if reasoning is None:
+            reasoning = {}
+        if not isinstance(reasoning, dict):
+            raise ValueError("Invalid Responses reasoning")
+        kw = defaults or {}
+        if reasoning.get("effort") is None:
+            effort = "none" if kw.get("enable_thinking") is False else kw.get("reasoning_effort")
+            if effort is not None:
+                payload["reasoning"] = dict(reasoning, effort=effort)
+        if budget is not None and all(payload.get(k) is None for k in ("reasoning_budget_tokens","thinking_budget_tokens")):
+            payload["reasoning_budget_tokens"] = budget
+        return encode(payload)
     if path not in (CHAT, COUNT, "/apply-template"):
         return raw
     payload = json.loads(raw, object_pairs_hook=unique)
     if not isinstance(payload, dict):
         raise ValueError("Chat body must be an object")
+    # Chat ignores reasoning.effort on older Gufo. Responses uses its own schema.
+    nested = payload.get("reasoning")
+    if isinstance(nested, dict) and nested.get("effort") is not None:
+        effort = nested["effort"]
+        if effort not in EFFORTS or payload.get("reasoning_effort") not in (None, effort):
+            raise ValueError("Conflicting or unsupported reasoning effort")
+        payload["reasoning_effort"] = effort
+        del nested["effort"]
+        if not nested:
+            del payload["reasoning"]
+    if budget is not None and all(payload.get(k) is None for k in ("reasoning_budget_tokens","thinking_budget_tokens")):
+        payload["reasoning_budget_tokens"] = budget
     if "repetition_penalty" in payload:
         value = payload.pop("repetition_penalty")
         if "repeat_penalty" in payload and payload["repeat_penalty"] != value:
@@ -181,7 +250,7 @@ def translate(path, raw, defaults=None):
         # A request can switch thinking on or off using any of Gufo's controls.
         # An inherited effort must never override the request's choice.
         controls = {"thinking", "thinking_mode", "reasoning_effort", "enable_thinking"}
-        if controls.intersection(payload) or controls.intersection(kw or {}):
+        if any(payload.get(k) is not None for k in controls) or controls.intersection(kw or {}):
             effective.pop("enable_thinking", None)
             effective.pop("reasoning_effort", None)
         effective.update(kw or {})
@@ -195,6 +264,8 @@ def translate(path, raw, defaults=None):
         if not isinstance(visible, list) or not isinstance(available, list) or any(t not in available for t in visible):
             raise ValueError("Mismatched tool catalogues")
         payload["tools"] = visible
+    if report:
+        report(payload)
     return encode(payload)
 
 
@@ -272,9 +343,25 @@ def request_json(service, path, body=None, timeout=2, limit=1024 * 1024):
         data = res.read(limit + 1)
         if len(data) > limit:
             raise ValueError("Oversized metadata")
-        return res.status, json.loads(data)
+        return res.status, json.loads(data, object_pairs_hook=unique)
     finally:
         conn.close()
+
+
+def template_result(service, payload, defer=None):
+    """G64 returns prepared IDs. Stock Gufo exposes the position count separately."""
+    route = "/apply-template" + ("?studio_tokens=1" if service.args.prepared_ids else "")
+    status, result = request_json(service, route, payload, 180, LIMIT)
+    if status != 200:
+        return status, result
+    prompt = result["prompt"]
+    if "tokens" in result or service.args.prepared_ids:
+        service.rendered.record(prompt, result.pop("tokens"))
+    elif not isinstance(prompt, str):
+        raise ValueError("Invalid rendered prompt")
+    elif defer is not None:
+        defer(prompt, payload)
+    return 200, result
 
 
 def ready(service):
@@ -283,11 +370,25 @@ def ready(service):
         return False
     status, models = request_json(service, "/v1/models")
     rows = models.get("data") or []
-    return status == 200 and any(
+    if status != 200 or not isinstance(rows, list) or not any(
         row.get("id") == service.args.alias and row.get("context_length") == service.args.ctx_size
         and {"text", "image"}.issubset(row.get("architecture", {}).get("input_modalities", []))
-        for row in rows
-    )
+        for row in rows if isinstance(row, dict)
+    ):
+        return False
+    status, props = request_json(service, "/props")
+    if status != 200 or not isinstance(props, dict):
+        return False
+    settings = props.get("default_generation_settings", {})
+    if not (type(props.get("total_slots")) is int and props["total_slots"] == 1
+            and props.get("model_alias", service.args.alias) == service.args.alias
+            and isinstance(settings, dict) and settings.get("n_ctx") == service.args.ctx_size
+            and props.get("modalities", {}).get("vision") is True):
+        return False
+    sampling = settings.get("params")
+    service.sampling = sampling if isinstance(sampling, dict) else {}
+    note(f"event=engine_contract version={safe_build(props)} slots=1 context={service.args.ctx_size} vision=1")
+    return True
 
 
 def watch_cancel(sock, upstream, done):
@@ -304,7 +405,49 @@ def watch_cancel(sock, upstream, done):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG64"
+    server_version = "GufoStudioG65"
+    protocol_version = "HTTP/1.1"
+    pair = None
+
+    def finish(self):
+        try:
+            self.release_pair()
+        finally:
+            super().finish()
+
+    def release_pair(self):
+        if self.pair is not None:
+            self.pair = None
+            self.server.pair_gate.release()
+
+    def defer(self, prompt, payload):
+        # The Studio counter makes two adjacent calls on one httpx.Client.
+        # Keep at most one original body, only for this authenticated connection.
+        if self.request_version != "HTTP/1.1" or self.headers.get("Connection", "").lower() == "close":
+            return
+        digest = hashlib.sha256(prompt.encode()).digest()
+        if self.server.pair_gate.acquire(blocking=False):
+            self.pair = (digest, payload, time.monotonic() + 5)
+            self.close_connection = False
+            self.connection.settimeout(5)
+
+    def paired_count(self, pair, body):
+        if (pair is None or time.monotonic() > pair[2] or not isinstance(body, dict)
+                or set(body) != {"content", "add_special"} or body["add_special"] is not True
+                or not isinstance(body["content"], str)
+                or hashlib.sha256(body["content"].encode()).digest() != pair[0]):
+            return None
+        status, counted = request_json(self.server, COUNT, pair[1], 180)
+        if status != 200:
+            return status, counted
+        count = counted.get("input_tokens") if isinstance(counted, dict) else None
+        if type(count) is not int or not 0 < count <= 1048576:
+            raise ValueError("Invalid prepared count")
+        # This private Studio call reads only len(tokens). Nulls explicitly carry
+        # no token identity. Ordinary /tokenize requests go to Gufo unchanged.
+        note(f"event=studio_tokenize source=studio_count_only count={count}")
+        return 200, {"tokens": [None] * count, "input_tokens": count, "studio_count_only": True}
+
     sys_version = ""
     timeout = 60
 
@@ -316,6 +459,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("Connection", "close" if self.close_connection else "keep-alive")
         self.end_headers()
         self.wfile.write(data)
 
@@ -324,6 +468,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_one(self):
         self.close_connection = True
+        self.connection.settimeout(self.timeout)
+        self.previous = self.pair
         url = urlsplit(self.path)
         path = url.path
         if url.scheme or url.netloc or self.headers.get("Origin") or self.headers.get("Transfer-Encoding"):
@@ -339,6 +485,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(404, "unsupported_route", "This route is unavailable in Gufo.")
         if not service.live.is_set():
             return self.fail(503, "not_ready", "Gufo is loading.")
+        if self.command == "POST":
+            if not service.busy.acquire(timeout=0.25):
+                return self.fail(503, "busy", "One Studio request is already in progress.")
+            try:
+                if self.previous is not None:
+                    self.release_pair()
+                    if path != "/tokenize":
+                        self.previous = None
+                service.watch.phase("chat" if path in (CHAT, "/v1/responses", "/completion", "/v1/completions") else "prepare")
+                return self.forward(service, url, path)
+            finally:
+                self.previous = None
+                service.watch.phase("idle")
+                service.busy.release()
+        return self.forward(service, url, path)
+
+    def forward(self, service, url, path):
         payload = None
         if self.command == "POST":
             lengths = self.headers.get_all("Content-Length", [])
@@ -351,22 +514,26 @@ class Handler(BaseHTTPRequestHandler):
             if len(raw) != length:
                 return
             try:
-                payload = translate(path, raw, service.args.chat_template_kwargs)
+                payload = translate(path, raw, service.args.chat_template_kwargs,
+                                    service.args.reasoning_budget,
+                                    (lambda body: note(request_settings(body, service.sampling))) if path == CHAT else None)
             except (ValueError, TypeError, RecursionError):
                 return self.fail(400, "unsupported_request", "Check duplicate fields, tool catalogues, bias or continuation.")
             if path == "/apply-template" and not url.query:
-                status, result = request_json(service, path + "?studio_tokens=1", payload, 180, LIMIT)
-                if status == 200:
-                    try:
-                        service.rendered.record(result["prompt"], result.pop("tokens"))
-                    except (ValueError, KeyError, TypeError, AttributeError):
-                        return self.fail(502, "invalid_template", "Expected OwnGufo G64 prompt and token IDs")
+                try:
+                    status, result = template_result(service, payload, self.defer)
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    return self.fail(502, "invalid_template", "Invalid Gufo template or count")
                 return self.reply(status, result)
             if path == "/tokenize" and not url.query:
                 try:
-                    matched = service.rendered.take(json.loads(payload, object_pairs_hook=unique))
+                    body = json.loads(payload, object_pairs_hook=unique)
                 except (ValueError, TypeError, RecursionError):
                     return self.fail(400, "invalid_request", "Invalid tokenizer arguments")
+                counted = self.paired_count(self.previous, body)
+                if counted is not None:
+                    return self.reply(*counted)
+                matched = service.rendered.take(body)
                 if matched is not None:
                     return self.reply(200, matched)
                 note("event=studio_tokenize source=native")
@@ -437,6 +604,9 @@ class StudioServer(ThreadingHTTPServer):
         self.args = args
         self.key = key
         self.rendered = PreparedPrompts()
+        self.sampling = {}
+        self.busy = threading.BoundedSemaphore(1)
+        self.pair_gate = threading.BoundedSemaphore(1)
         self.live = threading.Event()
         super().__init__((HOST, args.port), Handler)
 
@@ -447,7 +617,8 @@ def run_studio(args, key, build, env, home):
             reserve.bind((HOST, 0))
             server.inner = reserve.getsockname()[1]
         load_start = (time.monotonic(), time.process_time(), 0.0)
-        with child(build(server.inner), env, home) as proc:
+        with child(build(server.inner), env, home) as proc, monitor(proc, note) as watch:
+            server.watch = watch
             server.proc = proc
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
@@ -456,6 +627,7 @@ def run_studio(args, key, build, env, home):
                     try:
                         if ready(server):
                             cpu_report(proc, "load", load_start)
+                            watch.phase("ready")
                             server.live.set()
                             note(f"ready context={args.ctx_size} session=1 vision=on draft={args.draft_mode}")
                             return proc.wait()
@@ -472,12 +644,16 @@ def run_studio(args, key, build, env, home):
 
 def main(argv, home, direct=False):
     if "--version" in argv:
-        print(VERSION)
+        if home is None:
+            print(VERSION)
+            return 0
+        label, digest = identity(home)
+        print(f"{VERSION} / {label} sha256={digest[:16]}")
         return 0
     if "--help" in argv or "-h" in argv:
         print(HELP)
         return 0
-    if "--list-devices" in argv:
+    if "--list-devices" in argv and "--memory-plan" not in argv:
         print("Available devices:")
         for line in device_lines(home):
             print(line)
@@ -488,24 +664,43 @@ def main(argv, home, direct=False):
     parts = resolve(args.model, args.mtp_model, args.mmproj, args.dflash_model, studio=not args.direct)
     if parts.projector_replaced:
         note("Studio supplied mmproj-F16.gguf. Using the matching local mmproj-BF16.gguf.")
-    note(f"projector={parts.mmproj.name} attention=BF16")
+    note(plan(args, parts))
+    if args.memory_plan:
+        return 0
+    if parts.profile.name == "gufo-flash-next" and not args.allow_flash_next:
+        raise ValueError("Flash Next paused after G64 Windows system freeze. Use --memory-plan without GPU.")
+    note("projector=local attention=BF16")
     args.alias = args.alias or parts.profile.name
     args.draft_mode = parts.mode
     exe = home / "gufo.exe"
     if not exe.is_file():
         raise ValueError("Missing packaged gufo.exe")
+    label, digest = identity(home)
+    args.prepared_ids = label == "OwnGufo-G64"
+    extra = memory_options(args, parts)
+    if args.direct:
+        if args.reasoning in ("off","on") or args.reasoning_effort == "none":
+            extra += ["--think", args.reasoning if args.reasoning in ("on","off") else "off"]
+        if args.reasoning_effort not in (None, "none"):
+            extra += ["--reasoning-effort", args.reasoning_effort]
+        if args.reasoning_budget is not None:
+            extra += ["--reasoning-budget", str(args.reasoning_budget)]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LLAMA_", "GUFO_"))}
     def build(port):
-        return command(exe, parts, port, args.alias, args.ctx_size)
+        cmd = command(exe, parts, port, args.alias, args.ctx_size)
+        if label == "Gufo-v0.45.0":
+            cmd.insert(2, "--no-download")
+        return cmd + extra
     if args.spec_default:
         note(f"studio_spec=default draft={parts.mode} (native Gufo profile)")
     if args.chat_template_kwargs:
         note("Studio thinking defaults: " + ", ".join(sorted(args.chat_template_kwargs)))
-    note(f"Gufo {ENGINE} profile={parts.profile.name} native scheduler/KV/template, "
+    note(f"engine={label} sha256={digest[:16]} profile={parts.profile.name} native scheduler/KV/template, "
          f"draft={parts.mode}, vision=on, context={args.ctx_size}")
     if args.direct:
         note(f"Native local provider http://127.0.0.1:{args.port}/v1 (no authentication)")
-        with child(build(args.port), env, home) as proc:
+        with child(build(args.port), env, home) as proc, monitor(proc, note) as watch:
+            watch.phase("direct")
             return proc.wait()
     return run_studio(args, get_key(args), build, env, home)
 
@@ -513,9 +708,11 @@ def main(argv, home, direct=False):
 if __name__ == "__main__":
     try:
         root = Path(__file__).resolve().parent.parent
-        sys.exit(main(sys.argv[1:], root / "gufo"))
+        argv = sys.argv[1:]
+        info_only = any(x in argv for x in ("--help", "-h", "--memory-plan"))
+        sys.exit(main(argv, None if info_only else engine_home(root)))
     except (OSError, ValueError) as error:
-        note(str(error))
+        note(str(error) if isinstance(error, ValueError) else f"OS failure errno={error.errno} winerror={getattr(error, 'winerror', None)}")
         sys.exit(2)
     except KeyboardInterrupt:
         sys.exit(130)

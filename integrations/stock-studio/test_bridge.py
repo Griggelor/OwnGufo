@@ -77,6 +77,9 @@ def launch(direct=False, via_env=False, profile=g.PROFILES[0]):
         if not direct:
             cmd.append("--spec-default")
         cmd.extend(["--mmproj", str(supplied)])
+        if profile == g.PROFILES[1]:
+            # Only the synthetic child, never a real engine.
+            cmd.append("--allow-flash-next")
         if profile == g.PROFILES[0]:
             cmd.extend(["--alias", "test-nano"])
         env = os.environ.copy()
@@ -230,6 +233,34 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual((status, json.loads(data)), (200, {"tokens": [1, 0, 262143]}))
             self.assertEqual(fetch(port, "/tokenize", payload)[0], 400)
             self.assertEqual(fetch(port, "/apply-template", dict(BODY, seed=10))[0], 502)
+
+    def test_release_template_count(self):
+        with launch() as port:
+            ask = {"content": "stock ☀ <image>", "add_special": True}
+            def pair(seed, req, expected):
+                conn = http.client.HTTPConnection(b.HOST, port, timeout=5)
+                try:
+                    body = dict(BODY,seed=seed,reasoning={"effort":"max"})
+                    conn.request("POST","/apply-template",b.encode(body),AUTH)
+                    res = conn.getresponse()
+                    self.assertEqual((res.status,json.loads(res.read())),(200,{"prompt":ask["content"]}))
+                    # A second TCP client can neither steal the pending count nor get fake IDs.
+                    self.assertEqual(fetch(port, "/tokenize", ask)[0],400)
+                    conn.request("POST","/tokenize",b.encode(req),AUTH)
+                    res = conn.getresponse()
+                    data = res.read()
+                    self.assertEqual(res.status,expected)
+                    if expected == 200:
+                        self.assertEqual(json.loads(data),
+                                         {"tokens":[None]*7381,"input_tokens":7381,"studio_count_only":True})
+                    self.assertEqual(fetch(port,"/tokenize",ask)[0],400)
+                finally:
+                    conn.close()
+            pair(45,ask,200)
+            pair(45,dict(ask,parse_special=True),400)
+            pair(45,dict(ask,content="other"),400)
+            pair(46,ask,502)
+            self.assertEqual(json.loads(fetch(port, "/tokenize", dict(ask,add_special=False))[1])["tokens"], [1])
 
     def test_prepared_limits(self):
         from unittest.mock import patch

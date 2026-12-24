@@ -25,7 +25,10 @@ def counters(fields, keys):
 def summarize(lines):
     placements, chats, errors, stats = [], [], {}, []
     cpu = []
-    short = prepared = 0
+    short = prepared = count_only = 0
+    memory, plans, options = {}, [], []
+    memory_fields = ("ram_free_mib", "commit_free_mib", "private_mib", "adapter_private_mib",
+                     "gpu_dedicated_mib", "gpu_shared_mib")
     for line in lines:
         if "expert cache interval:" in line:
             m = INTERVAL.search(line)
@@ -35,7 +38,33 @@ def summarize(lines):
             continue
         f = dict(re.findall(r"(?:^|\s)([a-z_]+)=(\S+)", line))
         event = f.get("event")
-        if event == "expert_placement":
+        if event == "memory" and f.get("phase") in ("load","ready","prepare","chat","idle","direct"):
+            bucket = memory.setdefault(f["phase"], {"logged_samples": 0})
+            bucket["logged_samples"] += 1
+            for key, v in counters(f, " ".join(memory_fields)).items():
+                minimize = key in memory_fields[:2]
+                tag = ("min_" if minimize else "max_") + key
+                bucket[tag] = (min if minimize else max)(v, bucket.get(tag,v))
+        elif event == "memory_plan":
+            plan = counters(f, "context slots checkpoint_bytes reserve_bytes target_kv_index_gib speculative_region_gib flash_hold")
+            if f.get("checkpoint_bytes") == "off":
+                plan["checkpoint_bytes"] = "off"
+            if f.get("draft") in ("mtp","dflash2"):
+                plan["draft"] = f["draft"]
+            plans.append(plan)
+        elif event == "chat_options":
+            row = {}
+            for key in ("temperature","top_k","top_p","min_p","presence_penalty","frequency_penalty",
+                        "repeat_penalty","reasoning_budget_tokens","thinking_budget_tokens"):
+                val = f.get(key,"")
+                if re.fullmatch(r"-?[0-9.]{1,24}(@request|@props)",val):
+                    row[key] = val
+            if f.get("effort") in ("none","minimal","low","medium","high","xhigh","max"):
+                row["effort"] = f["effort"]
+            options.append(dict(row, **counters(f, "enable_thinking preserve_thinking")))
+        elif event == "studio_tokenize" and f.get("source") == "studio_count_only":
+            count_only += 1
+        elif event == "expert_placement":
             v = counters(f, PLACEMENT)
             if f.get("mode") in ("resident", "stream"):
                 v["mode"] = f["mode"]
@@ -66,7 +95,8 @@ def summarize(lines):
                     row["output_per_round"] = round(row["generated_tokens"] / row["draft_rounds"], 3)
             chats.append(row)
     result = dict(placements=placements, cpu=cpu, http_errors=errors, chats=chats, speed_lines=short,
-                  prepared_counts=prepared, expert_intervals=len(stats))
+                  prepared_counts=prepared, stock_counts=count_only, expert_intervals=len(stats),
+                  memory_logged=memory, memory_plans=plans, chat_options=options)
     # These are internal work units. They can differ from delivered tokens with speculation.
     for name, items in (("large_blocks", [s for s in stats if s[-1] >= 1024]),
                         ("small_blocks", [s for s in stats if s[-1] < 1024])):

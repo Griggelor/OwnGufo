@@ -40,7 +40,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"data": [{"id": ALIAS, "context_length": CONTEXT,
                                         "architecture": {"input_modalities": ["text", "image"]}}]})
         if self.path == "/props":
-            return self.send({"default_generation_settings": {"n_ctx": CONTEXT}, "modalities": {"vision": True}})
+            return self.send({"total_slots": 1, "model_alias": ALIAS, "default_generation_settings": {"n_ctx": CONTEXT}, "modalities": {"vision": True}})
         self.send({}, 404)
 
     def do_POST(self):
@@ -48,6 +48,9 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(int(self.headers["Content-Length"]))
         body = json.loads(raw)
         if self.path == "/v1/chat/completions/input_tokens":
+            if body.get("seed") in (45, 46):
+                assert self.server.render == raw
+                return self.send({"input_tokens": 7381 if body["seed"] == 45 else -1})
             count = CONTEXT if body.get("seed") == 9 else 1191
             self.server.payload = raw
             return self.send({"input_tokens": count})
@@ -77,9 +80,12 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(.02)
             self.wfile.write(b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n')
             return
-        if self.path == "/apply-template?studio_tokens=1":
+        if self.path in ("/apply-template?studio_tokens=1","/apply-template"):
+            if body.get("seed") in (45, 46):
+                self.server.render = raw
+                return self.send({"prompt": "stock ☀ <image>"})
             if body.get("seed") == 10:
-                return self.send({"prompt": "bad"})
+                return self.send({"prompt": "bad", "tokens": None})
             return self.send({"prompt": "☀ / template", "tokens": [1, 0, 262143]})
         if self.path == "/tokenize" and body.get("add_special"):
             return self.send({"error": "invalid_request"}, 400)
