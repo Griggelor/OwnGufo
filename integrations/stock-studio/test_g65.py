@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import bridge as b
 import gufo_model as g
-from test_bridge import BODY, fetch, launch
+from test_bridge import BODY
 from vision_fixture import write_projector
 
 class Contracts(unittest.TestCase):
@@ -18,14 +18,14 @@ class Contracts(unittest.TestCase):
             legacy = adapter / "gufo"
             legacy.mkdir(parents=True)
             (legacy / "gufo.exe").touch()
-            self.assertEqual(b.engine_home(adapter), legacy)
+            self.assertTrue(b.engine_home(adapter).samefile(legacy))
             sibling = root / "gufo"
             sibling.mkdir()
             (sibling / "gufo.exe").touch()
             with self.assertRaisesRegex(ValueError, "multiple"):
                 b.engine_home(adapter)
             (legacy / "gufo.exe").unlink()
-            self.assertEqual(b.engine_home(adapter), sibling)
+            self.assertTrue(b.engine_home(adapter).samefile(sibling))
             (sibling / "gufo.exe").unlink()
             with self.assertRaisesRegex(ValueError, "gufo.exe"):
                 b.engine_home(adapter)
@@ -140,3 +140,36 @@ class Contracts(unittest.TestCase):
             with patch.object(b,"request_json",return_value=(200,{"input_tokens":bad})), self.assertRaises(ValueError):
                 b.Handler.paired_count(type("H",(),{"server":None})(),pair,req)
         self.assertIsNone(b.Handler.paired_count(None,(*pair[:2],0),req))
+
+    def test_native_loader_policy(self):
+        for opt,val in (("--lazy-mode","off"),("--load-mode","none"),("-lzm","on"),("--load-mode","mmap")):
+            args=["--port","5555",opt,val]
+            with self.assertRaisesRegex(ValueError,"Gufo"):
+                b.parse(args)
+            self.assertTrue(b.parse([*args,"--gufo-native-loading"]).gufo_native_loading)
+        with self.assertRaises(ValueError):
+            b.parse(["--port","5555","--lazy-mode","on","--lazy-mode","auto"])
+        self.assertEqual(b.parse(["--port","5555","--load-mode","auto"]).load_mode,["auto"])
+        with self.assertRaises(ValueError) as error:
+            b.parse(["--port","5555","--load-mode","private"])
+        self.assertNotIn("private",str(error.exception))
+
+    def test_real_engine_identity_used_for_launch(self):
+        out=[]
+        for label in ("OwnGufo-G64","Gufo-v0.45.0","external"):
+            with tempfile.TemporaryDirectory() as td:
+                root=Path(td)
+                for name in (g.MODEL,g.SECOND,g.MTP):
+                    (root/name).write_bytes(b"GGUF")
+                write_projector(root/g.MMPROJ)
+                (root/"gufo.exe").touch()
+                def start(args,key,build,env,home):
+                    out.append((args.prepared_ids,build(5556)))
+                    return 0
+                with patch.object(b,"identity",return_value=(label,"0"*64)), patch.object(b,"get_key",return_value="key"), patch.object(b,"run_studio",side_effect=start):
+                    b.main(["--port","5555","-m",str(root/g.MODEL),"--cache-ram-mib","2048"],root)
+        self.assertEqual([x[0] for x in out],[True,False,False])
+        self.assertEqual(["--no-download" in x[1] for x in out],[False,True,False])
+        for _,cmd in out:
+            self.assertEqual(cmd[cmd.index("--cache-ram-bytes")+1],str(2<<30))
+            self.assertEqual(cmd[cmd.index("--sessions")+1],"1")

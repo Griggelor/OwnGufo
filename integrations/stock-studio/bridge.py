@@ -17,7 +17,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from gufo_model import command, resolve
+from gufo_model import PROFILES, command, resolve
 from adapter_config import (EFFORTS, engine_home, identity, memory_options, plan,
                             request_settings, safe_build)
 from memory_watch import monitor
@@ -46,6 +46,7 @@ HELP = """Gufo Studio adapter G65 for Nano, Flash-Next and Qwen4 GGUF (one GPU a
 --reasoning on|off|auto      thinking default, request controls take precedence
 --reasoning-effort LEVEL     none, minimal, low, medium, high, xhigh or max
 --reasoning-budget N         default thinking token budget, -1 unlimited
+--gufo-native-loading        explicitly delegate llama.cpp loading policies to Gufo
 --memory-plan                validate local components and print estimates without starting Gufo
 --cache-ram-mib N            checkpoint cap in MiB, 0 disables RAM checkpoints
 --cache-reserve-mib N        host reserve in MiB, pair with explicit cap
@@ -90,6 +91,10 @@ def parse(argv):
     p.add_argument("--reasoning-effort", choices=EFFORTS)
     p.add_argument("--reasoning-budget", type=int)
     p.add_argument("--memory-plan", action="store_true")
+    p.add_argument("--gufo-native-loading", action="store_true")
+    # Do not advertise llama.cpp flags to Studio's capability probe.
+    p.add_argument("--lazy-mode", "-lzm", choices=("on","off","auto"), action="append")
+    p.add_argument("--load-mode", choices=("none","mmap","direct","auto"), action="append")
     p.add_argument("--allow-flash-next", action="store_true")
     p.add_argument("--cache-ram-mib", type=int)
     p.add_argument("--cache-reserve-mib", type=int)
@@ -106,6 +111,19 @@ def parse(argv):
         flags = sorted({n for n in names if re.fullmatch(r"--?[A-Za-z][A-Za-z0-9_-]{0,59}", n)})
         raise ValueError("Unsupported Studio arguments: " + (", ".join(flags[:8]) or "unexpected value")
                          + ". Check adapter compatibility with --help.")
+    if args.model:
+        name = Path(args.model).name
+        profile = next((p.name for p in PROFILES if p.first.casefold() == name.casefold()), "other")
+        part = re.search(r"-(\d{5})-of-\d{5}\.gguf$", name, re.I)
+        quant = re.search(r"-(UD-Q[48]_K_XL)-", name, re.I)
+        note(f"event=launch profile={profile} part={part[1] if part else 'unknown'} "
+             f"quant={quant[1].upper() if quant else 'unknown'} "
+             f"load={','.join(args.load_mode or ['unset'])} lazy={','.join(args.lazy_mode or ['unset'])}")
+    modes = (args.load_mode or []) + (args.lazy_mode or [])
+    if any(v != "auto" for v in modes):
+        if not (args.gufo_native_loading or args.memory_plan):
+            raise ValueError("Gufo cannot implement llama.cpp load/lazy overrides. Reset to Auto or explicitly choose --gufo-native-loading.")
+        note("event=loader_policy owner=gufo llama_settings=not_applied")
     if args.reasoning_budget is not None and not -1 <= args.reasoning_budget <= 2147483647:
         raise ValueError("Invalid reasoning budget.")
     for value in (args.cache_ram_mib, args.cache_reserve_mib):
@@ -510,6 +528,8 @@ class Handler(BaseHTTPRequestHandler):
             length = int(lengths[0])
             if not 0 < length <= LIMIT:
                 return self.fail(413, "request_size", "Invalid request size")
+            route_name = path.strip("/").replace("/", "_")
+            note(f"event=adapter_input unix_ms={time.time_ns()//1000000} route={route_name} bytes={length}")
             raw = self.rfile.read(length)
             if len(raw) != length:
                 return
@@ -518,7 +538,7 @@ class Handler(BaseHTTPRequestHandler):
                                     service.args.reasoning_budget,
                                     (lambda body: note(request_settings(body, service.sampling))) if path == CHAT else None)
             except (ValueError, TypeError, RecursionError):
-                return self.fail(400, "unsupported_request", "Check duplicate fields, tool catalogues, bias or continuation.")
+                return self.fail(400, "unsupported_request", "Check reasoning, duplicate fields, tool catalogues, bias or continuation.")
             if path == "/apply-template" and not url.query:
                 try:
                     status, result = template_result(service, payload, self.defer)
@@ -552,6 +572,8 @@ class Handler(BaseHTTPRequestHandler):
                 if select.select([self.connection], [], [], 0)[0] and not self.connection.recv(1, socket.MSG_PEEK):
                     return
         cpu = cpu_snapshot(service.proc) if path == CHAT else None
+        if cpu:
+            note(f"event=chat_forward unix_ms={time.time_ns()//1000000}")
         conn = connect(service, 1200)
         stop = threading.Event()
         try:
@@ -573,6 +595,7 @@ class Handler(BaseHTTPRequestHandler):
             stop.set()
             conn.close()
             if cpu:
+                note(f"event=chat_end unix_ms={time.time_ns()//1000000}")
                 cpu_report(service.proc, "chat", cpu)
 
     def do_GET(self):
@@ -695,6 +718,8 @@ def main(argv, home, direct=False):
         note(f"studio_spec=default draft={parts.mode} (native Gufo profile)")
     if args.chat_template_kwargs:
         note("Studio thinking defaults: " + ", ".join(sorted(args.chat_template_kwargs)))
+    note(f"event=adapter_capabilities count={'prepared' if args.prepared_ids else 'stock'} "
+         f"native_g64={int(args.prepared_ids)} memory_watch={int(os.name=='nt')}")
     note(f"engine={label} sha256={digest[:16]} profile={parts.profile.name} native scheduler/KV/template, "
          f"draft={parts.mode}, vision=on, context={args.ctx_size}")
     if args.direct:

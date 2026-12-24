@@ -23,6 +23,10 @@ Studio und beide Server beenden. Den alten Ordner umbenennen und den neuen **vol
 
 Das mitgelieferte Original-Gufo enthält keine eigenen G64-Änderungen an Nano-Platzierung, Token-IDs oder Geschwindigkeitszeile. G64 kann mit seinem unveränderten kompletten Engine-Ordner zurückkehren. Die Ordner bleiben voneinander unabhängig. Der native Code des Forks liegt weiterhin auf dem historischen G64-Stand.
 
+## Ladeoptionen von Studio
+
+G65 meldet Modellprofil, Teilnummer und erkannte Ladeoptionen beim Start. Unsloth kann `--load-mode` oder `--lazy-mode` ergänzen. Auto wird an Gufo delegiert. Explizite llama.cpp-Ladevorgaben haben keine allgemeine Entsprechung. Bei einem Konflikt auf Auto zurückstellen. Wenn Studio die Werte weiterhin ergänzt, überträgt das zusätzliche Serverargument `--gufo-native-loading` die Ladeentscheidung ausdrücklich an Gufo. Der Adapter meldet dann `llama_settings=not_applied`. Das hebt die Flash-Sperre nicht auf.
+
 ## Reasoning
 
 Die Studio-Regler und `--chat-template-kwargs` funktionieren weiterhin. Alternativ in den zusätzlichen Serverargumenten z. B. `--reasoning-effort high --reasoning-budget 4096` eintragen. Das ist ein Beispiel, keine neue Vorgabe. Bei expliziten Reglern doppelte, widersprüchliche Startwerte vermeiden. Für Qwen4 schaltet `--reasoning off` das Denken ab. Bei Nano wird Aus zu **low**. Nano unterstützt low, high (Standard) und max, Qwen4 low, high (Standard) und xhigh. Die Stufe ist eine Modellvorgabe. Das Tokenbudget ist separat. Ein Einzelaufruf überschreibt das entsprechende Startfeld. Das gesamte Antwortbudget umfasst auch Reasoning.
