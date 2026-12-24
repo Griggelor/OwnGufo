@@ -2,6 +2,31 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G65 · eigenständiger Adapter
+
+[Windows-Workflow](../../.github/workflows/studio-adapter.yml) · [Paketprogramm](build65.py) · [verifizierte Eingangsarchive](PORTABLE.md). Ab der Repo-Wurzel auf dem Zweig `studio` ausführen. Für jeden Lauf einen frischen Arbeitsordner und einen freien ZIP-Namen verwenden. Python ab 3.11 mit `hashlib.file_digest`, für den Neubau MSVC x64 Developer Prompt und Internetzugang zum eingebetteten Python. Die Binärdateien im ausgelieferten Paket benötigen keine lokale Python-Installation.
+
+```powershell
+python -B -m unittest discover -s integrations/stock-studio -v
+python -I integrations/stock-studio/checks/mcp61.py
+python -B integrations/stock-studio/build65.py staging OwnGufo-Adapter-G65.zip
+python -B integrations/stock-studio/build65.py staging-full OwnGufo-G65.zip --gufo gufo-v0.45.0-windows-x86_64.zip
+```
+
+Der Windows-Bau prüft die CPython-Prüfsumme, baut die beiden Starter, verifiziert alle archivierten Dateien und testet aus einer entpackten Kopie mit simuliertem Kindprozess. Ohne `--gufo` entsteht ausschließlich der Adapter. Das Paketprogramm akzeptiert für die Aufnahme einer Engine nur das geprüfte 0.45.0-Archiv. Das manuelle Tauschen des kompletten Ordners bleibt für andere kompatible Versionen möglich.
+
+Für den ausgelieferten Stand wurden der [CI-Adapter](https://github.com/Griggelor/OwnGufo/actions/runs/51673382235) und der [Gufo-Windows-Bau](https://github.com/gufo-org/gufo/actions/runs/51650661623) nach Prüfung beider interner ZIP-Hashes zusammengeführt. Der zweite Hash stimmt mit dem veröffentlichten Release überein. Das kombinierte Manifest ergänzt `adapter_zip_sha256`, Engine und Engine-Prüfsumme sowie alle Nutzdateien. `write_checked` prüft Dateiliste und jeden Hash nach dem Packen. Ein neuer MSVC-Bau kann abweichende EXE-Hashes erzeugen.
+
+Separat geprüfte Offline-Alternative mit den identischen Starterquellen aus G64 und dessen verifiziertem Python. Auf einem System ohne MSVC den folgenden Weg unter Linux verwenden. Die Windows-Laufprobe entfällt dann.
+
+```sh
+python -B integrations/stock-studio/build65.py offline OwnGufo-G65-offline.zip --g64 Gufo-Studio-G64-Windows-x64.zip --gufo gufo-v0.45.0-windows-x86_64.zip
+```
+
+Für die beiden Studio-Prüfungen weiter unten bei G65 die Pfade `Adapter/runtime` und `Adapter` im entpackten Gesamtpaket verwenden. Der ältere Workflow für den eigenen nativen G64-Bau bleibt als Rückweg getrennt. Für einen reinen G64-Nachbau den damaligen Stand auschecken.
+
+## G64 · historisches Verfahren
+
 Arbeitszweig `studio` in [Griggelor/OwnGufo](https://github.com/Griggelor/OwnGufo/tree/studio). Für G64 werden Engine und Starter aus diesem Fork gebaut. Unsloth Studio, Lemonade, ein anderes Entwicklungsrepo, eine alte Installation und Gewichte werden zum Paketbau nicht benötigt. Die nativen Windows-Tools laden ihre üblichen externen Abhängigkeiten. Gewichte und Nutzerprotokolle gehören nicht ins Repo.
 
 ## Welche Lieferung passt zur Änderung?

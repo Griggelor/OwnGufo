@@ -1,6 +1,23 @@
-# OwnGufo · Stand 23.12.2026
+# OwnGufo · Stand 24.12.2026
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
+
+## G65 · 24.12.2026
+
+[Bestandsaufnahme](G65.md) · [Adapterstand b1428f59](https://github.com/Griggelor/OwnGufo/commit/b1428f59e70e163ca7dc985f7638d960442d3ddc) · [Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/51673382235). Getrennte Ordner und neue Original-Engine. Studio und der native G64-Quellstand blieben unverändert.
+
+| Prüfung | Ergebnis | Aussagegrenze |
+| --- | --- | --- |
+| [Erster Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/51672840695) | 54 von 55 bestanden. Vergleich von langem und kurzem Windows-Temp-Pfad korrigiert | Gleicher Ordner, unterschiedliche Schreibweise. Test vergleicht jetzt Dateisystemidentität |
+| [Windows Server 2022](https://github.com/Griggelor/OwnGufo/actions/runs/51673382235/job/159730996521) | 57 von 57, 23,16 s. Zusätzlich fünf isolierte MCP-Szenarien mit Wiederanlauf und Rücklesen | Einschließlich Windows-Prozessschutz und Betriebssystemzählern. Kein Nachweis der AMD-GPU-Zähler oder produktiver Werkzeuge |
+| [Adapter-ZIP unter Windows](https://github.com/Griggelor/OwnGufo/actions/runs/51673382235/job/159731301710) | MSVC, eingebettetes Python, Versions- und Hilfeabfrage, 13 von 13 Tests in 22,64 s aus entpacktem Pfad mit Leerzeichen | Echte Starter, synthetischer Gufo-Prozess. Testserver fehlt absichtlich im Lieferpaket |
+| Linux | 55 bestanden, zwei Windows-Tests ausgelassen, fünf MCP-Szenarien bestanden | Gegenprobe mit synthetischen Modellen |
+| Ausgeliefertes Vollpaket | Alle 417 Dateien einzeln gegen Manifest und Eingangsarchive geprüft. Versionsabfrage erkennt 0.45.0. Studio-Ordnerwahl und 12 Startfälle je Variante der Reasoning-Erkennung bestanden | Geprüfte Studio-Ausschnitte und Ordnerwähler von 28affbc, keine vollständige Desktop-Sitzung |
+| [Aktueller Studio-Zählcode](https://github.com/unslothai/unsloth/blob/9aa60f5bd8b5535c6ad2e6f791d0ea08f78b5f11/studio/backend/core/inference/llama_cpp.py#L74725-L74807) | Mit den entpackten Skripten und HTTPX 0.28.1 lieferten native Zählung, Render-Plus-Tokenize und Prompt-Rückruf jeweils die erwarteten 1.191 Positionen | Originale innere Zählfunktionen isoliert ausgeführt, Memo- und Tool-Hilfen sowie Gufo simuliert. Kein Nachweis echter Bild-Tokenzahlen |
+
+Nullwerte anstelle von Token-IDs gibt es nur in der speziell markierten Studio-Längenabfrage. Ein zweiter Client, ein falscher Prompt, eine ungültige Länge und fehlende Identität dürfen diese Zählung nicht nutzen. Der realen Inferenz geht eine separate Zählung voraus. Für einen fremden Gufo-Build bleiben Starterkennung und Modellinferenz getrennte Prüfungen.
+
+**Nächster Versuch ausschließlich Nano.** G65 im neuen Ordner entpacken und in Studio `Adapter` wählen. Zuerst eine Textfrage, ein eindeutig prüfbares Bild und eine Textfolgefrage. Startzeilen, tatsächliche Platzierung, Zählung und Speicher nach Entladen prüfen. Bei unauffälligem Verlauf die [Langkontext-Abnahme](ROADMAP.md) durchführen. Auf dem Zielgerät sind alle G65-Leistungswerte offen. Flash-Startsperre beibehalten. Die Funktion begrenzt keine laufende fremde Engine.
 
 ## G64
 

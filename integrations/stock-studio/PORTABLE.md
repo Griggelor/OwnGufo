@@ -1,8 +1,21 @@
 # Windows-Pakete für Studio
 
-Die [Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) erzeugt das vollständige ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
+Die historische [G64-Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) erzeugt das vollständige ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
-## G64 · aktueller Test für die Radeon 8060S
+## G65 · getrennte Lieferung vom 24.12.2026
+
+Das ausgelieferte Vollpaket `OwnGufo-G65-Gufo-0.45.0-Windows-x64.zip` hat 143.709.816 Bytes und SHA-256 `7e00c79766c18ca47291470d4bb7b295eed3d062064914e17ff1aa4aff651188`. Es verbindet den [geprüften Windows-Adapter](https://github.com/Griggelor/OwnGufo/actions/runs/51673382235/artifacts/17803192676) mit der [Original-Engine 0.45.0](https://github.com/gufo-org/gufo/releases/tag/v0.45.0). Das Vollpaket wurde separat bereitgestellt. Mit den beiden folgenden Eingängen lässt sich derselbe Ordnerinhalt herstellen.
+
+| Eingang | SHA-256 des inneren bzw. veröffentlichten ZIPs | Ziel |
+| --- | --- | --- |
+| [OwnGufo-Adapter-G65.zip](https://github.com/Griggelor/OwnGufo/actions/runs/51673382235/artifacts/17803192676) | `3e2e78ee1a99d6a1c7d67f88f2db4eaf7fd8470a36ff1491588d3c1965a4c1a6` | `Adapter/` aus dem inneren Archiv übernehmen |
+| [gufo-v0.45.0-windows-x86_64.zip](https://github.com/gufo-org/gufo/releases/download/v0.45.0/gufo-v0.45.0-windows-x86_64.zip) | `1d8f2193460ba5c84a8084939678a6407b8c58aff5b09f45ad4773dcd93ebcec` | Vollständig nach `gufo/` entpacken |
+
+Alle 49 Adapterdateien und 368 Gufo-Dateien sind bytegleich mit den Eingängen. Das gemeinsame Manifest ersetzt das reine Adaptermanifest. Der GitHub-Download des Adapters enthält eine weitere ZIP-Ebene. Der SHA-256 des äußeren Actions-Archivs ist `b7ecb3cda9102c5f824da9bb441e6f37a76dbc7390e6ee87074173b95106d033`. Das Artefakt ist laut GitHub bis 23.01.2027 vorgesehen. Ein frischer [Build](BUILD.md) ist jederzeit aus dem Quellstand möglich.
+
+Im Vollpaket direkt `Adapter` als Studio-Ordner wählen. Für einen späteren Enginewechsel nur das vollständige Verzeichnis `gufo` ersetzen, die EXE liegt direkt darunter. Bei einem Rückwechsel G64 aus `hip/gufo` übernehmen. Auf diesem Rechner Flash Next weiterhin pausieren. Das Manifest beschreibt nur den Auslieferungszustand. [Anleitung und Grenzen](README.md) · [Prüfstatus](STATUS.md)
+
+## G64 · Rückweg für die Radeon 8060S
 
 **[OwnGufo-Studio-G64 herunterladen](https://github.com/Griggelor/OwnGufo/actions/runs/51092380394/artifacts/17561816385)** · [Windows-Paketbau](https://github.com/Griggelor/OwnGufo/actions/runs/51092380394) · [Nativer Bau](https://github.com/Griggelor/OwnGufo/actions/runs/51078662506) · [Gerätetest](G64.md) · [Prüfstatus](STATUS.md)
 
