@@ -4,6 +4,8 @@ Die historische [G64-Windows-Pipeline](https://github.com/Griggelor/OwnGufo/acti
 
 ## G65 · getrennte Lieferung vom 24.12.2026
 
+**Empfehlung nach dem [Nano-Feldvergleich](FIELD65.md).** Den G65-Ordner `Adapter/` behalten. Für die Radeon 8060S den Server beenden und den vollständigen Nachbarordner `gufo/` durch das entpackte [Originalarchiv 0.44.0 für Windows x64](https://github.com/gufo-org/gufo/releases/download/v0.44.0/gufo-v0.44.0-windows-x86_64.zip) ersetzen. SHA-256 des ZIPs `36ee1a76cc6a70cbde8e1ea41032901c100d9664d5b5d91f253a23b87e8a4d3f`. Keine DLLs mischen. Im Startlog `event=engine_contract version=0.44.0` prüfen. GPU-Layer Auto oder `-1`, kein `--no-mmap`. Diese Kombination hat einen kurzen Chat bestanden. Die Langkontext-Abnahme steht aus.
+
 Das ausgelieferte Vollpaket `OwnGufo-G65-Gufo-0.45.0-Windows-x64.zip` hat 143.709.816 Bytes und SHA-256 `7e00c79766c18ca47291470d4bb7b295eed3d062064914e17ff1aa4aff651188`. Es verbindet den [geprüften Windows-Adapter](https://github.com/Griggelor/OwnGufo/actions/runs/51673382235/artifacts/17803192676) mit der [Original-Engine 0.45.0](https://github.com/gufo-org/gufo/releases/tag/v0.45.0). Das Vollpaket wurde separat bereitgestellt. Mit den beiden folgenden Eingängen lässt sich derselbe Ordnerinhalt herstellen.
 
 | Eingang | SHA-256 des inneren bzw. veröffentlichten ZIPs | Ziel |
@@ -13,7 +15,7 @@ Das ausgelieferte Vollpaket `OwnGufo-G65-Gufo-0.45.0-Windows-x64.zip` hat 143.70
 
 Alle 49 Adapterdateien und 368 Gufo-Dateien sind bytegleich mit den Eingängen. Das gemeinsame Manifest ersetzt das reine Adaptermanifest. Der GitHub-Download des Adapters enthält eine weitere ZIP-Ebene. Der SHA-256 des äußeren Actions-Archivs ist `b7ecb3cda9102c5f824da9bb441e6f37a76dbc7390e6ee87074173b95106d033`. Das Artefakt ist laut GitHub bis 23.01.2027 vorgesehen. Ein frischer [Build](BUILD.md) ist jederzeit aus dem Quellstand möglich.
 
-Im Vollpaket direkt `Adapter` als Studio-Ordner wählen. Für einen späteren Enginewechsel nur das vollständige Verzeichnis `gufo` ersetzen, die EXE liegt direkt darunter. Bei einem Rückwechsel G64 aus `hip/gufo` übernehmen. Auf diesem Rechner Flash Next weiterhin pausieren. Das Manifest beschreibt nur den Auslieferungszustand. [Anleitung und Grenzen](README.md) · [Prüfstatus](STATUS.md)
+Im Vollpaket direkt `Adapter` als Studio-Ordner wählen. Für einen späteren Enginewechsel nur das vollständige Verzeichnis `gufo` ersetzen, die EXE liegt direkt darunter. Für einen Vergleich mit der eigenen Engine G64 aus `hip/gufo` übernehmen. Auf diesem Rechner Flash Next weiterhin pausieren. Das Manifest beschreibt nur den Auslieferungszustand. [Anleitung und Grenzen](README.md) · [Prüfstatus](STATUS.md)
 
 ## G64 · Rückweg für die Radeon 8060S
 

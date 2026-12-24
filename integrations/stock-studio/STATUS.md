@@ -2,7 +2,14 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
-## G65 · 24.12.2026
+## G65 · Feldtest vom 24.12.2026
+
+**[Nano-Regression bestätigt](FIELD65.md).** Mit G65 waren beide Engine-Versionen ladbar. Bei 6.001 frischen Positionen erreicht Gufo 0.45.0 im Decode 10,5 Tokens/s, nach dem Rückwechsel 0.44.0 wieder 49,1. Bis zur Klärung [0.44 für Nano](PORTABLE.md) verwenden. 0.45 wählt Streaming nach Host-RAM und lädt alle Experten in den GPU-Cache. Hohe Wartezeit beim Rücklesen der Routen, kein messbares laufendes Nachladen in den Intervallen. Der Anteil der Speicherentscheidung am Durchsatz ist noch offen.
+
+- Drei Abbrüche vor dem Engine-Start. `--no-mmap` und die GPU-Layer-Prüfung am ausgelieferten Parser reproduziert. Der erste Fehler ist keiner Option eindeutig zuzuordnen. In beiden erfolgreichen Läufen BF16-Projektor, MTP und High-Reasoning angefordert.
+- Beide Windows-Archive verglichen, HIP-Laufzeit und geprüfte BLAS-Dateien bytegleich. Lokaler Kapazitätstest und simulierte Grenzen bestanden. 0.45 mit angepasster Platzierung auf der 8060S noch nicht getestet. Keine neue Engine oder Adapterversion ausgeliefert.
+
+## G65 · Lieferstand vom 24.12.2026
 
 [Bestandsaufnahme](G65.md) · [Adapterstand b1428f59](https://github.com/Griggelor/OwnGufo/commit/b1428f59e70e163ca7dc985f7638d960442d3ddc) · [Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/51673382235). Getrennte Ordner und neue Original-Engine. Studio und der native G64-Quellstand blieben unverändert.
 
@@ -17,7 +24,7 @@
 
 Nullwerte anstelle von Token-IDs gibt es nur in der speziell markierten Studio-Längenabfrage. Ein zweiter Client, ein falscher Prompt, eine ungültige Länge und fehlende Identität dürfen diese Zählung nicht nutzen. Der realen Inferenz geht eine separate Zählung voraus. Für einen fremden Gufo-Build bleiben Starterkennung und Modellinferenz getrennte Prüfungen.
 
-**Nächster Versuch ausschließlich Nano.** G65 im neuen Ordner entpacken und in Studio `Adapter` wählen. Zuerst eine Textfrage, ein eindeutig prüfbares Bild und eine Textfolgefrage. Startzeilen, tatsächliche Platzierung, Zählung und Speicher nach Entladen prüfen. Bei unauffälligem Verlauf die [Langkontext-Abnahme](ROADMAP.md) durchführen. Auf dem Zielgerät sind alle G65-Leistungswerte offen. Flash-Startsperre beibehalten. Die Funktion begrenzt keine laufende fremde Engine.
+**Als Nächstes** die [G66-Prüfungen](ROADMAP.md) zu Startparametern und Nano-Decode ausführen, anschließend Bild, Folgefrage, Abbruch, Speicherfreigabe und Langkontext abnehmen. Flash-Startsperre beibehalten. Die Funktion begrenzt keine laufende fremde Engine.
 
 ## G64
 
