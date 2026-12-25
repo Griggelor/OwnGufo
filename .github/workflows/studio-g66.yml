@@ -16,16 +16,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Fetch two pinned public builds
-        shell: bash
+      - name: Get the verified adapter in binary mode
+        shell: cmd
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          gh api repos/gufo-org/gufo/actions/artifacts/17842098554/zip > upstream.zip
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17845070991/zip" > wrapper.zip
-          echo "5168efc6b0135077c4a8de4e554c84a3408b812d87b4eee2b6ecc0cb5c7752e1  wrapper.zip" | sha256sum --check
-          unzip -p wrapper.zip OwnGufo-Adapter-G66.zip > adapter.zip
+          gh api "repos/%GITHUB_REPOSITORY%/actions/artifacts/17845070991/zip" > wrapper.zip
+          if errorlevel 1 exit /b 1
+          python -c "import zipfile,hashlib; d=open('wrapper.zip','rb').read(); assert hashlib.sha256(d).hexdigest()=='5168efc6b0135077c4a8de4e554c84a3408b812d87b4eee2b6ecc0cb5c7752e1'; open('adapter.zip','xb').write(zipfile.ZipFile('wrapper.zip').read('OwnGufo-Adapter-G66.zip'))"
+          if errorlevel 1 exit /b 1
+      - name: Get the public Gufo Windows validation archive in binary mode
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/gufo-org/gufo/actions/artifacts/17842098554/zip" > upstream.zip
+          if errorlevel 1 exit /b 1
+          python -c "import hashlib; assert hashlib.file_digest(open('upstream.zip','rb'),'sha256').hexdigest()=='7ad9684498ad684bfa0e798a4a3f6c0def73d2be724757447462a417c2e08d16'"
+          if errorlevel 1 exit /b 1
       - name: Assemble, extract from scratch and verify Windows runtime and command contracts
         shell: pwsh
         run: |
