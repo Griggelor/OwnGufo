@@ -82,9 +82,6 @@ def launch(direct=False, via_env=False, profile=g.PROFILES[0]):
         if not direct:
             cmd.append("--spec-default")
         cmd.extend(["--mmproj", str(supplied)])
-        if profile == g.PROFILES[1]:
-            # Only the synthetic child, never a real engine.
-            cmd.append("--allow-flash-next")
         if profile == g.PROFILES[0]:
             cmd.extend(["--alias", "test-nano"])
         env = os.environ.copy()
@@ -301,7 +298,7 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(fetch(port, "/v1/models", headers={})[0], 200)
 
     def test_qwen_start(self):
-        for profile in g.PROFILES[1:]:
+        for profile in g.PROFILES[2:]:
             with self.subTest(qwen=profile.name), launch(profile=profile) as port:
                 status, data = fetch(port, "/v1/models")
                 self.assertEqual(status, 200)

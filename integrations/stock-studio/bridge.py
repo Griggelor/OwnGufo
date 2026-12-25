@@ -18,9 +18,12 @@ from urllib.parse import urlsplit
 
 from gufo_model import command, resolve
 from launch_args import parse_launch
-from adapter_config import (EFFORTS, engine_home, identity, memory_options, plan,
+from adapter_config import (EFFORTS, engine_home, identity, memory_options,
                             request_settings, safe_build, queue_policy, verify_version, FIXED_LABEL, EngineMismatch)
 from memory_watch import monitor
+from policy67 import configure
+from adapter_config import STOCK67, NATIVE68
+from budget67 import plan67, require67
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
 HOST = "127.0.0.1"
@@ -30,7 +33,7 @@ LIMIT = 128 * 1024 * 1024
 GETS = {"/props", "/slots", "/v1/slots", "/models", "/v1/models", "/ready"}
 POSTS = {CHAT, COUNT, "/apply-template", "/tokenize", "/completion",
          "/v1/completions", "/v1/responses", "/v1/responses/input_tokens"}
-HELP = """Gufo Studio adapter G66 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
+HELP = """Gufo Studio adapter G67 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
 -m, --model FILE             first split
 -c, --ctx-size N             total context (0 selects 262144)
 --port PORT                  Studio loopback port
@@ -51,17 +54,20 @@ HELP = """Gufo Studio adapter G66 for Nano, Flash-Next and Qwen4 GGUF (one GPU a
 --memory-plan                validate local components and print estimates without starting Gufo
 --cache-ram-mib N            checkpoint cap in MiB, 0 disables RAM checkpoints
 --cache-reserve-mib N        host reserve in MiB, pair with explicit cap
---allow-flash-next           diagnostic opt-in after the G64 system freeze (unsafe on affected PC)
---no-context-shift           preserves context boundaries
+--cache-ram N                Studio MiB alias, auto uses profile default, 0 disables checkpoints
+--expert-mode MODE           auto, resident or stream for supported Nano engines
+--strict-vram                require pinned G68 allocator, Windows preflight and runtime guard
+--memory-check               inspect strict Nano capacity without launching Gufo
+--no-context-shift           accepted, native Gufo owns context handling
 --list-devices               query HIP runtime
 --direct                     native Gufo control, port 8091 by default
 --version                    show adapter version
 """
-VERSION = "version: Gufo Studio G66, MTP, DFlash2 and vision"
+VERSION = "version: Gufo Studio G67, MTP, DFlash2 and vision"
 
 
 def note(message):
-    print("G66 " + message, file=sys.stderr, flush=True)
+    print("G67 " + message, file=sys.stderr, flush=True)
 
 
 def parse(argv, *, require_model=False):
@@ -319,7 +325,7 @@ def watch_cancel(sock, upstream, done):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG66"
+    server_version = "GufoStudioG67"
     protocol_version = "HTTP/1.1"
     pair = None
 
@@ -530,26 +536,41 @@ class StudioServer(ThreadingHTTPServer):
         super().__init__((HOST, args.port), Handler)
 
 
+def wait_guarded(proc, watch):
+    # Exit the Job context even if the sampler's first termination request failed.
+    while proc.poll() is None:
+        if watch.unhealthy():
+            raise EngineMismatch("Windows memory guard unavailable or tripped. Closing child job.")
+        watch.failed.wait(0.25)
+    return proc.returncode or (1 if watch.failed.is_set() else 0)
+
+
 def run_studio(args, key, build, env, home):
     with StudioServer(args, key) as server:
         with socket.socket() as reserve:
             reserve.bind((HOST, 0))
             server.inner = reserve.getsockname()[1]
         load_start = (time.monotonic(), time.process_time(), 0.0)
-        with child(build(server.inner), env, home) as proc, monitor(proc, note) as watch:
+        with child(build(server.inner), env, home) as proc, monitor(proc, note, strict=args.strict_vram, guard=args.memory_guard) as watch:
             server.watch = watch
             server.proc = proc
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 deadline = time.monotonic() + 360
                 while proc.poll() is None:
+                    if watch.unhealthy():
+                        raise EngineMismatch("Windows memory guard failed while loading.")
                     try:
                         if ready(server):
+                            if args.strict_vram and not watch.verified.wait(timeout=4):
+                                raise EngineMismatch("Missing live Windows memory counters at readiness.")
+                            if watch.unhealthy():
+                                raise EngineMismatch("Windows memory guard stopped this engine.")
                             cpu_report(proc, "load", load_start)
                             watch.phase("ready")
                             server.live.set()
                             note(f"ready context={args.ctx_size} session=1 vision=on draft={args.draft_mode}")
-                            return proc.wait()
+                            return wait_guarded(proc, watch)
                     except (OSError, http.client.HTTPException, ValueError, AttributeError):
                         pass
                     if time.monotonic() > deadline:
@@ -572,7 +593,7 @@ def main(argv, home, direct=False):
     if "--help" in argv or "-h" in argv:
         print(HELP)
         return 0
-    if "--list-devices" in argv and "--memory-plan" not in argv:
+    if "--list-devices" in argv and not {"--memory-plan", "--memory-check"}.intersection(argv):
         print("Available devices:")
         for line in device_lines(home):
             print(line)
@@ -583,10 +604,11 @@ def main(argv, home, direct=False):
     parts = resolve(args.model, args.mtp_model, args.mmproj, args.dflash_model, studio=not args.direct)
     if parts.projector_replaced:
         note("Studio supplied mmproj-F16.gguf. Using the matching local mmproj-BF16.gguf.")
-    note(plan(args, parts))
     if args.memory_plan:
+        configure(args, parts, None, note)
+        note(plan67(args, parts))
         return 0
-    if parts.profile.name == "gufo-flash-next" and not args.allow_flash_next:
+    if parts.profile.name == "gufo-flash-next":
         raise ValueError("Flash Next paused after G64 Windows system freeze. Use --memory-plan without GPU.")
     note("projector=local attention=BF16")
     args.alias = args.alias or parts.profile.name
@@ -596,8 +618,15 @@ def main(argv, home, direct=False):
         raise ValueError("Missing packaged gufo.exe")
     label, digest = identity(home)
     args.engine_label = label
+    args.memory_guard = label in (STOCK67, NATIVE68)
+    if args.memory_guard:
+        note("event=memory_guard ram_floor_mib=8192 commit_floor_mib=8192 shared_stop_mib=4096")
     args.prepared_ids = label == "OwnGufo-G64"
-    extra = memory_options(args, parts)
+    extra = configure(args, parts, label, note) + memory_options(args, parts)
+    note(plan67(args, parts))
+    require67(args, parts, note)
+    if args.memory_check:
+        return 0
     if args.direct:
         if args.reasoning in ("off","on") or args.reasoning_effort == "none":
             extra += ["--think", args.reasoning if args.reasoning in ("on","off") else "off"]
@@ -605,13 +634,15 @@ def main(argv, home, direct=False):
             extra += ["--reasoning-effort", args.reasoning_effort]
         if args.reasoning_budget is not None:
             extra += ["--reasoning-budget", str(args.reasoning_budget)]
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("LLAMA_", "GUFO_"))}
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("LLAMA_", "GUFO_", "OWNGUFO_"))}
+    if args.strict_vram:
+        env["OWNGUFO_STRICT_VRAM"] = "1"
     note(queue_policy(label, parts.profile.name, parts.mode, args.nano_queues, env))
     if label == "Gufo-v0.45.0" and parts.profile.name == "gufo-nano" and args.nano_queues == "auto":
-        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 engine or 0.44.0.")
+        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G67 engine or 0.44.0.")
     def build(port):
         cmd = command(exe, parts, port, args.alias, args.ctx_size)
-        if label in ("Gufo-v0.45.0", FIXED_LABEL):
+        if label in ("Gufo-v0.45.0", FIXED_LABEL, STOCK67, NATIVE68):
             cmd.insert(2, "--no-download")
         return cmd + extra
     if args.spec_default:
@@ -624,9 +655,9 @@ def main(argv, home, direct=False):
          f"draft={parts.mode}, vision=on, context={args.ctx_size}")
     if args.direct:
         note(f"Native local provider http://127.0.0.1:{args.port}/v1 (no authentication)")
-        with child(build(args.port), env, home) as proc, monitor(proc, note) as watch:
+        with child(build(args.port), env, home) as proc, monitor(proc, note, strict=args.strict_vram, guard=args.memory_guard) as watch:
             watch.phase("direct")
-            return proc.wait()
+            return wait_guarded(proc, watch)
     return run_studio(args, get_key(args), build, env, home)
 
 

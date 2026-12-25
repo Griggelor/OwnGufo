@@ -1,0 +1,90 @@
+"""Offline assembly of the two pinned Windows Actions inputs. Only the inner adapter ZIP is used."""
+from pathlib import Path
+import json
+import shutil
+import sys
+from zipfile import ZipFile
+
+from adapter_config import STOCK_SHA
+from build65 import HOSTS, MODULES, PY_SHA, digest, hashes, write_checked
+from pack_gufo import package_gufo
+
+UPSTREAM = "db9b741ccb37098e477e6093410e9ef6f51df41e"
+STOCK_ZIP = "491e950b19f28b01ac636b0fcf92fe73115e76fdda30e3d99463e71fd022abd9"
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def stage_engine(archive, root, engine_sha, native):
+    home = root / "gufo"
+    package_gufo(home, archive=archive, expected_sha256=engine_sha)
+    exe = home / "gufo.exe"
+    if native:
+        binary = exe.read_bytes()
+        require(engine_sha != STOCK_ZIP and digest(exe) != STOCK_SHA and
+                all(x in binary for x in (b"OWNGUFO_STRICT_VRAM", b"event=nano_upload", b"event=strict_vram")),
+                "Native allocator or upload marker missing")
+    else:
+        require(engine_sha == STOCK_ZIP and digest(exe) == STOCK_SHA, "Unexpected upstream engine")
+    manifest = home / "bundle-manifest.txt"
+    sizes = {}
+    for line in manifest.read_text(encoding="utf-8-sig").splitlines():
+        count, name = line.split("\t", 1)
+        name = name.replace("\\", "/")
+        require(name not in sizes, "Duplicate in build manifest")
+        sizes[name] = int(count)
+    actual = {p.relative_to(home).as_posix():p.stat().st_size for p in home.rglob("*")
+              if p.is_file() and p != manifest}
+    require(actual == sizes, "Upstream manifest mismatch")
+    # Keep upstream runtime, kernels, extension payloads and license tree together.
+    shutil.rmtree(home / "tests")
+    for f in home.glob("*.exe"):
+        if f.name != "gufo.exe":
+            f.unlink()
+    (home / "gufo.lib").unlink()
+    manifest.rename(root / "upstream-input-manifest.txt")
+    for n in ("hipblaslt", "rocblas", "npu"):
+        require(any(f.is_file() for f in (home / n).rglob("*")), "Missing kernel payload")
+    for n in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
+        require((home / "share/licenses/gufo" / n).stat().st_size, "Missing license")
+    for n in ["amdhip64_7.dll", "hipblas.dll", "rocm_kpack.dll",
+              *(home / "runtime-libraries.txt").read_text(encoding="utf-8-sig").splitlines()]:
+        require((home / n).is_file(), "Missing runtime library")
+
+
+def assemble(adapter, engine, root, target, source, engine_sha, native_source):
+    native = native_source != "stock"
+    root.mkdir(exist_ok=False, parents=True)
+    # Adapter produced in this job or supplied by verified artifact digest.
+    with ZipFile(adapter) as z:
+        z.extractall(root)
+    manifest = root / "manifest.json"
+    info = json.loads(manifest.read_bytes())
+    require(info["adapter"] == "G67" and info["source"] == source and
+            info["runtime_sha256"] == PY_SHA and info["engine"] is None and
+            info["sha256"] == hashes(root), "Bad adapter manifest")
+    a = root / "Adapter"
+    require(digest(a / HOSTS[0]) == digest(a / HOSTS[1]), "Host mismatch")
+    for n in MODULES:
+        code = (a / "runtime" / n).read_text(encoding="utf-8")
+        compile(code, n, "exec")
+        require(code == Path(__file__).with_name(n).read_text(encoding="utf-8"),
+                "Different adapter module " + n)
+    stage_engine(engine, root, engine_sha, native)
+    exe_sha = digest(root / "gufo/gufo.exe")
+    if native:
+        (a / "runtime/native68.sha256").write_text(exe_sha, encoding="ascii")
+    info.update(adapter_zip_sha256=digest(adapter), engine="gufo-org/gufo CI " + UPSTREAM,
+                native_overlay=native_source if native else None, engine_zip_sha256=engine_sha,
+                engine_exe_sha256=exe_sha, sha256=hashes(root))
+    manifest.write_text(json.dumps(info, indent=2), encoding="utf-8")
+    write_checked(root, target)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 8:
+        sys.exit("Usage: assemble67.py ADAPTER_ZIP WINDOWS_ZIP NEW_FOLDER FULL_ZIP ADAPTER_COMMIT ENGINE_ARCHIVE_SHA256 stock|NATIVE_COMMIT")
+    assemble(*map(Path, sys.argv[1:5]), *sys.argv[5:])

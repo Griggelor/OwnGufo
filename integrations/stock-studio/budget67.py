@@ -1,0 +1,184 @@
+"""One-slot Strix preflight. No HIP context, allocation or engine startup.
+
+The snapshot is taken in the adapter process. DXGI LOCAL alone may include
+shared RAM. Cap it with the adapter's dedicated size less global WDDM usage.
+Neither a snapshot nor an estimated allowance reserves memory for the child.
+"""
+from __future__ import annotations
+
+import ctypes as c
+from copy import copy
+from uuid import UUID
+
+from adapter_config import plan
+from memory_watch import _Host, _try, _bind, _Value
+
+MIB = 1 << 20
+GPU_RESERVE = 4096 * MIB
+HOST_RESERVE = 8192 * MIB
+
+
+def _estimate(parts, context):
+    count = int(parts.profile.first[-10:-5])
+    paths = [parts.model] + [
+        parts.model.with_name(parts.profile.first.replace("-00001-", f"-{i:05d}-"))
+        for i in range(2, count + 1)]
+    try:
+        sizes = [p.stat().st_size for p in (*paths, parts.draft, parts.mmproj)]
+    except OSError:
+        raise ValueError("Cannot size all GGUF components. Check local files.") from None
+    if min(sizes) <= 0:
+        raise ValueError("Empty GGUF component.")
+    fields = dict(splits=count, weights_bytes=sum(sizes[:count]), draft_bytes=sizes[-2],
+                  vision_bytes=sizes[-1], files_bytes=sum(sizes), kv_state_est_bytes=None,
+                  workspace_est_bytes=None, gpu_est_bytes=None, gpu_reserve_bytes=GPU_RESERVE)
+    if parts.profile.name == "gufo-nano" and parts.mode == "mtp":
+        # FIELD64: 2911 MiB session at 262144. Allow a fixed 1 GiB plus
+        # 12 KiB/position (4 GiB total). Workspace includes repacking,
+        # driver, speculative and vision scratch. FIELD65: 77746 MiB HIP
+        # device occupancy after load is a conservative floor, not a peak.
+        state = 1024*MIB + context*12288
+        workspace = 16384*MIB
+        fields.update(kv_state_est_bytes=state, workspace_est_bytes=workspace,
+                      gpu_est_bytes=max(77746*MIB, sum(sizes) + state + workspace))
+    elif parts.profile.name == "gufo-flash-next":
+        # FIELD64: disk includes an n-gram table. No residency assumption.
+        # The existing target/index and speculative estimates are partial.
+        fields["offline_only"] = 1
+    # Qwen4 geometry and workspace have not been calibrated for these profiles.
+    return fields
+
+
+def _format(fields):
+    return " ".join(f"{key}={value if value is not None else 'unknown'}"
+                    for key, value in fields.items())
+
+
+def plan67(args, parts):
+    offline = copy(args)
+    offline.allow_flash_next = False
+    return plan(offline, parts) + " " + _format(_estimate(parts, args.ctx_size))
+
+
+_U, _P = c.c_uint32, c.c_void_p
+
+
+class _Desc(c.Structure):
+    # DXGI_ADAPTER_DESC1
+    _fields_ = ([("description", c.c_wchar * 128), ("vendor", _U), ("device", _U),
+                 ("subsystem", _U), ("revision", _U), ("dedicated", c.c_size_t),
+                 ("system", c.c_size_t), ("shared", c.c_size_t), ("low", _U),
+                 ("high", _U), ("flags", _U)])
+
+
+class _Local(c.Structure):
+    _fields_ = [(name, c.c_uint64) for name in ("budget", "usage", "available", "reservation")]
+
+
+def _usage(high, low):
+    """Use a single LUID-specific counter, never process totals."""
+    dll = c.WinDLL("pdh.dll", winmode=0x800)
+    open_query = _bind(dll, "PdhOpenQueryW", c.c_wchar_p, c.c_size_t, c.POINTER(_P))
+    close = _bind(dll, "PdhCloseQuery", _P)
+    add = _bind(dll, "PdhAddEnglishCounterW", _P, c.c_wchar_p, c.c_size_t, c.POINTER(_P))
+    collect = _bind(dll, "PdhCollectQueryData", _P)
+    read = _bind(dll, "PdhGetFormattedCounterValue", _P, _U, c.POINTER(_U), c.POINTER(_Value))
+    path = rf"\GPU Adapter Memory(luid_0x{high:08x}_0x{low:08x}_phys_0)\Dedicated Usage"
+    query, counter, value = _P(), _P(), _Value()
+    if open_query(None, 0, c.byref(query)) or not query:
+        return None
+    try:
+        if (add(query, path, 0, c.byref(counter)) or not counter or collect(query)
+                or read(counter, 0x9400, None, c.byref(value))
+                or value.status not in (0, 1) or value.large < 0):
+            return None
+        return value.large
+    finally:
+        close(query)
+
+
+def _iid(value):
+    return (c.c_ubyte * 16).from_buffer_copy(UUID(value).bytes_le)
+
+
+def _invoke(obj, index, types=(), *args):
+    vtable = c.cast(obj, c.POINTER(c.POINTER(_P)))[0]
+    return c.WINFUNCTYPE(_U, _P, *types)(vtable[index])(obj, *args)
+
+
+def _adapter_info(adapter, desc):
+    iid = _iid("645967A4-1392-4310-A798-8053CE3E93FD")  # IDXGIAdapter3
+    obj, info = _P(), _Local()
+    if _invoke(adapter, 0, (_P, _P), iid, c.byref(obj)) or not obj:
+        return None
+    try:
+        # QueryVideoMemoryInfo, node 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL
+        if _invoke(obj, 14, (_U, _U, _P), 0, 0, c.byref(info)) or not info.budget:
+            return None
+        return desc.dedicated, _usage(desc.high, desc.low), info.budget, info.usage
+    finally:
+        _invoke(obj, 2)
+
+
+def _gpu():
+    dll = c.WinDLL("dxgi.dll", winmode=0x800)
+    create = _bind(dll, "CreateDXGIFactory1", _P, c.POINTER(_P))
+    iid = _iid("770aae78-f26f-4dba-a829-253c83d1b387")  # IDXGIFactory1
+    factory = _P()
+    if create(iid, c.byref(factory)) or not factory:
+        return None
+    try:
+        result = None
+        for index in range(32):
+            adapter, desc = _P(), _Desc()
+            status = _invoke(factory, 12, (_U, _P), index, c.byref(adapter))  # EnumAdapters1
+            if status == 0x887A0002:  # DXGI_ERROR_NOT_FOUND
+                return result
+            if status or not adapter:
+                return None
+            try:
+                if _invoke(adapter, 10, (_P,), c.byref(desc)):  # GetDesc1
+                    return None
+                if desc.flags & 2:  # software
+                    continue
+                if result is not None or desc.vendor != 0x1002 or not desc.dedicated:
+                    return None  # ambiguous device mapping or unsupported hardware
+                result = _adapter_info(adapter, desc)
+                if result is None:
+                    return None
+            finally:
+                _invoke(adapter, 2)
+    finally:
+        _invoke(factory, 2)
+
+
+def _snapshot():
+    host = _try(_Host)
+    return (_try(_gpu) or (None,) * 4,
+            _try(host.ram) if host else None, _try(host.commit) if host else None)
+
+
+def require67(args, parts, note):
+    if not getattr(args, "strict_vram", False) or args.memory_plan:
+        return
+    estimate = _estimate(parts, args.ctx_size)["gpu_est_bytes"]
+    if estimate is None or args.cache_ram_mib is None:
+        note("event=memory_preflight result=blocked reason=unknown_plan")
+        raise ValueError("Strict memory estimate unavailable. Use --memory-plan.")
+    (size, used, budget, current), ram, commit = _snapshot()
+    dedicated = size - used if size and used is not None and 0 <= used <= size else None
+    local = max(0, budget - current) if budget and current is not None else None
+    gpu_need = estimate + GPU_RESERVE
+    host_need = args.cache_ram_mib*MIB + max(HOST_RESERVE, (args.cache_reserve_mib or 0)*MIB)
+    failures = []
+    for key, value, need in (("dedicated", dedicated, gpu_need), ("dxgi_local", local, gpu_need),
+                             ("ram", ram, host_need), ("commit", commit, host_need)):
+        if value is None or value < need:
+            failures.append(key + ("_unknown" if value is None else "_low"))
+    note("event=memory_preflight " + _format(dict(
+        dedicated_free_bytes=dedicated, dxgi_local_free_bytes=local,
+        ram_free_bytes=ram, commit_free_bytes=commit, gpu_required_bytes=gpu_need,
+        host_required_bytes=host_need, result="blocked" if failures else "pass",
+        reason=",".join(failures) or "within_estimate")))
+    if failures:
+        raise ValueError("Strict memory preflight blocked launch. Check " + ", ".join(failures) + ".")

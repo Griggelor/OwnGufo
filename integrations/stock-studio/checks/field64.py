@@ -27,6 +27,7 @@ def summarize(lines):
     cpu = []
     short = prepared = count_only = 0
     memory, plans, options = {}, [], []
+    safety = []
     placement_evidence, queue_budgets, queue_policies, engine_contracts = set(), [], [], []
     memory_fields = ("ram_free_mib", "commit_free_mib", "private_mib", "adapter_private_mib",
                      "gpu_dedicated_mib", "gpu_shared_mib")
@@ -49,8 +50,33 @@ def summarize(lines):
                 minimize = key in memory_fields[:2]
                 tag = ("min_" if minimize else "max_") + key
                 bucket[tag] = (min if minimize else max)(v, bucket.get(tag,v))
+        elif event in ("memory_preflight","nano_upload","placement_request","strict_vram",
+                       "memory_guard","memory_stop","side_stream","backing_host_pages"):
+            row = counters(f, "trunk_bytes mtp_bytes bytes status hip_free hip_dedicated_free local_free "
+                           "usable host_free segment_bytes strict verified_switch offline stream "
+                           "dedicated_free_bytes dxgi_local_free_bytes ram_free_bytes commit_free_bytes "
+                           "gpu_required_bytes host_required_bytes ram_floor_mib commit_floor_mib shared_stop_mib")
+            for key, allowed in (
+                ("allocator", ("device",)), ("result", ("pass","blocked","device","allow","deny","failed")),
+                ("phase", ("load","ready","prepare","chat","idle","direct","weight_plan","weights","pages",
+                           "snapshot","device","AllocateManaged","AllocateDevice","AllocateDeviceOrManaged")),
+                ("mode", ("auto","stream","resident")),
+                ("reason", ("host_unknown","gpu_unknown","device","ram","commit","shared","monitor",
+                            "unknown","within_estimate","unknown_plan"))):
+                if f.get(key) in allowed:
+                    row[key] = f[key]
+            if f.get("concurrent") in ("true", "false", "false:"):
+                row["concurrent"] = f["concurrent"] == "true"
+            if event == "memory_preflight" and re.fullmatch(
+                r"(?:dedicated|dxgi_local|ram|commit)_(?:low|unknown)(?:,(?:dedicated|dxgi_local|ram|commit)_(?:low|unknown)){0,3}",
+                f.get("reason", "")):
+                row["reason"] = f["reason"]
+            if (event == "nano_upload" and row.get("allocator") == "device" and row.get("stream") == 0
+                    and row.get("trunk_bytes", 0) > 0 and row.get("mtp_bytes", 0) > 0):
+                placement_evidence.add("resident")
+            safety.append(dict(event=event, **row))
         elif event == "memory_plan":
-            plan = counters(f, "context slots checkpoint_bytes reserve_bytes target_kv_index_gib speculative_region_gib flash_hold")
+            plan = counters(f, "context slots checkpoint_bytes reserve_bytes target_kv_index_gib speculative_region_gib flash_hold weights_bytes draft_bytes vision_bytes files_bytes gpu_est_bytes gpu_reserve_bytes offline_only")
             if f.get("checkpoint_bytes") == "off":
                 plan["checkpoint_bytes"] = "off"
             if f.get("draft") in ("mtp","dflash2"):
@@ -121,7 +147,7 @@ def summarize(lines):
                 if row.get("draft_rounds"):
                     row["output_per_round"] = round(row["generated_tokens"] / row["draft_rounds"], 3)
             chats.append(row)
-    result = dict(placements=placements, cpu=cpu, http_errors=errors, chats=chats, speed_lines=short,
+    result = dict(safety=safety, placements=placements, cpu=cpu, http_errors=errors, chats=chats, speed_lines=short,
                   prepared_counts=prepared, stock_counts=count_only, expert_intervals=len(stats),
                   memory_logged=memory, memory_plans=plans, chat_options=options,
                   actual_placement=next(iter(placement_evidence)) if len(placement_evidence) == 1 else "unknown",

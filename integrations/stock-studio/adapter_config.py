@@ -3,6 +3,17 @@ import hashlib
 from pathlib import Path
 import re
 
+STOCK67 = "Gufo-ci-db9b741c"
+NATIVE68 = "OwnGufo-G68-db9b741c"
+STOCK_SHA = "6043a0498399fb8598be19f737b3fa43b45bbbe6f7170c997ef44885ae0e4910"
+# The G68 assembly writes the verified native hash beside the adapter, never in the exchangeable engine folder.
+def native_hash():
+    try:
+        value = Path(__file__).with_name("native68.sha256").read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return None
+    return value if re.fullmatch(r"[a-f0-9]{64}", value) else None
+
 G64 = "bf2a359093c3db5b4d6256697fcc03270db9202610b28eabe767d879e48e790b"
 UP44 = "cd66ac8f4bc83663a0ea29a132589c8e6bec9e1fc8f443c2cf7106833f0f73a0"
 FIXED = "af89140170e1c4faac77ef2759ae699a0d16d5edca372ed6830d0167c5c0a79b"
@@ -25,7 +36,9 @@ def engine_home(folder):
 def identity(home):
     with (home / "gufo.exe").open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
-    label = {G64: "OwnGufo-G64", UP44: "Gufo-v0.44.0", FIXED: FIXED_LABEL, UP45: "Gufo-v0.45.0"}.get(digest, "external")
+    label = {STOCK_SHA: STOCK67, G64: "OwnGufo-G64", UP44: "Gufo-v0.44.0", FIXED: FIXED_LABEL, UP45: "Gufo-v0.45.0"}.get(digest, "external")
+    if label == "external" and digest == native_hash():
+        label = NATIVE68
     return label, digest
 
 
@@ -95,7 +108,7 @@ def safe_build(props):
 
 def queue_policy(label, profile, draft, choice, env):
     """Only modify the private child env, never guess from a version string."""
-    tag, fix = {FIXED_LABEL: ("fixed","present"), "Gufo-v0.45.0": ("stock45","absent"),
+    tag, fix = {STOCK67: ("fixed","present"), NATIVE68: ("fixed","present"), FIXED_LABEL: ("fixed","present"), "Gufo-v0.45.0": ("stock45","absent"),
                 "Gufo-v0.44.0": ("stock44","absent"), "OwnGufo-G64": ("g64","unknown")
                 }.get(label, ("external","unknown"))
     key = "GPU_MAX_HW_QUEUES"

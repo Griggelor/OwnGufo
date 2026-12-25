@@ -1,4 +1,4 @@
-"""Read-only Windows memory samples for one adapter and its native child.
+"""Windows memory samples and optional child-only circuit breaker for one adapter and its native child.
 
 Process GPU counters sum matching WDDM instances across adapters. They are
 neither device budgets nor additive with host RAM. Extrema are sampled values.
@@ -163,8 +163,15 @@ def _values(proc, host, gpu):
 
 
 class _Watch:
-    def __init__(self, proc, note):
+    def __init__(self, proc, note, strict=False, guard=False):
         self.proc, self.note = proc, note
+        self.strict = strict
+        self.guard = guard or strict
+        self.verified = threading.Event()
+        self.failed = threading.Event()
+        self.lost = 0
+        self.seen_gpu = False
+        self.last_check = time.monotonic()
         self.current = "load"
         self.stop = threading.Event()
         self.wake = threading.Event()
@@ -207,6 +214,49 @@ class _Watch:
             self.emit(phase, values)
             self.last, self.last_time = (phase, values), now
 
+    def halt(self, reason):
+        if self.failed.is_set():
+            return
+        self.failed.set()
+        self.verified.clear()
+        action = "already_exited"
+        try:
+            if self.proc.poll() is None:
+                self.proc.kill()  # only this adapter's child handle
+                action = "requested"
+        except OSError:
+            action = "job_cleanup"
+        finally:
+            self.note(f"event=memory_stop phase={self.current} reason={reason} action={action}")
+
+    def check(self, values):
+        if not self.guard:
+            return
+        self.last_check = time.monotonic()
+        ram, commit, _, _, dedicated, shared = values
+        # A sampled cutoff limits damage, not a reservation or residency proof.
+        if ram is not None and ram < 8192:
+            return self.halt("ram")
+        if commit is not None and commit < 8192:
+            return self.halt("commit")
+        if shared is not None and shared >= 4096:
+            return self.halt("shared")
+        if self.strict and (ram is None or commit is None):
+            return self.halt("host_unknown")
+        if dedicated is not None and dedicated > 0 and shared is not None:
+            self.seen_gpu = True
+            self.verified.set()
+            self.lost = 0
+        elif self.strict:
+            # PDH GPU instances appear after HIP startup.
+            self.verified.clear()
+            self.lost += 1
+            if self.lost >= (4 if self.seen_gpu else 60):
+                return self.halt("gpu_unknown")
+
+    def unhealthy(self):
+        return self.failed.is_set() or (self.guard and os.name == "nt" and time.monotonic() - self.last_check > 5)
+
     def run(self):
         gpu = None
         try:
@@ -218,8 +268,16 @@ class _Watch:
                 values = _values(self.proc, host, gpu)
                 if self.stop.is_set():
                     break
+                self.check(values)
                 self.record(phase, values, time.monotonic())
-                self.wake.wait(_PERIOD)
+                if self.failed.is_set():
+                    break
+                self.wake.wait(0.25 if self.guard else _PERIOD)
+        except Exception:
+            if self.guard and not self.stop.is_set():
+                self.halt("monitor")
+            else:
+                raise
         finally:
             if gpu:
                 _try(gpu.close)
@@ -227,15 +285,19 @@ class _Watch:
 
 
 @contextlib.contextmanager
-def monitor(proc, note):
-    watch = _Watch(proc, note)
+def monitor(proc, note, *, strict=False, guard=False):
+    watch = _Watch(proc, note, strict, guard)
     if os.name != "nt":
+        if strict:
+            raise ValueError("Strict VRAM requires live Windows monitoring.")
         yield watch
         return
     worker = threading.Thread(target=watch.run, name="memory-watch", daemon=True)
     try:
         worker.start()
     except RuntimeError:
+        if watch.guard:
+            raise ValueError("Cannot start Windows memory guard.") from None
         watch.emit("load", watch.extrema, summary=True)
         yield watch
         return

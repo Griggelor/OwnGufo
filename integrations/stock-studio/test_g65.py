@@ -63,7 +63,7 @@ class Contracts(unittest.TestCase):
             write_projector(root/g.MMPROJ,nano=False)
             (root/p.dflash).write_bytes(b"GGUF")
             (root/"gufo.exe").touch()
-            for extra in [[], ["--direct"]]:
+            for extra in [[], ["--direct"], ["--allow-flash-next"], ["--direct", "--allow-flash-next"]]:
                 argv = ["--model", str(root/p.first), "--alias", "nano", "--port", "5010", *extra]
                 with patch.object(b,"child") as proc, self.assertRaisesRegex(ValueError, "Flash Next"):
                     b.main(argv, root)

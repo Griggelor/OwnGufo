@@ -18,3 +18,17 @@ jobs:
         run: python -m unittest discover -s integrations/stock-studio -v
       - name: Isolated tool writes and readback
         run: python -I integrations/stock-studio/checks/mcp61.py
+  allocator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: gufo-org/gufo
+          ref: db9b741ccb37098e477e6093410e9ef6f51df41e
+          path: clean-upstream
+          persist-credentials: false
+      - run: python3 -B integrations/stock-studio/checks/native68_test.py clean-upstream

@@ -13,6 +13,15 @@ def integer(raw):
     return int(raw)
 
 
+def studio_cache(raw):
+    if raw == "auto":
+        return None
+    value = integer(raw)
+    if value < 0:
+        raise ValueError
+    return value
+
+
 def schema(thinking_defaults, host):
     # Canonical option first. Keep aliases out of Studio's capability probe.
     options = {}
@@ -35,7 +44,7 @@ def schema(thinking_defaults, host):
     add("--port", integer, None, "an integer from 1 to 65535")
     add("--parallel -np", integer, 1, "one slot (1)")
     add("--ctx-size -c", integer, 0, "an integer from 0 to 262144")
-    for flag in ("--direct", "--no-context-shift", "--no-mmproj-auto", "--spec-default",
+    for flag in ("--memory-check", "--strict-vram", "--direct", "--no-context-shift", "--no-mmproj-auto", "--spec-default",
                  "--jinja", "--memory-plan", "--gufo-native-loading", "--allow-flash-next",
                  "--mmap", "--no-mmap"):
         add(flag, bool)
@@ -44,9 +53,14 @@ def schema(thinking_defaults, host):
     add("--reasoning-effort", EFFORTS)
     add("--reasoning-budget", integer, None, "an integer from -1 to 2147483647")
     add("--nano-queues", ("auto", "inherit", "3"), "auto")
-    add("--lazy-mode -lzm", ("on", "off", "auto"))
-    add("--load-mode", ("none", "mmap", "direct", "auto"))
+    add("--expert-mode", ("auto", "stream", "resident"))
+    add("--lazy-mode -lzm", ("on", "off", "auto", "on-direct"))
+    add("--load-mode -lm", ("none", "mmap", "mlock", "mmap+mlock", "dio", "direct", "auto"))
+    add("--draft-max --spec-draft-n-max", integer, None, "an integer")
     add("--cache-ram-mib", integer, None, "a nonnegative integer in MiB")
+    for flag in ("--cache-ram", "-cram"):
+        options[flag] = ("--cache-ram", "cache_ram_mib", studio_cache, None,
+                         "auto or a nonnegative integer in MiB (unlimited is unsupported)")
     add("--cache-reserve-mib", integer, None, "a positive integer in MiB")
     add("--gpu-layers --n-gpu-layers -ngl", hint="full GPU offload, Auto or -1")
     add("--fit -fit", ("on", "off", "auto", "0", "1"))
@@ -101,8 +115,8 @@ def scan(argv, options, errors):
     return args, seen
 
 
-def check_profile(args, seen, errors):
-    reserve_only = args.cache_reserve_mib is not None and "cache_ram_mib" not in seen
+def check_profile(args, errors):
+    reserve_only = args.cache_reserve_mib is not None and args.cache_ram_mib is None
     if not args.model or not (reserve_only or args.mtp_model or args.dflash_model):
         return
     try:
@@ -162,9 +176,13 @@ def parse_launch(argv, *, thinking_defaults, host, note, require_model):
     errors = []
     options = schema(thinking_defaults, host)
     args, seen = scan(argv, options, errors)
+    if args.memory_check:
+        args.strict_vram = True
+        if args.memory_plan:
+            errors.append("Choose --memory-check or --memory-plan.")
     if require_model and "model" not in seen:
         errors.append("Use --model to select the first supported GGUF split.")
-    if "port" not in seen and (args.direct or args.memory_plan):
+    if "port" not in seen and (args.direct or args.memory_plan or args.memory_check):
         args.port = 8091
     if (args.port is None and "port" not in seen) or (args.port is not None and not 1 <= args.port <= 65535):
         errors.append("Set --port to an integer from 1 to 65535.")
@@ -179,6 +197,8 @@ def parse_launch(argv, *, thinking_defaults, host, note, require_model):
                                ("--cache-reserve-mib", args.cache_reserve_mib, 1)):
         if value is not None and not lower <= value < 2**43:
             errors.append(f"Set {flag} to an integer from {lower} to {2**43 - 1}.")
+    if "draft_max" in seen:
+        errors.append("Remove --draft-max / --spec-draft-n-max. Gufo sets draft depth per model.")
     if args.no_mmproj_auto and not args.mmproj:
         errors.append("Enable vision or specify --mmproj when using --no-mmproj-auto.")
     if args.mtp_model and args.dflash_model:
@@ -187,7 +207,8 @@ def parse_launch(argv, *, thinking_defaults, host, note, require_model):
         errors.append("Remove custom --chat-template-file. Gufo uses its built-in template.")
     if args.mmap and args.no_mmap:
         errors.append("Remove conflicting --mmap and --no-mmap.")
-    if (args.no_mmap and args.load_mode == "mmap") or (args.mmap and args.load_mode in ("none", "direct")):
+    if ((args.no_mmap and args.load_mode in ("mmap", "mmap+mlock"))
+            or (args.mmap and args.load_mode in ("none", "direct", "dio", "mlock"))):
         errors.append("Reset --load-mode to auto or remove the conflicting --mmap / --no-mmap flag.")
     overrides = [flag for flag, active in (("--mmap", args.mmap), ("--no-mmap", args.no_mmap),
                  ("--load-mode", args.load_mode not in (None, "auto")),
@@ -196,7 +217,7 @@ def parse_launch(argv, *, thinking_defaults, host, note, require_model):
         errors.append("Gufo cannot apply " + ", ".join(overrides) +
                       ". Remove overrides, reset to Auto or delegate with --gufo-native-loading.")
     check_thinking(args, errors)
-    check_profile(args, seen, errors)
+    check_profile(args, errors)
     check_offload(args, errors)
     if errors:
         raise ValueError("Invalid launch arguments. " + " ".join(dict.fromkeys(errors)))
@@ -209,8 +230,16 @@ def parse_launch(argv, *, thinking_defaults, host, note, require_model):
              f"part={profile.first.split('-of-')[0][-5:] if profile else 'unknown'} "
              f"quant={profile.quant if profile else 'unknown'} "
              f"load={args.load_mode or 'unset'} lazy={args.lazy_mode or 'unset'}")
+    owner = "offline" if args.memory_plan else "gufo"
+    if "cache_ram_mib" in seen and args.cache_ram_mib is None:
+        note(f"event=cache_policy owner={owner} cache_ram=auto")
+    unapplied = [name for name in ("--batch-size", "--ubatch-size", "--threads", "--threads-batch",
+                                    "--fit", "--flash-attn", "--cache-type-k", "--cache-type-v",
+                                    "--jinja", "--no-context-shift")
+                 if options[name][1] in seen]
+    if unapplied:
+        note(f"event=studio_options owner={owner} llama_settings=not_applied flags={','.join(unapplied)}")
     if overrides:
-        owner = "offline" if args.memory_plan else "gufo"
         note(f"event=loader_policy owner={owner} llama_settings=not_applied flags={','.join(overrides)}")
     if args.chat_template_file:
         note("Studio supplied a template file. Gufo uses its own built-in template exclusively.")
