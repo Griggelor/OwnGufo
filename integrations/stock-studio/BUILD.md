@@ -2,7 +2,26 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G66 · Windows x64
+
+[Adapterlauf](https://github.com/Griggelor/OwnGufo/actions/runs/51776197607) · [Vollpaket](../../.github/workflows/studio-g66.yml) · [Eingangsdaten](PORTABLE.md)
+
+Vom Stand 97367f00 aus die verifizierten Archive verwenden. Die letzte Zeile verlangt das innere Adapter-ZIP aus dem G66-Adapterlauf und das unveränderte äußere Actions-Archiv von Gufo. Der unabhängige MSVC-Neubau in Zeile 3 kann durch Zeitstempel einen neuen Hash haben. Das Paketprogramm akzeptiert ausschließlich die dokumentierten Eingänge.
+
+```powershell
+python -B -m unittest discover -s integrations/stock-studio -v
+python -I integrations/stock-studio/checks/mcp61.py
+python -B integrations/stock-studio/build65.py staging-new rebuilt-adapter.zip
+python -B integrations/stock-studio/assemble66.py OwnGufo-Adapter-G66.zip upstream.zip staging OwnGufo-G66-Gufo-c8fe0858-Windows-x64.zip
+```
+
+Der erste [kombinierte Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/51776638653) scheiterte beim gemeinsamen Downloadschritt. Die genaue Ursache ließ sich aus den verfügbaren Laufdaten nicht bestimmen. Der [zweite Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/51776821964) trennte beide Eingänge mit binärer Umleitung unter cmd und individueller Hashprüfung. Nach der Extraktion prüfte er die EXE-Kennung und die echte Gufo-CLI mit auf Windows-Systemverzeichnisse reduziertem PATH. Die Modellinferenz ist separat.
+
+Nach Ablauf der GitHub-Aufbewahrung nur aus archivierten Originaleingängen nachbauen oder neue Eingänge gesondert prüfen und pinnen. Für einen Adapterwechsel bleibt der eigenständige Bau unabhängig. Die Option --gufo des alten Paketprogramms ist ausschließlich für das unveränderte 0.45.0-Archiv bestimmt.
+
 ## G65 · eigenständiger Adapter
+
+Historischer Stand vor G66. Für die folgenden Befehle den [damaligen Zweigstand](https://github.com/Griggelor/OwnGufo/tree/8c47bfb6c4d3a67ac13ee9fa40d4557b3c52f33e) verwenden.
 
 [Windows-Workflow](../../.github/workflows/studio-adapter.yml) · [Paketprogramm](build65.py) · [verifizierte Eingangsarchive](PORTABLE.md). Ab der Repo-Wurzel auf dem Zweig `studio` ausführen. Für jeden Lauf einen frischen Arbeitsordner und einen freien ZIP-Namen verwenden. Python ab 3.11 mit `hashlib.file_digest`, für den Neubau MSVC x64 Developer Prompt und Internetzugang zum eingebetteten Python. Die Binärdateien im ausgelieferten Paket benötigen keine lokale Python-Installation.
 

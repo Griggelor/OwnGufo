@@ -1,6 +1,13 @@
-# OwnGufo · Stand 24.12.2026
+# OwnGufo · Stand 25.12.2026
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
+
+## G66 · 25.12.2026
+
+[Technik und Tests](G66.md) · [Komplettpaket und Rückweg](PORTABLE.md) · [Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/51776821964)
+
+- Adapter 5a0fa562, Gufo-Entwicklungsbuild c8fe0858 mit #2512 und #2523. Vollständige Windows-CLI, zwei entpackte Starter, 71 Windows-Tests und 13 Pakettests bestanden. Steuerung über denselben Studio-Ordner. Mehrfachdiagnose, explizite Ladeübergabe, numerische Offload-Prüfung, bekannte EXE-Hashes, Queue- und Speicherdiagnose.
+- Neue Geräteinferenz, Leistung und tatsächliche Stream-Parallelität offen. Der letzte schnelle Nano-Vergleich stammt von G65 mit 0.44. Flash Next auf dem betroffenen System weiter gesperrt. Kein geänderter G64-Speicherpfad und kein externer PR.
 
 ## G65 · Feldtest vom 24.12.2026
 

@@ -2,6 +2,23 @@
 
 Die historische [G64-Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) erzeugt das vollständige ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G66 · 25.12.2026 · Windows x64
+
+**[Vollständiges Paket auf GitHub](https://github.com/Griggelor/OwnGufo/actions/runs/51776821964/artifacts/17845161242)** · [Nur der Adapter](https://github.com/Griggelor/OwnGufo/actions/runs/51776197607/artifacts/17845070991) · [Prüfbericht](G66.md) · [Anleitung](README.md)
+
+Das äußere GitHub-Archiv einmal entpacken. Darin liegt `OwnGufo-G66-Gufo-c8fe0858-Windows-x64.zip`. Das innere ZIP in einen frischen Ordner entpacken und in Unsloth Studio **Adapter** auswählen. Der direkte Download enthält das innere Paket ohne zusätzliche Hülle. Nur ein Paket erforderlich. Die alte Installation und den Rückweg auf 0.44 behalten. Flash Next auf dem betroffenen Rechner weiter pausieren.
+
+| Gegenstand | SHA-256 |
+| --- | --- |
+| Direkt bereitgestelltes Vollpaket, 144.389.154 Bytes | `4a28cd6db85090e85c6c5ee05efd3a4f34ff79b8cc47d9fd606c2d39933154c2` |
+| Windows-Vollpaket innerhalb von Actions, 144.389.190 Bytes | `2e5cc9a1db17123c8aceab1a4f56687f647a039aa98d3e8ba8d05c170f2dc44a` |
+| Äußeres Actions-Archiv vom [Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/51776821964) | `0826fc48ee67e91a3f5f586e6e681cf0b52eb93edf4766c6eb0604ec524cbf34` |
+| Adapter im [Adapterlauf](https://github.com/Griggelor/OwnGufo/actions/runs/51776197607), inneres ZIP | `a29d3d0ef8b50a34850499042ad867e7001747bf381642936f483baf45e6b453` |
+| [Gufo-Hauptzweig c8fe0858](https://github.com/gufo-org/gufo/actions/runs/51769541322/artifacts/17842098554), Windows-Eingangsarchiv | `7ad9684498ad684bfa0e798a4a3f6c0def73d2be724757447462a417c2e08d16` |
+| Unveränderte gufo.exe | `af89140170e1c4faac77ef2759ae699a0d16d5edca372ed6830d0167c5c0a79b` |
+
+Nach erneutem Download alle 393 Einträge verglichen. 392 bytegleich. Nur manifest.json hat plattformspezifische Sortierung und Zeilenenden bei identischem JSON-Inhalt. 50 Dateien im Adapter und 341 in gufo. Enthalten sind die Lizenztexte des Upstreams, alle mitgelieferten Laufzeitbibliotheken und Kerneldaten. Die zusätzlichen CI-Testprogramme, die Importbibliothek und Testdaten sind ausgelassen. Der [Paketstand](https://github.com/Griggelor/OwnGufo/tree/97367f004f8e47b9636c18d90a28fb373dc2a493) pinnt die Eingangsarchive. Das Engine-Eingangsarchiv ist laut GitHub bis 28.12.2026 vorgesehen, der G66-Download bis 24.01.2027.
+
 ## G65 · getrennte Lieferung vom 24.12.2026
 
 **Empfehlung nach dem [Nano-Feldvergleich](FIELD65.md).** Den G65-Ordner `Adapter/` behalten. Für die Radeon 8060S den Server beenden und den vollständigen Nachbarordner `gufo/` durch das entpackte [Originalarchiv 0.44.0 für Windows x64](https://github.com/gufo-org/gufo/releases/download/v0.44.0/gufo-v0.44.0-windows-x86_64.zip) ersetzen. SHA-256 des ZIPs `36ee1a76cc6a70cbde8e1ea41032901c100d9664d5b5d91f253a23b87e8a4d3f`. Keine DLLs mischen. Im Startlog `event=engine_contract version=0.44.0` prüfen. GPU-Layer Auto oder `-1`, kein `--no-mmap`. Diese Kombination hat einen kurzen Chat bestanden. Die Langkontext-Abnahme steht aus.
