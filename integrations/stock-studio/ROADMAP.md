@@ -2,7 +2,11 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
-## G66 bis G68 · Prioritäten ab 25.12.2026
+## G67 und G68 gemeinsam beauftragt
+
+[Anforderungen und Abnahme](G67.md). Priorität haben die Platzierung von Ziel und Drafter, Schutz des Windows-Hosts und die eindeutige Übersetzung der Studio-Einstellungen. Neue Modellprofile folgen nach der Speicherprüfung. Bis zur Abnahme bleibt G66 Vergleichsstand. Flash Next bleibt offline.
+
+## Bisheriger Plan G66 bis G68 · Prioritäten ab 25.12.2026
 
 1. **[G66](G66.md) ausgeliefert.** [Windows-Paket](PORTABLE.md) und getrennte Adapterlieferung geprüft. G65 bleibt mit Original-Gufo 0.44.0 der Rückweg. Der neue Build c8fe0858 enthält die Gufo-Korrektur der Queue-Kollision und die Begrenzung beim erneuten Verwenden des Kontexts. Die Startprüfung deckt die bekannten Fehlerklassen ab. Der vormals unbekannte Parameter ist im alten Log nicht rekonstruierbar.
 2. **Nano-Feldvergleich.** Zuerst 6.001 frische Positionen mit der bisherigen Konfiguration. Kein manuelles Queue-Limit. Geschwindigkeit, korrekte Antwort, Runden, Akzeptanz, Speicher, Präfix und tatsächliche Platzierung auswerten. Bei fortbestehender Regression direkten Start gegen Studio mit derselben Engine vergleichen. Erst danach resident gegen vollständigen Experten-Cache bei gleichem korrigiertem Build prüfen. Keine Vermischung mit dem G64-Fix und kein Upstream-PR vor Nachweis. Nach erfolgreicher Kurzprüfung Bild, Folgefrage, Werkzeuge, Abbruch, Entladen und 130k testen.
