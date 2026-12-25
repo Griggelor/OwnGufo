@@ -2,6 +2,21 @@
 
 Die historische [G64-Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) erzeugt das vollständige ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G69 · 26.12.2026 · Strict VRAM für Nano
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/51866650360/artifacts/17880416396)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/51866650360) · [Native Engine](https://github.com/Griggelor/OwnGufo/actions/runs/51860553591) · [Details zur Prüfung](G69.md)
+
+Nur das Vollpaket installieren. Im GitHub-Download liegt ein zweites Archiv `OwnGufo-Windows-x64.zip`. Die direkt bereitgestellte Datei `OwnGufo-G69-StrictVRAM-Windows-x64.zip` ist dieses innere ZIP mit eindeutigem Namen. Beide haben 144.486.367 Bytes und denselben Inhalt. In einen neuen Ordner entpacken, in Studio `Adapter` wählen. Kompletten Ordner `gufo` daneben lassen. Prüfausgabe mit `Adapter/llama-server.exe --version` muss `OwnGufo-G69-fbb2a8cb` und `117e50668882e6a9` enthalten. Rückweg getrennt aufheben. Flash Next ausschließlich offline.
+
+| Eingang oder Ergebnis | SHA-256 |
+| --- | --- |
+| Vollpaket, inneres ZIP | `9cb7fbf82c80ce9fd847e93f088a2d539dd66bb0a2d40bc298a73b4b48958729` |
+| GitHub-Hülle | `38c499bf3bb4081f0dc8460934f07afb6ecd90e94836b4384395791c6897e7ea` |
+| Native EXE | `117e50668882e6a97c2f407d48ac12a68ebaadbd2d426ce89fe758b762d926af` |
+| [Windows-Eingangsarchiv G69](https://github.com/Griggelor/OwnGufo/actions/runs/51860553591/artifacts/17878809373) | `5cc93da67489bd70c6f0178d011cbe437ff67876c168db5af850bcd6295ec7c2` |
+
+Der separate Adapter im Lauf ist für unveränderte Engines gedacht. Die EXE-Bindung entsteht beim Zusammenbau. Ein nackter Austausch der nativen EXE darf die Prüfung nicht bestehen. GitHub-Artefakte haben eine begrenzte Vorhaltezeit. Nach Ablauf den nativen Build erneuern und den neuen Lauf samt Hash in engine67.json festhalten.
+
 ## G67 · Referenz mit unverändertem Gufo db9b741
 
 [Windows-CI](https://github.com/Griggelor/OwnGufo/actions/runs/51853847826) · [Komplettpaket](https://github.com/Griggelor/OwnGufo/actions/runs/51853847826/artifacts/17874464081) · [Testergebnisse](G67.md)

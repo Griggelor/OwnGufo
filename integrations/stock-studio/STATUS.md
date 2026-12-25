@@ -6,7 +6,7 @@
 
 [Technik, Eingrenzung und Tests](G69.md) · [G69-Adapter mit Referenz-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/51860998035) · [G68 nativ](https://github.com/Griggelor/OwnGufo/actions/runs/51860553455) · [G69 nativ](https://github.com/Griggelor/OwnGufo/actions/runs/51860553591)
 
-Adapter, gemischter C++17/C++20-Test und die Fehlerfälle aus #2560 sind im Arbeitszweig. Das letzte verifizierte Downloadpaket steht in [PORTABLE](PORTABLE.md). Die erste G68-Übersetzung scheiterte am Sprachstandard des HIP-Ziels. Die [Korrektur](https://github.com/Griggelor/OwnGufo/commit/fa33aedf363d2d45bbbcbe542d64e68f05cb0393) isoliert die C++20-Abfrage. Keine Geräteabnahme, kein Upstream-PR. Flash Next bleibt offline.
+**G69 ist das [geprüfte Vollpaket](PORTABLE.md).** Beide nativen Windows-Bauten und der [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/51866650360) sind erfolgreich. 108 Windows-Tests, 14 Prüfungen am gepackten Adapter, neue G69-EXE, beide Starter und Archiv verifiziert. Nächster Schritt ist der kurze Nano-Lauf nach [Geräteplan](G69.md#geräteabnahme). Die erste G68-Übersetzung scheiterte am Sprachstandard des HIP-Ziels. Die [Korrektur](https://github.com/Griggelor/OwnGufo/commit/fa33aedf363d2d45bbbcbe542d64e68f05cb0393) isoliert die C++20-Abfrage. Keine Geräteabnahme, kein Upstream-PR. Flash Next bleibt offline.
 
 ## G67 / G68 · Gemeinsame Speicherrunde
 
