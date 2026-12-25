@@ -1,4 +1,4 @@
-"""Reproducible G65 layout. Both inputs to the offline assembly are pinned ZIPs."""
+"""Build the standalone G66 adapter. Use assemble66.py for the fixed CI engine."""
 from __future__ import annotations
 
 import argparse
@@ -17,7 +17,7 @@ from pack_gufo import package_gufo
 from package import PY, PY_SHA, digest, hashes
 
 HERE = Path(__file__).resolve().parent
-MODULES = ("bridge.py", "adapter_config.py", "gufo_model.py", "memory_watch.py", "vision.py", "win_guard.py")
+MODULES = ("launch_args.py", "bridge.py", "adapter_config.py", "gufo_model.py", "memory_watch.py", "vision.py", "win_guard.py")
 G64_ZIP = "fcf7335263f47ec20d6e1569f4e2a197a8b2005e179b60a574baa5c0c47b5871"
 GUFO_ZIP = "1d8f2193460ba5c84a8084939678a6407b8c58aff5b09f45ad4773dcd93ebcec"
 HOSTS = ("llama-server.exe", "Gufo-Direct.exe")
@@ -74,10 +74,18 @@ def windows_probe(adapter, work):
     shutil.copytree(a / "runtime", case / "runtime")
     shutil.copyfile(HERE / "fake_backend.py", case / "runtime/fake_backend.py")
     compile_host(case / "gufo/gufo.exe", work, True)
-    for option, marker in (("--version", b"G65"), ("--help", b"--reasoning-effort")):
+    for option, marker in (("--version", b"G66"), ("--help", b"--reasoning-effort")):
         data = subprocess.check_output([a / HOSTS[0], option], timeout=30, cwd=case)
         if marker not in data:
             raise RuntimeError("Unexpected launcher output")
+    for host in HOSTS:
+        bad = subprocess.run([a / host, "--no-mmap", "-ngl", "0", "--port", "0",
+                              "--reasoning", "PRIVATE_SENTINEL"], capture_output=True, timeout=15, cwd=case)
+        output = bad.stdout + bad.stderr
+        if bad.returncode != 2 or b"PRIVATE_SENTINEL" in output or not all(
+                key in output for key in (b"--gufo-native-loading", b"--gpu-layers", b"--port", b"--reasoning")):
+            raise RuntimeError("Bad packaged preflight " + host)
+        print("G66 preflight PASS", host)
     subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", "test_bridge"], cwd=HERE,
                    env=dict(os.environ, TEST_G63_PACKED=str(a)), timeout=180, check=True)
 
@@ -89,7 +97,7 @@ def write_checked(root, target):
         raise ValueError("Test or stale files in distribution")
     with ZipFile(target, "x", ZIP_DEFLATED) as z:
         for name in sorted(entries):
-            zi = ZipInfo(name, (2026, 12, 24, 0, 0, 0))
+            zi = ZipInfo(name, (2026, 12, 25, 0, 0, 0))
             zi.compress_type = ZIP_DEFLATED
             with z.open(zi, "w") as out, (root / name).open("rb") as src:
                 shutil.copyfileobj(src, out, length=1<<20)
@@ -100,7 +108,7 @@ def write_checked(root, target):
             with z.open(name) as part:
                 if hashlib.file_digest(part, "sha256").hexdigest() != sha:
                     raise ValueError("Bad packed file: " + name)
-    print("G65 verified", target.name, len(entries), target.stat().st_size, digest(target), flush=True)
+    print("G66 verified", target.name, len(entries), target.stat().st_size, digest(target), flush=True)
 
 
 def build(work, target, old=None, engine=None, revision=None):
@@ -135,7 +143,7 @@ def build(work, target, old=None, engine=None, revision=None):
             if files != set(hashes(home)):
                 raise ValueError("Incomplete Gufo distribution")
     rev = revision or subprocess.check_output(["git","rev-parse","HEAD"], cwd=HERE, text=True).strip()
-    info = dict(adapter="G65", source=rev, runtime_sha256=PY_SHA, host_source="G64" if old else "MSVC",
+    info = dict(adapter="G66", source=rev, runtime_sha256=PY_SHA, host_source="G64" if old else "MSVC",
                 engine="gufo-org/gufo v0.45.0" if engine else None, engine_zip_sha256=GUFO_ZIP if engine else None,
                 sha256=hashes(root))
     (root/"manifest.json").write_text(json.dumps(info, indent=2), encoding="utf-8")

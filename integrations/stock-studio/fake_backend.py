@@ -10,6 +10,7 @@ def flag(key):
 ALIAS = flag("--served-model-name")
 CONTEXT = int(flag("--context"))
 assert flag("--host") == "127.0.0.1" and flag("--sessions") == "1"
+assert not {"--mmap", "--no-mmap", "-ngl", "--gufo-native-loading", "--nano-queues"}.intersection(sys.argv)
 assert not {"--spec-default", "--chat-template-kwargs", "--spec-type"}.intersection(sys.argv)
 assert sys.argv.count("--speculative") == sys.argv.count("--mmproj") == 1
 assert sys.argv.count("--mtp-model") + sys.argv.count("--dflash-model") == 1

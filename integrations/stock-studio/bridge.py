@@ -1,7 +1,6 @@
 """Gufo for stock Studio's local engine directory. One user, one slot."""
 from __future__ import annotations
 
-import argparse
 import hashlib
 import hmac
 import http.client
@@ -17,9 +16,10 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from gufo_model import PROFILES, command, resolve
+from gufo_model import command, resolve
+from launch_args import parse_launch
 from adapter_config import (EFFORTS, engine_home, identity, memory_options, plan,
-                            request_settings, safe_build)
+                            request_settings, safe_build, queue_policy, verify_version, FIXED_LABEL, EngineMismatch)
 from memory_watch import monitor
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
@@ -30,7 +30,7 @@ LIMIT = 128 * 1024 * 1024
 GETS = {"/props", "/slots", "/v1/slots", "/models", "/v1/models", "/ready"}
 POSTS = {CHAT, COUNT, "/apply-template", "/tokenize", "/completion",
          "/v1/completions", "/v1/responses", "/v1/responses/input_tokens"}
-HELP = """Gufo Studio adapter G65 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
+HELP = """Gufo Studio adapter G66 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
 -m, --model FILE             first split
 -c, --ctx-size N             total context (0 selects 262144)
 --port PORT                  Studio loopback port
@@ -47,6 +47,7 @@ HELP = """Gufo Studio adapter G65 for Nano, Flash-Next and Qwen4 GGUF (one GPU a
 --reasoning-effort LEVEL     none, minimal, low, medium, high, xhigh or max
 --reasoning-budget N         default thinking token budget, -1 unlimited
 --gufo-native-loading        explicitly delegate llama.cpp loading policies to Gufo
+--nano-queues auto|inherit|3  default engine policy, 3 only for stock 0.45 Nano MTP diagnosis
 --memory-plan                validate local components and print estimates without starting Gufo
 --cache-ram-mib N            checkpoint cap in MiB, 0 disables RAM checkpoints
 --cache-reserve-mib N        host reserve in MiB, pair with explicit cap
@@ -56,131 +57,24 @@ HELP = """Gufo Studio adapter G65 for Nano, Flash-Next and Qwen4 GGUF (one GPU a
 --direct                     native Gufo control, port 8091 by default
 --version                    show adapter version
 """
-VERSION = "version: Gufo Studio G65, MTP, DFlash2 and vision"
+VERSION = "version: Gufo Studio G66, MTP, DFlash2 and vision"
 
 
 def note(message):
-    print("G65 " + message, file=sys.stderr, flush=True)
+    print("G66 " + message, file=sys.stderr, flush=True)
 
 
-class Options(argparse.ArgumentParser):
-    def error(self, message):
-        # Never echo unknown values or authentication material.
-        raise ValueError("Invalid launch arguments. Use --help for the supported profile.")
-
-
-def parse(argv):
-    p = Options(add_help=False, allow_abbrev=False)
-    p.add_argument("-m", "--model")
-    p.add_argument("-c", "--ctx-size", type=int, default=0)
-    p.add_argument("--host", default=HOST)
-    p.add_argument("--port", type=int)
-    p.add_argument("--alias", "-a")
-    p.add_argument("--parallel", "-np", type=int, default=1)
-    p.add_argument("--api-key-file")
-    p.add_argument("--mmproj")
-    p.add_argument("--mtp-model")
-    p.add_argument("--dflash-model")
-    p.add_argument("--direct", action="store_true")
-    p.add_argument("--no-context-shift", action="store_true")
-    p.add_argument("--no-mmproj-auto", action="store_true")
-    p.add_argument("--spec-default", action="store_true")
-    p.add_argument("--chat-template-kwargs", type=thinking_defaults)
-    p.add_argument("--jinja", action="store_true")
-    p.add_argument("--reasoning", choices=("auto", "on", "off"))
-    p.add_argument("--reasoning-effort", choices=EFFORTS)
-    p.add_argument("--reasoning-budget", type=int)
-    p.add_argument("--memory-plan", action="store_true")
-    p.add_argument("--gufo-native-loading", action="store_true")
-    # Do not advertise llama.cpp flags to Studio's capability probe.
-    p.add_argument("--lazy-mode", "-lzm", choices=("on","off","auto"), action="append")
-    p.add_argument("--load-mode", choices=("none","mmap","direct","auto"), action="append")
-    p.add_argument("--allow-flash-next", action="store_true")
-    p.add_argument("--cache-ram-mib", type=int)
-    p.add_argument("--cache-reserve-mib", type=int)
-    # These are Studio's automatic llama.cpp scheduling hints. Gufo owns them.
-    for flags in (("-ngl", "--gpu-layers", "--n-gpu-layers"), ("--fit", "-fit"),
-                  ("-b", "--batch-size"), ("-ub", "--ubatch-size"), ("-t", "--threads"),
-                  ("-tb", "--threads-batch"), ("--flash-attn", "-fa"),
-                  ("--chat-template-file",), ("--cache-type-k", "-ctk"),
-                  ("--cache-type-v", "-ctv")):
-        p.add_argument(*flags)
-    args, unknown = p.parse_known_args(argv)
-    if unknown:
-        names = [item.partition("=")[0] for item in unknown]
-        flags = sorted({n for n in names if re.fullmatch(r"--?[A-Za-z][A-Za-z0-9_-]{0,59}", n)})
-        raise ValueError("Unsupported Studio arguments: " + (", ".join(flags[:8]) or "unexpected value")
-                         + ". Check adapter compatibility with --help.")
-    if args.model:
-        name = Path(args.model).name
-        profile = next((p.name for p in PROFILES if p.first.casefold() == name.casefold()), "other")
-        part = re.search(r"-(\d{5})-of-\d{5}\.gguf$", name, re.I)
-        quant = re.search(r"-(UD-Q[48]_K_XL)-", name, re.I)
-        note(f"event=launch profile={profile} part={part[1] if part else 'unknown'} "
-             f"quant={quant[1].upper() if quant else 'unknown'} "
-             f"load={','.join(args.load_mode or ['unset'])} lazy={','.join(args.lazy_mode or ['unset'])}")
-    modes = (args.load_mode or []) + (args.lazy_mode or [])
-    if any(v != "auto" for v in modes):
-        if not (args.gufo_native_loading or args.memory_plan):
-            raise ValueError("Gufo cannot implement llama.cpp load/lazy overrides. Reset to Auto or explicitly choose --gufo-native-loading.")
-        note("event=loader_policy owner=gufo llama_settings=not_applied")
-    if args.reasoning_budget is not None and not -1 <= args.reasoning_budget <= 2147483647:
-        raise ValueError("Invalid reasoning budget.")
-    for value in (args.cache_ram_mib, args.cache_reserve_mib):
-        if value is not None and not 0 <= value < 2**43:
-            raise ValueError("Invalid cache size in MiB.")
-    if args.cache_reserve_mib == 0:
-        raise ValueError("Set a positive host reserve or omit it.")
-    if args.host not in (HOST, "localhost") or args.parallel != 1:
-        raise ValueError("Use loopback and one parallel slot.")
-    if args.no_mmproj_auto and not args.mmproj:
-        raise ValueError("This profile needs vision. Enable the projector in Studio.")
-    if args.gpu_layers is not None and args.gpu_layers not in ("-1", "all", "auto", "999", "9999"):
-        raise ValueError("This profile requires full GPU offload. Use Auto or -1.")
-    if args.flash_attn in ("off", "0") or any(x not in (None, "auto", "f16")
-                                               for x in (args.cache_type_k, args.cache_type_v)):
-        raise ValueError("Reset Flash Attention and KV types to Auto. Gufo selects the kernels and cache.")
-    if args.chat_template_file:
-        # Studio automatically materializes templates, including repaired defaults.
-        if not Path(args.chat_template_file).name.startswith("unsloth_chat_template_"):
-            raise ValueError("Custom launch templates are unsupported.")
-        note("Studio supplied a template file. Gufo uses its own built-in template exclusively.")
-    if args.direct:
-        if args.chat_template_kwargs:
-            raise ValueError("Direct mode accepts --reasoning, --reasoning-effort or HTTP settings.")
-        if args.api_key_file:
-            raise ValueError("Direct mode has no authentication. Use the Studio engine for bearer checks.")
-        if args.port is None:
-            args.port = 8091
-    if not args.direct:
-        kw = dict(args.chat_template_kwargs or {})
-        for key, value in (("enable_thinking", {"on": True, "off": False}.get(args.reasoning)),
-                           ("reasoning_effort", args.reasoning_effort)):
-            if value is not None:
-                if key in kw and kw[key] != value:
-                    raise ValueError("Conflicting thinking defaults.")
-                kw[key] = value
-        args.chat_template_kwargs = kw if kw or args.chat_template_kwargs is not None else None
-    else:
-        kw = {"enable_thinking": {"on": True, "off": False}.get(args.reasoning),
-              "reasoning_effort": args.reasoning_effort}
-    if ((kw.get("enable_thinking") is True and kw.get("reasoning_effort") == "none")
-            or (kw.get("enable_thinking") is False and kw.get("reasoning_effort") not in (None, "none")
-                and (args.reasoning_effort is not None or args.reasoning == "off"))):
-        raise ValueError("Conflicting thinking defaults.")
-    if args.memory_plan and args.port is None:
-        args.port = 8091
-    if args.port is None or not 1 <= args.port <= 65535:
-        raise ValueError("A valid local port is required.")
-    args.ctx_size = args.ctx_size or 262144
-    if not 1 <= args.ctx_size <= 262144:
-        raise ValueError("Select a context up to 262144 positions for this profile.")
-    return args
+def parse(argv, *, require_model=False):
+    return parse_launch(argv, thinking_defaults=thinking_defaults, host=HOST,
+                        note=note, require_model=require_model)
 
 
 def get_key(args):
     if args.api_key_file:
-        key = Path(args.api_key_file).read_text(encoding="utf-8-sig").strip()
+        try:
+            key = Path(args.api_key_file).read_text(encoding="utf-8-sig").strip()
+        except (OSError, UnicodeError):
+            raise ValueError("Cannot read --api-key-file. Check Studio key file and UTF-8 encoding.") from None
     else:
         key = os.environ.get("LLAMA_API_KEY", "").strip()
     if not key or not key.isascii() or not key.isprintable():
@@ -405,7 +299,9 @@ def ready(service):
         return False
     sampling = settings.get("params")
     service.sampling = sampling if isinstance(sampling, dict) else {}
-    note(f"event=engine_contract version={safe_build(props)} slots=1 context={service.args.ctx_size} vision=1")
+    version = safe_build(props)
+    match = verify_version(getattr(service.args, "engine_label", "external"), version)
+    note(f"event=engine_contract version={version} slots=1 context={service.args.ctx_size} vision=1 release_match={match}")
     return True
 
 
@@ -423,7 +319,7 @@ def watch_cancel(sock, upstream, done):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG65"
+    server_version = "GufoStudioG66"
     protocol_version = "HTTP/1.1"
     pair = None
 
@@ -681,7 +577,7 @@ def main(argv, home, direct=False):
         for line in device_lines(home):
             print(line)
         return 0
-    args = parse(argv + (["--direct"] if direct else []))
+    args = parse(argv + (["--direct"] if direct else []), require_model=True)
     if not args.model:
         raise ValueError("Select the first supported GGUF split.")
     parts = resolve(args.model, args.mtp_model, args.mmproj, args.dflash_model, studio=not args.direct)
@@ -699,6 +595,7 @@ def main(argv, home, direct=False):
     if not exe.is_file():
         raise ValueError("Missing packaged gufo.exe")
     label, digest = identity(home)
+    args.engine_label = label
     args.prepared_ids = label == "OwnGufo-G64"
     extra = memory_options(args, parts)
     if args.direct:
@@ -708,10 +605,13 @@ def main(argv, home, direct=False):
             extra += ["--reasoning-effort", args.reasoning_effort]
         if args.reasoning_budget is not None:
             extra += ["--reasoning-budget", str(args.reasoning_budget)]
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("LLAMA_", "GUFO_"))}
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("LLAMA_", "GUFO_"))}
+    note(queue_policy(label, parts.profile.name, parts.mode, args.nano_queues, env))
+    if label == "Gufo-v0.45.0" and parts.profile.name == "gufo-nano" and args.nano_queues == "auto":
+        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 engine or 0.44.0.")
     def build(port):
         cmd = command(exe, parts, port, args.alias, args.ctx_size)
-        if label == "Gufo-v0.45.0":
+        if label in ("Gufo-v0.45.0", FIXED_LABEL):
             cmd.insert(2, "--no-download")
         return cmd + extra
     if args.spec_default:
@@ -736,6 +636,9 @@ if __name__ == "__main__":
         argv = sys.argv[1:]
         info_only = any(x in argv for x in ("--help", "-h", "--memory-plan"))
         sys.exit(main(argv, None if info_only else engine_home(root)))
+    except EngineMismatch as error:
+        note(str(error))
+        sys.exit(2)
     except (OSError, ValueError) as error:
         note(str(error) if isinstance(error, ValueError) else f"OS failure errno={error.errno} winerror={getattr(error, 'winerror', None)}")
         sys.exit(2)

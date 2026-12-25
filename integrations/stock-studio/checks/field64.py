@@ -27,13 +27,17 @@ def summarize(lines):
     cpu = []
     short = prepared = count_only = 0
     memory, plans, options = {}, [], []
+    placement_evidence, queue_budgets, queue_policies, engine_contracts = set(), [], [], []
     memory_fields = ("ram_free_mib", "commit_free_mib", "private_mib", "adapter_private_mib",
                      "gpu_dedicated_mib", "gpu_shared_mib")
     for line in lines:
+        if "streaming routed experts" in line:
+            placement_evidence.add("stream")
         if "expert cache interval:" in line:
             m = INTERVAL.search(line)
             if m:
                 stats.append(tuple(map(float, m.groups())))
+                placement_evidence.add("stream")
         if "event=" not in line:
             continue
         f = dict(re.findall(r"(?:^|\s)([a-z_]+)=(\S+)", line))
@@ -64,6 +68,25 @@ def summarize(lines):
             options.append(dict(row, **counters(f, "enable_thinking preserve_thinking")))
         elif event == "studio_tokenize" and f.get("source") == "studio_count_only":
             count_only += 1
+        elif event == "queue_budget" and f.get("kind") == "llm":
+            row = counters(f, "observed budget expected_max")
+            cap = f.get("cap", "")
+            if re.fullmatch(r"(?:runtime|operator(?::[0-9]{1,16})?|[0-9]{1,16})", cap):
+                row["cap"] = cap
+            queue_budgets.append(row)
+        elif event == "queue_policy":
+            row = {}
+            for key, allowed in (("engine", ("stock45", "stock44", "fixed", "g64", "external")),
+                                 ("policy", ("engine", "inherited", "probe3")),
+                                 ("fix", ("present", "absent", "unknown"))):
+                if f.get(key) in allowed:
+                    row[key] = f[key]
+            queue_policies.append(row)
+        elif event == "engine_contract":
+            row = counters(f, "slots context vision")
+            if re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}", f.get("version", "")):
+                row["version"] = f["version"]
+            engine_contracts.append(row)
         elif event == "expert_placement":
             v = counters(f, PLACEMENT)
             if f.get("mode") in ("resident", "stream"):
@@ -71,6 +94,10 @@ def summarize(lines):
             if f.get("source") in ("host", "dedicated_vram", "explicit"):
                 v["source"] = f["source"]
             placements.append(v)
+            if v.get("mode") == "stream":
+                placement_evidence.add("stream")
+            elif v.get("mode") == "resident" and v.get("allocation_fallback") == 0:
+                placement_evidence.add("resident")
         elif event == "studio_cpu" and f.get("phase") in ("chat", "load"):
             cpu.append(dict(phase=f["phase"], **counters(f, "wall_ms engine_cpu_ms engine_cores "
                                                           "adapter_cpu_ms adapter_cores")))
@@ -96,7 +123,9 @@ def summarize(lines):
             chats.append(row)
     result = dict(placements=placements, cpu=cpu, http_errors=errors, chats=chats, speed_lines=short,
                   prepared_counts=prepared, stock_counts=count_only, expert_intervals=len(stats),
-                  memory_logged=memory, memory_plans=plans, chat_options=options)
+                  memory_logged=memory, memory_plans=plans, chat_options=options,
+                  actual_placement=next(iter(placement_evidence)) if len(placement_evidence) == 1 else "unknown",
+                  queue_budgets=queue_budgets, queue_policies=queue_policies, engine_contracts=engine_contracts)
     # These are internal work units. They can differ from delivered tokens with speculation.
     for name, items in (("large_blocks", [s for s in stats if s[-1] >= 1024]),
                         ("small_blocks", [s for s in stats if s[-1] < 1024])):
@@ -106,6 +135,11 @@ def summarize(lines):
                                 min_hit_pct=min(i[0] for i in items), max_read_mib=max(i[1] for i in items),
                                 wait_ms=round(sum(i[2] * i[-1] for i in items) / total, 3),
                                 route_ms=round(sum(i[3] * i[-1] for i in items) / total, 3))
+    # A heuristic, not evidence that the measured time is avoidable GPU idle time.
+    small = result.get("small_blocks")
+    result["high_route_wait_full_cache"] = (
+        small["route_ms"] >= 10 and small["min_hit_pct"] == 100
+        if small else None)
     return result
 
 

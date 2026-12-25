@@ -74,6 +74,11 @@ def launch(direct=False, via_env=False, profile=g.PROFILES[0]):
         cmd.extend(["-m", str(base / profile.first), "--port", str(port), "--parallel", "1",
                     "-c", "262144", "--fit", "off", "-ngl", "-1",
                     "--batch-size", "2048", "--ubatch-size", "512"])
+        if profile == g.PROFILES[0] and not via_env:
+            from test_launch_args import metadata
+            (base / profile.first).write_bytes(metadata(b"nemochonk", 40))
+            cmd[cmd.index("-ngl") + 1] = "41"
+            cmd.extend(["--no-mmap", "--gufo-native-loading"])
         if not direct:
             cmd.append("--spec-default")
         cmd.extend(["--mmproj", str(supplied)])
@@ -135,8 +140,9 @@ class BridgeTests(unittest.TestCase):
                 b.parse(args + extra)
         with self.assertRaises(ValueError) as caught:
             b.parse(args + ["--unknown=redacted", "--other", "private-value"])
-        self.assertIn("--other", str(caught.exception))
-        self.assertIn("--unknown", str(caught.exception))
+        self.assertIn("Unsupported Studio argument", str(caught.exception))
+        self.assertNotIn("--other", str(caught.exception))
+        self.assertNotIn("--unknown", str(caught.exception))
         self.assertNotIn("redacted", str(caught.exception))
         self.assertNotIn("private-value", str(caught.exception))
 

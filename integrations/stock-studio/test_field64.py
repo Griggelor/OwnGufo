@@ -46,3 +46,35 @@ class FieldMetrics(unittest.TestCase):
         self.assertEqual(data["chat_options"],[{"temperature":"1.0@props","top_k":"0@request","effort":"high"}])
         self.assertNotIn("secret",json.dumps(data))
         self.assertEqual(data["stock_counts"],1)
+
+    def test_placement_evidence_and_conflicts(self):
+        resident = "event=expert_placement mode=resident allocation_fallback=0"
+        stream = "nemochonk: streaming routed experts: 123 MiB resident weights"
+        self.assertEqual(summarize([resident])["actual_placement"], "resident")
+        self.assertEqual(summarize([stream])["actual_placement"], "stream")
+        self.assertEqual(summarize([resident, stream])["actual_placement"], "unknown")
+        self.assertEqual(summarize(["event=expert_placement mode=resident allocation_fallback=1"])["actual_placement"], "unknown")
+        self.assertEqual(summarize(["resident_at_admission=1"])["actual_placement"], "unknown")
+
+    def test_queue_and_contract_are_allowlisted(self):
+        result = summarize([
+            "event=queue_policy engine=stock45 policy=probe3 fix=absent private=secret",
+            "event=engine_contract version=0.45.0 slots=1 context=262144 vision=1 private=secret",
+            "event=queue_budget kind=llm observed=3 budget=8 expected_max=unknown cap=operator",
+            "event=queue_budget kind=other observed=999 cap=secret",
+            "event=queue_policy engine=secret policy=secret fix=secret",
+            "event=engine_contract version=secret slots=secret",
+        ])
+        self.assertEqual(result["queue_policies"], [{"engine":"stock45", "policy":"probe3", "fix":"absent"}, {}])
+        self.assertEqual(result["engine_contracts"], [{"version":"0.45.0", "slots":1, "context":262144, "vision":1}, {}])
+        self.assertEqual(result["queue_budgets"], [{"observed":3, "budget":8, "cap":"operator"}])
+        self.assertNotIn("secret", json.dumps(result))
+
+    def test_full_cache_route_wait_is_only_a_hint(self):
+        row = ("expert cache interval: {}% route hits, 0.00 MiB read/token (0.0% prefetched), "
+               "{} ms host wait/token ({} routes, 0.00 reads), 44.70 GiB allocated, {} tokens")
+        self.assertTrue(summarize([row.format(100, 50, 49, 100)])["high_route_wait_full_cache"])
+        self.assertFalse(summarize([row.format(99, 50, 49, 100)])["high_route_wait_full_cache"])
+        self.assertFalse(summarize([row.format(100, 5, 4, 100)])["high_route_wait_full_cache"])
+        self.assertIsNone(summarize([])["high_route_wait_full_cache"])
+        self.assertEqual(summarize([row.format(100, 50, 49, 100)])["actual_placement"], "stream")

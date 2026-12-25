@@ -4,6 +4,9 @@ from pathlib import Path
 import re
 
 G64 = "bf2a359093c3db5b4d6256697fcc03270db9202610b28eabe767d879e48e790b"
+UP44 = "cd66ac8f4bc83663a0ea29a132589c8e6bec9e1fc8f443c2cf7106833f0f73a0"
+FIXED = "af89140170e1c4faac77ef2759ae699a0d16d5edca372ed6830d0167c5c0a79b"
+FIXED_LABEL = "Gufo-ci-c8fe0858"
 UP45 = "d864fc35efa263c26e0b021d7c233e7a4f38343f344892be6e87c88aace822ac"
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 GIB = 1024 ** 3
@@ -22,7 +25,7 @@ def engine_home(folder):
 def identity(home):
     with (home / "gufo.exe").open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
-    label = {G64: "OwnGufo-G64", UP45: "Gufo-v0.45.0"}.get(digest, "external")
+    label = {G64: "OwnGufo-G64", UP44: "Gufo-v0.44.0", FIXED: FIXED_LABEL, UP45: "Gufo-v0.45.0"}.get(digest, "external")
     return label, digest
 
 
@@ -89,3 +92,36 @@ def safe_build(props):
     info = props.get("build_info")
     match = re.search(r"\b[vV]?(\d{1,4}\.\d{1,4}\.\d{1,4})\b", info) if isinstance(info, str) else None
     return match[1] if match else "unknown"
+
+def queue_policy(label, profile, draft, choice, env):
+    """Only modify the private child env, never guess from a version string."""
+    tag, fix = {FIXED_LABEL: ("fixed","present"), "Gufo-v0.45.0": ("stock45","absent"),
+                "Gufo-v0.44.0": ("stock44","absent"), "OwnGufo-G64": ("g64","unknown")
+                }.get(label, ("external","unknown"))
+    key = "GPU_MAX_HW_QUEUES"
+    inherited = any(k.upper() == key for k in env)
+    policy = "inherited" if inherited else "engine"
+    affected = tag == "stock45" and profile == "gufo-nano" and draft == "mtp"
+    if choice == "3":
+        if not affected:
+            raise ValueError("--nano-queues 3 requires the original Windows Gufo 0.45.0 with Nano MTP. Use auto.")
+        if inherited:
+            raise ValueError("--nano-queues 3 conflicts with an inherited GPU_MAX_HW_QUEUES. Use auto.")
+        env[key] = "3"
+        policy = "probe3"
+    elif choice not in ("auto", "inherit"):
+        raise ValueError("Invalid --nano-queues. Use auto.")
+    return (f"event=queue_policy engine={tag} policy={policy} fix={fix}"
+            f" affected={int(affected)} concurrency=unknown")
+
+
+def verify_version(label, reported):
+    # A main-branch CI build can report a development version, or no revision.
+    expected = {"Gufo-v0.44.0": "0.44.0", "Gufo-v0.45.0": "0.45.0"}.get(label)
+    if expected and reported != "unknown" and reported != expected:
+        raise EngineMismatch("Engine version conflicts with the selected release. Replace the whole gufo folder.")
+    return "match" if expected and reported != "unknown" else "unknown"
+
+
+class EngineMismatch(RuntimeError):
+    """A permanent mismatch after readiness, do not poll for six minutes."""

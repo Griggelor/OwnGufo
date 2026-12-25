@@ -15,7 +15,7 @@ def attention_type(path: Path, nano: bool) -> int:
     expected = (2048, 2048) if nano else (1152, 3456)
     size = path.stat().st_size
     limit = min(MAX_HEADER, size)
-    error = "Invalid GGUF projector header or attention shape in " + path.name
+    error = "Invalid GGUF projector header or attention shape."
     with path.open("rb") as f:
         def read(n):
             if n > limit - f.tell():
@@ -96,5 +96,5 @@ def choose_projector(supplied, dirs, nano, studio):
         replaced = True
     if dtype != BF16:
         actual = "F16" if dtype == F16 else f"GGML type {dtype}"
-        raise ValueError(f"{candidate.name} has {actual} vision attention. Gufo needs {PROJECTOR} from this model.")
+        raise ValueError(f"Selected projector has {actual} vision attention. Gufo needs {PROJECTOR} from this model.")
     return candidate, replaced

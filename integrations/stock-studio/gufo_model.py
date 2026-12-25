@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from vision import PROJECTOR as MMPROJ, choose_projector
+from vision import PROJECTOR as MMPROJ, WIDTH, choose_projector
 
 MODEL = "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf"
 SECOND = MODEL.replace("-00001-", "-00002-")
@@ -46,7 +46,7 @@ class Components:
 def _file(path: Path, label: str) -> Path:
     path = path.expanduser().absolute()
     if not path.is_file() or path.suffix.lower() != ".gguf":
-        raise ValueError(f"{label} must be an existing GGUF file: {path.name}")
+        raise ValueError(f"{label} must be an existing GGUF file.")
     return path
 
 
@@ -60,9 +60,7 @@ def _one(paths, label):
     return found[0]
 
 
-def resolve(model: str, mtp_model: str | None = None, mmproj: str | None = None,
-            dflash_model: str | None = None, *, studio: bool = False) -> Components:
-    """Only search the selected repository. Never borrow another model's projector."""
+def first_split(model):
     selected = Path(model).expanduser().absolute()
     if selected.is_dir():
         first = _one((base / p.first for p in PROFILES for base in (selected, selected / p.quant)),
@@ -72,6 +70,74 @@ def resolve(model: str, mtp_model: str | None = None, mmproj: str | None = None,
     profile = next((p for p in PROFILES if first.name.casefold() == p.first.casefold()), None)
     if not profile:
         raise ValueError("Select the first supported Nano, Flash-Next or Qwen4 GGUF split.")
+    return first, profile
+
+
+def offload_count(model):
+    """llama.cpp needs all GGUF blocks plus the output. Never count a separate MTP file."""
+    first, profile = first_split(model)
+    arch = b"nemochonk" if profile.name == "gufo-nano" else b"qwen4exp"
+    with first.open("rb") as f:
+        # Metadata only. Bound bytes, fields and variable-length array work.
+        limit = min(first.stat().st_size, 64 << 20)
+
+        def read(n):
+            if n > limit - f.tell():
+                raise ValueError
+            data = f.read(n)
+            if len(data) != n:
+                raise ValueError
+            return data
+
+        def number(n=4):
+            return int.from_bytes(read(n), "little")
+
+        def skip(n):
+            if n > limit - f.tell():
+                raise ValueError
+            f.seek(n, 1)
+
+        if read(4) != b"GGUF" or number() not in (2, 3) or not number(8):
+            raise ValueError
+        fields = number(8)
+        if fields > 65536:
+            raise ValueError
+        architecture = blocks = None
+        strings_left = 1 << 20
+        for _ in range(fields):
+            length = number(8)
+            if not 0 < length <= 65535:
+                raise ValueError
+            key, kind = read(length), number()
+            if key == b"general.architecture":
+                if architecture is not None or kind != 8 or number(8) != len(arch):
+                    raise ValueError
+                architecture = read(len(arch))
+            elif key == arch + b".block_count":
+                if blocks is not None or kind != 4:
+                    raise ValueError
+                blocks = number()
+            else:
+                count = 1
+                if kind == 9:
+                    kind, count = number(), number(8)
+                if kind in WIDTH:
+                    skip(WIDTH[kind] * count)
+                elif kind == 8 and count <= strings_left:
+                    strings_left -= count
+                    for _ in range(count):
+                        skip(number(8))
+                else:
+                    raise ValueError
+        if architecture != arch or not blocks:
+            raise ValueError
+        return blocks + 1
+
+
+def resolve(model: str, mtp_model: str | None = None, mmproj: str | None = None,
+            dflash_model: str | None = None, *, studio: bool = False) -> Components:
+    """Only search the selected repository. Never borrow another model's projector."""
+    first, profile = first_split(model)
     shards = [first]
     for i in range(2, int(profile.first[-10:-5]) + 1):
         shards.append(_file(first.with_name(profile.first.replace("-00001-", f"-{i:05d}-")),
@@ -104,7 +170,7 @@ def resolve(model: str, mtp_model: str | None = None, mmproj: str | None = None,
     for path in paths:
         with path.open("rb") as f:
             if f.read(4) != b"GGUF":
-                raise ValueError(f"Bad GGUF header: {path.name}")
+                raise ValueError("Bad GGUF header. Check the selected model components.")
     return parts
 
 

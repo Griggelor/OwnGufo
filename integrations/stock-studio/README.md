@@ -1,14 +1,18 @@
-# OwnGufo G65 für Unsloth Studio
+# OwnGufo G66 für Unsloth Studio
 
 Windows x64, ein lokaler Modellprozess und eine Sitzung. Im Vollpaket liegen **Adapter** und **gufo** nebeneinander. Studio bleibt unverändert. [Projekt und aktuelle Abnahme](https://github.com/Griggelor/OwnGufo/blob/studio/START_HERE.md).
 
-**Flash Next nach dem Systemstillstand auf der betroffenen 8060S weiter pausieren.** G65 stoppt dieses Profil vor beiden Modellstarts. Die Diagnose ohne Modellstart steht unten. Die Sperre gilt für den Adapter, direkte Aufrufe von gufo.exe sind davon unabhängig.
+**Flash Next nach dem Systemstillstand auf der betroffenen 8060S weiter pausieren.** G66 stoppt dieses Profil vor beiden Modellstarts. Die Diagnose ohne Modellstart steht unten. Die Sperre gilt für den Adapter, direkte Aufrufe von gufo.exe sind davon unabhängig.
+
+## G66 und die Nano-Regression
+
+Dieses Testpaket verwendet den unveränderten [Gufo-Windows-Build c8fe0858](https://github.com/gufo-org/gufo/actions/runs/51769541322) vom Hauptzweig nach 0.45.0. Er enthält [#2512](https://github.com/gufo-org/gufo/pull/2512) für die beiden HIP-Streams bei Nano und [#2523](https://github.com/gufo-org/gufo/pull/2523) für die Wiederverwendung des Kontexts. Es ist ein Entwicklungsbuild. Der letzte schnelle Vergleich auf der 8060S war Gufo 0.44.0 mit G65. Den bisherigen Ordner als Rückweg behalten.
 
 ## Erster Start
 
 1. Vollpaket in einen neuen Ordner entpacken. Bei einem separaten Adapter-ZIP den vollständigen Windows-Releaseordner daneben als `gufo` ablegen. Das Ergebnis enthält `Adapter/llama-server.exe`, `Adapter/runtime/` und `gufo/gufo.exe`. Bei einem Assets-ZIP mit zusätzlicher Ordnerebene muss die EXE direkt in `gufo` liegen.
 2. Andere große Modelle entladen. In Studio als benutzerdefinierten llama.cpp-Ordner **Adapter** wählen. Nano UD-Q4_K_XL laden, einen Slot, GPU-Offload Auto oder vollständig, KV und Flash Attention Auto, Vision aktiv, Spekulation Auto. Keine eigene Vorlage. Kontext explizit einstellen. 0 bedeutet weiterhin 262.144. Zum Vergleich Temperatur 1, Top-k 0, Top-p 1, Min-p 0,005, Wiederholungsfaktor 1, Presence und Frequency jeweils 0. Gesendete Werte bleiben erhalten.
-3. Im Log `G65 engine=Gufo-v0.45.0`, `event=engine_contract` und `G65 ready` prüfen. Bei einem anderen Build ist die Kennung abweichend. Mit einer kurzen Textfrage, einem eindeutigen Bild und einer Textfolgefrage beginnen. Anschließend den langen Verlauf mit neun Bildern testen. Werkzeugwirkung nur an Testdaten prüfen und unabhängig zurücklesen. Bei Schleifen, vertauschten Bildern, Kürzung oder Speicherdruck abbrechen.
+3. Im Log `G66 engine=Gufo-ci-c8fe0858`, `event=engine_contract` und `G66 ready` prüfen. Bei einem anderen Build ist die Kennung abweichend. Mit einer kurzen Textfrage, einem eindeutigen Bild und einer Textfolgefrage beginnen. Anschließend den langen Verlauf mit neun Bildern testen. Werkzeugwirkung nur an Testdaten prüfen und unabhängig zurücklesen. Bei Schleifen, vertauschten Bildern, Kürzung oder Speicherdruck abbrechen.
 
 Vorhandene Dateien, jeweils aus demselben Nano-Repository, ohne Umbenennen verwenden. Der Projektor und das MTP-Modell dürfen neben den Teilen oder eine Ebene über dem Ordner `UD-Q4_K_XL` liegen.
 
@@ -25,7 +29,15 @@ Das mitgelieferte Original-Gufo enthält keine eigenen G64-Änderungen an Nano-P
 
 ## Ladeoptionen von Studio
 
-G65 meldet Modellprofil, Teilnummer und erkannte Ladeoptionen beim Start. Unsloth kann `--load-mode` oder `--lazy-mode` ergänzen. Auto wird an Gufo delegiert. Explizite llama.cpp-Ladevorgaben haben keine allgemeine Entsprechung. Bei einem Konflikt auf Auto zurückstellen. Wenn Studio die Werte weiterhin ergänzt, überträgt das zusätzliche Serverargument `--gufo-native-loading` die Ladeentscheidung ausdrücklich an Gufo. Der Adapter meldet dann `llama_settings=not_applied`. Das hebt die Flash-Sperre nicht auf.
+Vor dem Start meldet G66 mehrere erkennbare Konflikte gemeinsam. Bei den GPU-Layern ist Auto der einfachste Wert. Für numerische Angaben liest der Adapter die Blockzahl aus der GGUF-Datei. Bei 40 Nano-Blöcken zählen 41 Schichten inklusive Ausgabe als vollständig. Der Wert 40 ist Teil-Offload. Bei fehlenden Metadaten Auto oder `-1` verwenden. Keine doppelte Vorgabe über Kurz- und Langform.
+
+G66 meldet Modellprofil, Teilnummer und erkannte Ladeoptionen beim Start. Unsloth kann `--load-mode`, `--lazy-mode`, `--mmap` oder `--no-mmap` ergänzen. Auto wird an Gufo delegiert. Explizite llama.cpp-Ladevorgaben haben keine allgemeine Entsprechung. Bei einem Konflikt auf Auto zurückstellen. Wenn Studio die Werte weiterhin ergänzt, überträgt das zusätzliche Serverargument `--gufo-native-loading` die Ladeentscheidung ausdrücklich an Gufo. Der Adapter meldet dann `llama_settings=not_applied`. Das hebt die Flash-Sperre nicht auf.
+
+## Warteschlangen
+
+Für das mitgelieferte Gufo alle Queue-Einstellungen auf Standard lassen. Im Adapterlog ist `event=queue_policy engine=fixed policy=engine fix=present` zu erwarten. Das bestätigt die bekannte EXE. Über die gleichzeitige Ausführung der Streams entscheidet Gufo selbst. Bei `policy=inherited` stammt die Grenze aus der Umgebung. Keine systemweite Änderung erforderlich.
+
+Nur zum isolierten Vergleich mit der ursprünglichen Windows-EXE 0.45.0 und Nano MTP lässt sich `--nano-queues 3` angeben. Andere GPU-Server vorher beenden. Das setzt die Grenze ausschließlich im Kindprozess. Bei vorhandener Umgebungsvariable oder anderer EXE wird der Vergleich abgelehnt. Zum Zurücksetzen die Option entfernen. `--nano-queues inherit` behält wie Auto die Umgebung und unterdrückt nur den Versionshinweis zu 0.45.0.
 
 ## Reasoning
 
@@ -50,11 +62,11 @@ In PowerShell aus dem entpackten Hauptordner lässt sich die Konfiguration ohne 
 
 Der zweite Befehl erzeugt eine bereinigte Zusammenfassung auf der Konsole. Die Phasen load, ready, prepare, chat und idle trennen Aufnahme, Zählung, Generierung und Leerlauf. Bei Direktbetrieb gibt es nur die grobe Phase direct. Fehlende GPU-Zähler sind unbekannt. Gemeinsamen GPU-Speicher nicht zum RAM addieren. Die Beobachtung ist kein garantierter Schutz vor einem Systemstillstand.
 
-`--cache-ram-mib` begrenzt Checkpoints im Hostspeicher, 0 bedeutet hier aus. `--cache-reserve-mib` nur zusammen mit einer expliziten Obergrenze verwenden. Nano und Qwen4 behalten ohne diese Optionen die Gufo-Automatik. Weitere Details und Voraussetzungen im [G65-Bericht](https://github.com/Griggelor/OwnGufo/blob/studio/integrations/stock-studio/G65.md).
+`--cache-ram-mib` begrenzt Checkpoints im Hostspeicher, 0 bedeutet hier aus. `--cache-reserve-mib` nur zusammen mit einer expliziten Obergrenze verwenden. Nano und Qwen4 behalten ohne diese Optionen die Gufo-Automatik. Weitere Details und Voraussetzungen im [G66-Bericht](https://github.com/Griggelor/OwnGufo/blob/studio/integrations/stock-studio/G66.md).
 
 ## Falls Studio mmproj-F16.gguf auswählt
 
-Der häufigste Fall beim Wechsel von llama.cpp ist ein Ordner mit beiden Projektoren. G65 prüft den ersten Attention-Tensor. Bei der lokalen Standarddatei `mmproj-F16.gguf` mit echtem F16-Gewicht nutzt der Studio-Adapter automatisch die eindeutig passende `mmproj-BF16.gguf` aus dem Modellordner. Die Auswahl erscheint als `G65 projector=local attention=BF16`. Studio unterscheidet in der Kommandozeile keine manuelle und automatische Auswahl derselben Standarddatei. Anders benannte und externe Dateien sowie der Direktstart werden nicht umgeleitet.
+Der häufigste Fall beim Wechsel von llama.cpp ist ein Ordner mit beiden Projektoren. G66 prüft den ersten Attention-Tensor. Bei der lokalen Standarddatei `mmproj-F16.gguf` mit echtem F16-Gewicht nutzt der Studio-Adapter automatisch die eindeutig passende `mmproj-BF16.gguf` aus dem Modellordner. Die Auswahl erscheint als `G66 projector=local attention=BF16`. Studio unterscheidet in der Kommandozeile keine manuelle und automatische Auswahl derselben Standarddatei. Anders benannte und externe Dateien sowie der Direktstart werden nicht umgeleitet.
 
 Fehlt die Datei, [Nano-Projektor aus dem von Gufo festgelegten Unsloth-Stand herunterladen](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/25d0e9572ce7fec24a70273d1b1e745f5f052290/mmproj-BF16.gguf). Neben die MTP-Datei im zugehörigen Nano-Ordner legen. Die vorhandene F16-Datei kann bleiben. Umbenennen ändert das Format nicht. Die [Gufo-Vorgabe](https://github.com/Griggelor/OwnGufo/blob/studio/src/models/nemochonk_nano/models.lock.json) nennt 3.375.479.264 Bytes und SHA-256 `6bbdcc3e5c69bc909d19fbd9f7eaaf35096018354398ec723198d932b0b1087b`. Der Adapter lädt keine Gewichte herunter. Gufo prüft nach der Vorauswahl alle weiteren Tensoren.
 
