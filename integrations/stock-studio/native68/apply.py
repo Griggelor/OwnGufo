@@ -82,6 +82,8 @@ def transform(name, src):
     else:
         pos = src.index("\n", src.index("#include ")) + 1
         src = src[:pos] + include + src[pos:]
+    if name.endswith("/scratch_arena.cpp"):
+        src += "\n" + Path(__file__).with_name("gate.inc").read_text(encoding="utf-8")
     context = "true" if name.endswith("/state_page_pool.cpp") else "false"
     return (src.replace("hipMalloc(", "::gufo::hip::strict68::Device(")
                .replace("hipMemCreate(", f"::gufo::hip::strict68::Pages<{context}>("))

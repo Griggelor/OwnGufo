@@ -41,6 +41,7 @@ inline hipError_t hipMemCreate(int*,std::size_t,int*,unsigned){ ++pages; return 
 TEST = r"""
 #include "src/runtime/hip/managed_alloc.hpp"
 #include <cassert>
+#include "gate.inc"
 namespace gufo::platform {
 std::optional<GpuLocalBudget> gpu = GpuLocalBudget{13*G,5*G,16*G};
 std::optional<HostMemory> ram = HostMemory{32*G,8*G};
@@ -141,12 +142,19 @@ def run(root):
             "src/runtime/logging/logging.hpp":
                 "namespace gufo::server { struct Logger {static void Info(const char*,std::string){} }; }",
             "test.cpp": TEST,
+            "gate.inc": (dest / "src/runtime/hip/scratch_arena.cpp").read_text().split(
+                "// Compiled once as C++20", 1)[1].split("\n", 1)[1],
+            "hip17.cpp": '#include "src/runtime/hip/managed_alloc.hpp"\n'
+                         'hipError_t use(void** p) {return gufo::hip::AllocateDevice(p,1);}', 
         }.items():
             (dest / name).parent.mkdir(parents=True, exist_ok=True)
             (dest / name).write_text(data)
+        subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                        "-DENGINE_ENABLE_HIP", "-I.", "-c", "hip17.cpp"], cwd=dest,
+                       check=True, timeout=60)
         exe = dest / "strict.exe"
         subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-Wall", "-Wextra", "-Werror",
-                        "-DENGINE_ENABLE_HIP", "-I.", "test.cpp", "-o", str(exe)], cwd=dest,
+                        "-DENGINE_ENABLE_HIP", "-I.", "test.cpp", "hip17.o", "-o", str(exe)], cwd=dest,
                        check=True, timeout=60)
         for switch in ("0", "1"):
             result = subprocess.run([str(exe)] + (["control"] if switch=="0" else []),

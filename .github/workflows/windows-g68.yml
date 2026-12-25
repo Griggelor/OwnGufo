@@ -98,7 +98,9 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
           path: build/own
-          sparse-checkout: integrations/stock-studio/native68
+          sparse-checkout: |
+            integrations/stock-studio/native68
+            integrations/stock-studio/native69
       - name: Apply hash-checked G68 overlay
         run: |
           python build/own/integrations/stock-studio/native68/apply.py .
@@ -557,9 +559,17 @@ jobs:
       # mirror. src/models/loom/runtime.cmake builds the embedding shim against
       # a cached export of them, so the key leaves the shim (embed/) out. The
       # libraries take in the C++ headers of the runner's Visual Studio.
+      - name: Reuse checked Loom binary with unchanged upstream sources
+        id: loom-pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python build/own/integrations/stock-studio/native69/loom69.py >> $env:GITHUB_OUTPUT
+          if ($LASTEXITCODE) { throw 'Loom integrity check failed' }
+
       - name: Restore Loom libraries
         id: loom-upstream
-        if: hashFiles('src/models/loom/upstream/loom_upstream.cmake') != ''
+        if: steps.loom-pin.outputs.pinned != 'true' && hashFiles('src/models/loom/upstream/loom_upstream.cmake') != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: C:/gufo-loom-upstream
