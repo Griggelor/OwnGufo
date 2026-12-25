@@ -2,6 +2,10 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G67 / G68 · Gemeinsame Speicherrunde
+
+[G67 mit Original-Engine getestet](G67.md). Die zweite Stufe baut das [native Overlay](native68/apply.py) auf [Gufo db9b741](https://github.com/gufo-org/gufo/commit/db9b741ccb37098e477e6093410e9ef6f51df41e) im [Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/51852904241). Startfreigabe und Ziele sind in der [Roadmap](ROADMAP.md) getrennt erfasst. Flash Next bleibt offline.
+
 ## G66 · 25.12.2026
 
 [Technik und Tests](G66.md) · [Komplettpaket und Rückweg](PORTABLE.md) · [Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/51776821964)

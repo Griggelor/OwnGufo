@@ -2,6 +2,31 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G67-Adapter und G68-Overlay
+
+Der native Stand ist ein reproduzierbarer Eingriff auf gufo-org/gufo db9b741ccb37098e477e6093410e9ef6f51df41e. Das unveränderte Quellverzeichnis wird für den CPU-Test nur gelesen. Für den eigentlichen Bau ein frisches, entbehrliches Checkout verwenden. [Windows-Ablauf](../../.github/workflows/windows-g68.yml) und [Aufrufer](../../.github/workflows/studio-g68.yml) enthalten SDK, Kompilierung und Zusammenstellung. Automatischer Start bei Änderung des nativen Overlays. Die Testdatei unter checks darf die laufende native Übersetzung nicht neu starten.
+
+```bash
+cd integrations/stock-studio
+python3 -B -m unittest discover -v
+python3 -I checks/mcp61.py
+python3 -B checks/native68_test.py /path/to/clean-gufo
+python3 -B native68/apply.py /path/to/disposable-gufo
+```
+
+[Adapterbau und Paketprüfung](../../.github/workflows/studio-adapter.yml) verwenden die in [engine67.json](engine67.json) angegebenen GitHub-Artefakte. Die Herkunft und die äußere Prüfsumme werden gegen die API verifiziert. Bei nativer Engine muss der erfolgreiche Lauf zum dort eingetragenen Commit im eigenen Repository gehören. Die unveränderte Engine ist zusätzlich über den Hash des EXE-Inhalts festgelegt. Für einen lokalen Wiederaufbau aus den geprüften ZIPs den zu den Eingabedateien passenden Projektstand verwenden.
+
+```powershell
+python -B integrations/stock-studio/build65.py staging OwnGufo-Adapter-G67.zip
+$pin = Get-Content integrations/stock-studio/engine67.json | ConvertFrom-Json
+$overlay = if ($pin.native) { $pin.source } else { 'stock' }
+python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G67.zip engine.zip final OwnGufo-Windows-x64.zip (git rev-parse HEAD) $pin.sha256 $overlay
+python -m zipfile -e OwnGufo-Windows-x64.zip fresh
+python -B integrations/stock-studio/checks/installed67.py fresh
+```
+
+Das G68-Vollpaket enthält die passende EXE-Prüfsumme im Adapter. Das separat erzeugte Adapter-ZIP alleine enthält diesen G68-Bezug noch nicht. Die historische G66-Assemblierung nur auf dem damaligen Commit ausführen.
+
 ## G66 · Windows x64
 
 [Adapterlauf](https://github.com/Griggelor/OwnGufo/actions/runs/51776197607) · [Vollpaket](../../.github/workflows/studio-g66.yml) · [Eingangsdaten](PORTABLE.md)

@@ -2,6 +2,12 @@
 
 Die historische [G64-Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) erzeugt das vollständige ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G67 · Referenz mit unverändertem Gufo db9b741
+
+[Windows-CI](https://github.com/Griggelor/OwnGufo/actions/runs/51853847826) · [Komplettpaket](https://github.com/Griggelor/OwnGufo/actions/runs/51853847826/artifacts/17874464081) · [Testergebnisse](G67.md)
+
+Das äußere Archiv enthält OwnGufo-Windows-x64.zip. Innere Datei mit 144.463.977 Bytes und SHA-256 `76d7a4d0701cce9275d8dad53fb41fd2a0ccf69a0cf38bd5147fc81027b28604`. Separat entpacken. Nano fordert die komplette Expertentabelle an. Diese Original-Engine bietet keine Sperre gegen Managed Memory. Nur als Vergleich. Für Flash Next ausschließlich --memory-plan.
+
 ## G66 · 25.12.2026 · Windows x64
 
 **[Vollständiges Paket auf GitHub](https://github.com/Griggelor/OwnGufo/actions/runs/51776821964/artifacts/17845161242)** · [Nur der Adapter](https://github.com/Griggelor/OwnGufo/actions/runs/51776197607/artifacts/17845070991) · [Prüfbericht](G66.md) · [Anleitung](README.md)
