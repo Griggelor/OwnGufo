@@ -254,6 +254,11 @@ class _Watch:
             if self.lost >= (4 if self.seen_gpu else 60):
                 return self.halt("gpu_unknown")
 
+    def admits(self):
+        # A stale positive reading cannot authorize a new request.
+        return not self.unhealthy() and (not self.strict or
+                (self.verified.is_set() and time.monotonic() - self.last_check <= 1.0))
+
     def unhealthy(self):
         return self.failed.is_set() or (self.guard and os.name == "nt" and time.monotonic() - self.last_check > 5)
 

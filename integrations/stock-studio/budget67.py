@@ -45,6 +45,16 @@ def _estimate(parts, context):
         # FIELD64: disk includes an n-gram table. No residency assumption.
         # The existing target/index and speculative estimates are partial.
         fields["offline_only"] = 1
+        # db9b741 models.lock.json. Show a like-for-like sensitivity calculation
+        # only for sizes from FIELD64. This is not a forecast of peak memory.
+        if sizes == [10946618, 49720539552, 32803030176, 28800138432, 362124704, 907542944]:
+            def known_kv(n):
+                return 12 * (2048*n + 256*(n//4 + 1))
+            delta = known_kv(262000) - known_kv(context)
+            fields.update(field64_size_match=1, field64_load_mib=94581,
+                          field64_kv_adjusted_bytes=94581*MIB - delta,
+                          field64_target_kv_delta_bytes=abs(delta),
+                          field64_delta_is_saving=int(delta > 0))
     # Qwen4 geometry and workspace have not been calibrated for these profiles.
     return fields
 
@@ -161,7 +171,8 @@ def _snapshot():
 def require67(args, parts, note):
     if not getattr(args, "strict_vram", False) or args.memory_plan:
         return
-    estimate = _estimate(parts, args.ctx_size)["gpu_est_bytes"]
+    fields = _estimate(parts, args.ctx_size)
+    estimate = fields["gpu_est_bytes"]
     if estimate is None or args.cache_ram_mib is None:
         note("event=memory_preflight result=blocked reason=unknown_plan")
         raise ValueError("Strict memory estimate unavailable. Use --memory-plan.")
@@ -170,6 +181,12 @@ def require67(args, parts, note):
     local = max(0, budget - current) if budget and current is not None else None
     gpu_need = estimate + GPU_RESERVE
     host_need = args.cache_ram_mib*MIB + max(HOST_RESERVE, (args.cache_reserve_mib or 0)*MIB)
+    # Invert only the same monotone estimate. Never change the actual request.
+    max_ctx = None
+    if local is not None and dedicated is not None:
+        room = min(local, dedicated) - GPU_RESERVE
+        fixed = fields["files_bytes"] + fields["workspace_est_bytes"] + 1024*MIB
+        max_ctx = 0 if room < 77746*MIB else max(0, min(262144, (room-fixed)//12288))
     failures = []
     for key, value, need in (("dedicated", dedicated, gpu_need), ("dxgi_local", local, gpu_need),
                              ("ram", ram, host_need), ("commit", commit, host_need)):
@@ -178,7 +195,11 @@ def require67(args, parts, note):
     note("event=memory_preflight " + _format(dict(
         dedicated_free_bytes=dedicated, dxgi_local_free_bytes=local,
         ram_free_bytes=ram, commit_free_bytes=commit, gpu_required_bytes=gpu_need,
-        host_required_bytes=host_need, result="blocked" if failures else "pass",
+        host_required_bytes=host_need, gpu_est_context_limit=max_ctx, result="blocked" if failures else "pass",
         reason=",".join(failures) or "within_estimate")))
     if failures:
-        raise ValueError("Strict memory preflight blocked launch. Check " + ", ".join(failures) + ".")
+        advice = ""
+        if any(key in failures for key in ("dedicated_low", "dxgi_local_low")) and max_ctx is not None:
+            advice = (f" Estimated GPU context limit: {max_ctx} positions." if max_ctx else
+                      " No context fits the conservative GPU estimate. Free GPU memory first.")
+        raise ValueError("Strict memory preflight blocked launch. Check " + ", ".join(failures) + "." + advice)

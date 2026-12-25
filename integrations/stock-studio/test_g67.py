@@ -119,3 +119,51 @@ class Integration(unittest.TestCase):
         events += ["event=nano_upload allocator=device stream=0 trunk_bytes=500 mtp_bytes=23"]
         self.assertEqual(summarize(events)["actual_placement"], "resident")
         self.assertEqual(summarize(events + ["streaming routed experts"])["actual_placement"], "unknown")
+
+class FailClosed(unittest.TestCase):
+    def test_incomplete_or_wrong_native_binding(self):
+        from adapter_config import identity
+        from hashlib import sha256
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as td:
+            root = Path(td)
+            binary = b"abcOWNGUFO_STRICT_VRAM"
+            (root/"gufo.exe").write_bytes(binary)
+            for pin in (None, "0"*64, sha256(binary).hexdigest()):
+                with patch("adapter_config.native_hash", return_value=pin):
+                    if pin == sha256(binary).hexdigest():
+                        self.assertEqual(identity(root)[0], NATIVE68)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Unmatched"):
+                            identity(root)
+
+    def test_full_idle_trace_and_expired_admission(self):
+        p = Mock()
+        p.poll.return_value = None
+        lines = []
+        w = _Watch(p, lines.append, strict=True)
+        for phase in ["load","ready"]+["chat","idle"]*4+["prepare","idle"]:
+            w.phase(phase)
+            w.check((11999,12000,None,None,73000,2513))
+            self.assertTrue(w.admits())
+        w.last_check -= 2
+        self.assertFalse(w.admits())
+        for ram in (4091,3504):
+            w.check((ram,12288,None,None,96500,15100))
+            self.assertFalse(w.admits())
+        p.kill.assert_called_once()
+        self.assertIn("phase=idle reason=ram", lines[0])
+
+@unittest.skipUnless(os.name == "nt", "windows dxgi and pdh")
+class WindowsPreflight(unittest.TestCase):
+    def test_native_snapshot_without_a_model_or_hip(self):
+        import budget67
+        # A Windows runner may only expose a software adapter.
+        gpu, ram, commit = budget67._snapshot()
+        self.assertEqual(len(gpu),4)
+        self.assertGreater(ram,0)
+        self.assertGreaterEqual(commit,0)
+        if gpu[0] is not None:
+            self.assertGreater(gpu[0],0)
+            self.assertGreater(gpu[2],0)
+        self.assertIsNone(budget67._usage(0xffffffff,0xffffffff))

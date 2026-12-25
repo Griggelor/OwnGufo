@@ -118,6 +118,29 @@ class Budget(unittest.TestCase):
         self.args.cache_reserve_mib = 8193
         self.check(((gpu, 0, gpu, 0), host, host), "ram_low")
 
+    def test_context_limit_is_advisory_and_inverts_the_same_floor(self):
+        sizes = [40000, 30000, 2048, 1024]
+        want = 131072
+        limit = (73072 + 16384 + 1024 + 4096)*MIB + 12288*want
+        with patch.object(Path, "stat", side_effect=[SimpleNamespace(st_size=n*MIB) for n in sizes]*2):
+            self.check(((limit,0,limit,0), 18000*MIB, 18000*MIB), "131072 positions")
+            self.assertEqual(self.args.ctx_size, 262144)
+            self.args.ctx_size = want
+            self.check(((limit,0,limit,0), 18000*MIB, 18000*MIB))
+            self.assertIn("gpu_est_context_limit=131072", self.notes[-1])
+
+    def test_flash_sensitivity_is_never_an_admission(self):
+        flash = self.files(1)
+        sizes = [10946618,49720539552,32803030176,28800138432,362124704,907542944]
+        with patch.object(Path, "stat", side_effect=[SimpleNamespace(st_size=n) for n in sizes]*2):
+            current = b._estimate(flash,262000)
+            reduced = b._estimate(flash,131072)
+        self.assertEqual(current["field64_kv_adjusted_bytes"], 94581*MIB)
+        self.assertEqual(current["field64_target_kv_delta_bytes"], 0)
+        self.assertEqual(reduced["field64_target_kv_delta_bytes"], (262000-131072)*25344)
+        self.assertEqual(reduced["offline_only"],1)
+        self.assertIsNone(reduced["gpu_est_bytes"])
+
     def test_unknowns(self):
         n = 100000*MIB
         for i in range(6):

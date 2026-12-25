@@ -84,6 +84,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'assembly failed' }
           python -m zipfile -e OwnGufo-Windows-x64.zip 'fresh package'
           if ($LASTEXITCODE) { throw 'extraction failed' }
+          python -B integrations/stock-studio/checks/installed67.py 'fresh package'
+          if ($LASTEXITCODE) { throw 'installed preflight failed' }
           Set-Location 'fresh package'
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           foreach ($starter in 'llama-server.exe','Gufo-Direct.exe') {

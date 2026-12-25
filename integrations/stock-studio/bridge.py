@@ -396,7 +396,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "bad_transport", "Use the local Studio server with a fixed request length.")
         service = self.server
         if self.command == "GET" and path == "/health":
-            ok = service.live.is_set() and service.proc.poll() is None
+            ok = service.live.is_set() and service.proc.poll() is None and service.watch.admits()
             return self.reply(200 if ok else 503, {"status": "ok" if ok else "loading"})
         auth = self.headers.get_all("Authorization", [])
         if len(auth) != 1 or not hmac.compare_digest(auth[0].encode(), b"Bearer " + service.key.encode()):
@@ -406,6 +406,8 @@ class Handler(BaseHTTPRequestHandler):
         if not service.live.is_set():
             return self.fail(503, "not_ready", "Gufo is loading.")
         if self.command == "POST":
+            if not service.watch.admits():
+                return self.fail(503, "memory_guard", "No current memory clearance.")
             if not service.busy.acquire(timeout=0.25):
                 return self.fail(503, "busy", "One Studio request is already in progress.")
             try:
@@ -441,6 +443,8 @@ class Handler(BaseHTTPRequestHandler):
                                     (lambda body: note(request_settings(body, service.sampling))) if path == CHAT else None)
             except (ValueError, TypeError, RecursionError):
                 return self.fail(400, "unsupported_request", "Check reasoning, duplicate fields, tool catalogues, bias or continuation.")
+            if not service.watch.admits():
+                return self.fail(503, "memory_guard", "Memory clearance expired while preparing input.")
             if path == "/apply-template" and not url.query:
                 try:
                     status, result = template_result(service, payload, self.defer)
@@ -473,6 +477,8 @@ class Handler(BaseHTTPRequestHandler):
                                      f"Input has {count} positions, context is {service.args.ctx_size}. No output fits.")
                 if select.select([self.connection], [], [], 0)[0] and not self.connection.recv(1, socket.MSG_PEEK):
                     return
+        if self.command == "POST" and not service.watch.admits():
+            return self.fail(503, "memory_guard", "Memory clearance expired before forwarding.")
         cpu = cpu_snapshot(service.proc) if path == CHAT else None
         if cpu:
             note(f"event=chat_forward unix_ms={time.time_ns()//1000000}")
@@ -564,7 +570,7 @@ def run_studio(args, key, build, env, home):
                         if ready(server):
                             if args.strict_vram and not watch.verified.wait(timeout=4):
                                 raise EngineMismatch("Missing live Windows memory counters at readiness.")
-                            if watch.unhealthy():
+                            if not watch.admits():
                                 raise EngineMismatch("Windows memory guard stopped this engine.")
                             cpu_report(proc, "load", load_start)
                             watch.phase("ready")

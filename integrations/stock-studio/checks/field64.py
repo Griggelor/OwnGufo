@@ -55,7 +55,7 @@ def summarize(lines):
             row = counters(f, "trunk_bytes mtp_bytes bytes status hip_free hip_dedicated_free local_free "
                            "usable host_free segment_bytes strict verified_switch offline stream "
                            "dedicated_free_bytes dxgi_local_free_bytes ram_free_bytes commit_free_bytes "
-                           "gpu_required_bytes host_required_bytes ram_floor_mib commit_floor_mib shared_stop_mib")
+                           "gpu_required_bytes host_required_bytes gpu_est_context_limit ram_floor_mib commit_floor_mib shared_stop_mib")
             for key, allowed in (
                 ("allocator", ("device",)), ("result", ("pass","blocked","device","allow","deny","failed")),
                 ("phase", ("load","ready","prepare","chat","idle","direct","weight_plan","weights","pages",
@@ -76,7 +76,7 @@ def summarize(lines):
                 placement_evidence.add("resident")
             safety.append(dict(event=event, **row))
         elif event == "memory_plan":
-            plan = counters(f, "context slots checkpoint_bytes reserve_bytes target_kv_index_gib speculative_region_gib flash_hold weights_bytes draft_bytes vision_bytes files_bytes gpu_est_bytes gpu_reserve_bytes offline_only")
+            plan = counters(f, "context slots checkpoint_bytes reserve_bytes target_kv_index_gib speculative_region_gib flash_hold weights_bytes draft_bytes vision_bytes files_bytes gpu_est_bytes gpu_reserve_bytes offline_only field64_size_match field64_load_mib field64_kv_adjusted_bytes field64_target_kv_delta_bytes field64_delta_is_saving")
             if f.get("checkpoint_bytes") == "off":
                 plan["checkpoint_bytes"] = "off"
             if f.get("draft") in ("mtp","dflash2"):

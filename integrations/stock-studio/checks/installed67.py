@@ -1,0 +1,44 @@
+"""Model-free test of both unpacked hosts with the real Gufo bundle."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import gufo_model as g
+from vision_fixture import write_projector
+
+def exercise(folder):
+    info = json.loads((folder / "manifest.json").read_bytes())
+    native = bool(info["native_overlay"])
+    with tempfile.TemporaryDirectory(prefix="Gufo check ") as tmp:
+        base = Path(tmp)
+        for profile in g.PROFILES[:2]:
+            nano = profile.name == "gufo-nano"
+            for i in range(1,3 if nano else 5):
+                (base / profile.first.replace("00001", f"{i:05d}")).write_bytes(b"GGUF")
+            (base / profile.mtp).write_bytes(b"GGUF")
+            write_projector(base / g.MMPROJ, nano=nano)
+            for name in ("llama-server.exe", "Gufo-Direct.exe"):
+                cmd = [folder / "Adapter" / name, "-m", base / profile.first, "--port", "5010", "-c", "131072"]
+                def invoke(*extra):
+                    result = subprocess.run(cmd + list(extra), cwd=base, capture_output=True, timeout=20)
+                    output = result.stdout + result.stderr
+                    if b"event=memory_plan" not in output or b"event=engine_contract" in output:
+                        raise ValueError("Missing or unexpected engine activity during preflight")
+                    return result.returncode, output
+                code, output = invoke("--memory-plan")
+                if code or (not nano and b"flash_hold=1" not in output):
+                    raise ValueError("Offline check failed")
+                if nano:
+                    code, output = invoke("--memory-check")
+                    if code not in (0,2) or b"event=memory_preflight" not in output:
+                        raise ValueError("No Windows preflight in installed adapter")
+                    if (code == 0) != (b"result=pass" in output):
+                        raise ValueError("Wrong admission result")
+                    if (b"verified_switch=1" in output) is False:
+                        raise ValueError("Missing package identity")
+                print("Installed probe PASS", name, profile.name, "native" if native else "stock")
+if __name__ == "__main__":
+    exercise(Path(sys.argv[1]).resolve())

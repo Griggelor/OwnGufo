@@ -1,5 +1,6 @@
 """One local engine at a time. Never consult PATH or the working directory."""
 import hashlib
+import mmap
 from pathlib import Path
 import re
 
@@ -10,9 +11,13 @@ STOCK_SHA = "6043a0498399fb8598be19f737b3fa43b45bbbe6f7170c997ef44885ae0e4910"
 def native_hash():
     try:
         value = Path(__file__).with_name("native68.sha256").read_text(encoding="ascii").strip()
-    except (OSError, UnicodeError):
+    except FileNotFoundError:
         return None
-    return value if re.fullmatch(r"[a-f0-9]{64}", value) else None
+    except (OSError, UnicodeError):
+        raise ValueError("Unreadable native engine pin. Restore the complete G68 adapter.") from None
+    if not re.fullmatch(r"[a-f0-9]{64}", value):
+        raise ValueError("Invalid native engine pin. Restore the complete G68 adapter.")
+    return value
 
 G64 = "bf2a359093c3db5b4d6256697fcc03270db9202610b28eabe767d879e48e790b"
 UP44 = "cd66ac8f4bc83663a0ea29a132589c8e6bec9e1fc8f443c2cf7106833f0f73a0"
@@ -37,8 +42,15 @@ def identity(home):
     with (home / "gufo.exe").open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
     label = {STOCK_SHA: STOCK67, G64: "OwnGufo-G64", UP44: "Gufo-v0.44.0", FIXED: FIXED_LABEL, UP45: "Gufo-v0.45.0"}.get(digest, "external")
-    if label == "external" and digest == native_hash():
-        label = NATIVE68
+    if label == "external":
+        with (home / "gufo.exe").open("rb") as f:
+            if f.seek(0, 2):
+                with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as binary:
+                    marker = binary.find(b"OWNGUFO_STRICT_VRAM") >= 0
+                    if marker and digest != native_hash():
+                        raise ValueError("Unmatched G68 engine. Restore the matching adapter and gufo folders.")
+                    if marker:
+                        label = NATIVE68
     return label, digest
 
 
