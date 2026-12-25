@@ -1,0 +1,54 @@
+name: G66 combined Windows package
+on:
+  push:
+    branches: [studio]
+    paths:
+      - '.github/workflows/studio-g66.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch two pinned public builds
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/gufo-org/gufo/actions/artifacts/17842098554/zip > upstream.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17845070991/zip" > wrapper.zip
+          echo "5168efc6b0135077c4a8de4e554c84a3408b812d87b4eee2b6ecc0cb5c7752e1  wrapper.zip" | sha256sum --check
+          unzip -p wrapper.zip OwnGufo-Adapter-G66.zip > adapter.zip
+      - name: Assemble, extract from scratch and verify Windows runtime and command contracts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -B integrations/stock-studio/assemble66.py adapter.zip upstream.zip staging OwnGufo-G66-Gufo-c8fe0858-Windows-x64.zip
+          if ($LASTEXITCODE) { throw 'assembly failed' }
+          python -m zipfile -e OwnGufo-G66-Gufo-c8fe0858-Windows-x64.zip 'fresh package'
+          if ($LASTEXITCODE) { throw 'extraction failed' }
+          Set-Location 'fresh package'
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $v = & .\Adapter\llama-server.exe --version
+          if ($LASTEXITCODE -or "$v" -notmatch 'G66.*Gufo-ci-c8fe0858.*af89140170e1c4fa') { throw 'Identity failed' }
+          Write-Host $v
+          $text = & .\gufo\gufo.exe serve --no-download llm --help 2>&1 | Out-String
+          if ($LASTEXITCODE) { throw 'Gufo CLI failed' }
+          foreach ($flag in '--model','--mmproj','--mtp-model','--dflash-model','--sessions','--context','--speculative','--served-model-name') {
+            if (!$text.Contains($flag)) { throw "Flag absent $flag" }
+          }
+          Write-Host 'Native serve CLI PASS'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: OwnGufo-G66-Windows-x64
+          path: OwnGufo-G66-Gufo-c8fe0858-Windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
