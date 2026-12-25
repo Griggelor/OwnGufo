@@ -1,10 +1,16 @@
-# OwnGufo · Stand 25.12.2026
+# OwnGufo · Stand 26.12.2026
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G69 · Windows und Gufo #2560
+
+[Technik, Eingrenzung und Tests](G69.md) · [G69-Adapter mit Referenz-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/51860998035) · [G68 nativ](https://github.com/Griggelor/OwnGufo/actions/runs/51860553455) · [G69 nativ](https://github.com/Griggelor/OwnGufo/actions/runs/51860553591)
+
+Adapter, gemischter C++17/C++20-Test und die Fehlerfälle aus #2560 sind im Arbeitszweig. Das letzte verifizierte Downloadpaket steht in [PORTABLE](PORTABLE.md). Die erste G68-Übersetzung scheiterte am Sprachstandard des HIP-Ziels. Die [Korrektur](https://github.com/Griggelor/OwnGufo/commit/fa33aedf363d2d45bbbcbe542d64e68f05cb0393) isoliert die C++20-Abfrage. Keine Geräteabnahme, kein Upstream-PR. Flash Next bleibt offline.
+
 ## G67 / G68 · Gemeinsame Speicherrunde
 
-[G67 mit Original-Engine getestet](G67.md). Die zweite Stufe baut das [native Overlay](native68/apply.py) auf [Gufo db9b741](https://github.com/gufo-org/gufo/commit/db9b741ccb37098e477e6093410e9ef6f51df41e) im [Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/51852904241). Startfreigabe und Ziele sind in der [Roadmap](ROADMAP.md) getrennt erfasst. Flash Next bleibt offline.
+[G67 mit Original-Engine getestet](G67.md). Die angeforderte Platzierung dort ist schwächer als der native Modus. Den früheren [Fehlversuch](https://github.com/Griggelor/OwnGufo/actions/runs/51852904241) nicht als Download verwenden.
 
 ## G66 · 25.12.2026
 

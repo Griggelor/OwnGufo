@@ -2,7 +2,20 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
-## G67-Adapter und G68-Overlay
+## G69-Adapter und beide nativen Stände
+
+Der [G69-Workflow](../../.github/workflows/studio-g69.yml) verwendet den [Windows-Bau](../../.github/workflows/windows-g69.yml) auf fbb2a8cbff2c55736bdd16848766d9540a48b1d0. Die getrennten Arbeitsverzeichnisse enthalten jeweils den vollständigen Quellstand von gufo-org/gufo. Der Test-Merge enthält db9b741 und PR-Kopf 1948bc2f. Falls der temporäre Merge nicht mehr abrufbar ist, diese beiden Eltern lokal zusammenführen und vor Anwendung den Git-Tree 4b0e10adf90b3e3978a8a87121ae17b449f0aa03 prüfen. Die endgültige Upstream-Version cb2674bb enthält außerdem #2563. Keine automatische Änderung der Grundlage.
+
+```bash
+cd integrations/stock-studio
+python3 -B checks/native69_test.py /path/to/clean-g69
+python3 -B checks/wait69_test.py /path/to/clean-g69
+python3 -B native69/apply.py /path/to/disposable-g69
+```
+
+Der G69-Patch verwendet das G68-Modul. Änderungen an der gemeinsamen Basis müssen bei einem neuen Bau in beiden Ständen getestet werden. [Loom](native69/loom69.py) übernimmt die DLL und die zugehörige Lizenz aus dem unveränderten db9b741-Eingangsarchiv nur nach Abgleich aller drei Prüfsummen. Falls das Artefakt nicht mehr abrufbar ist, bleibt der vollständige Quellbau möglich. Beim Basiswechsel auch die Identität des Loom-Quellbaums prüfen.
+
+### G68-Basis und gemeinsame Prüfungen
 
 Der native Stand ist ein reproduzierbarer Eingriff auf gufo-org/gufo db9b741ccb37098e477e6093410e9ef6f51df41e. Das unveränderte Quellverzeichnis wird für den CPU-Test nur gelesen. Für den eigentlichen Bau ein frisches, entbehrliches Checkout verwenden. [Windows-Ablauf](../../.github/workflows/windows-g68.yml) und [Aufrufer](../../.github/workflows/studio-g68.yml) enthalten SDK, Kompilierung und Zusammenstellung. Automatischer Start bei Änderung des nativen Overlays. Die Testdatei unter checks darf die laufende native Übersetzung nicht neu starten.
 
@@ -17,15 +30,15 @@ python3 -B native68/apply.py /path/to/disposable-gufo
 [Adapterbau und Paketprüfung](../../.github/workflows/studio-adapter.yml) verwenden die in [engine67.json](engine67.json) angegebenen GitHub-Artefakte. Die Herkunft und die äußere Prüfsumme werden gegen die API verifiziert. Bei nativer Engine muss der erfolgreiche Lauf zum dort eingetragenen Commit im eigenen Repository gehören. Die unveränderte Engine ist zusätzlich über den Hash des EXE-Inhalts festgelegt. Für einen lokalen Wiederaufbau aus den geprüften ZIPs den zu den Eingabedateien passenden Projektstand verwenden.
 
 ```powershell
-python -B integrations/stock-studio/build65.py staging OwnGufo-Adapter-G67.zip
+python -B integrations/stock-studio/build65.py staging OwnGufo-Adapter-G69.zip
 $pin = Get-Content integrations/stock-studio/engine67.json | ConvertFrom-Json
-$overlay = if ($pin.native) { $pin.source } else { 'stock' }
-python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G67.zip engine.zip final OwnGufo-Windows-x64.zip (git rev-parse HEAD) $pin.sha256 $overlay
+$overlay = if (!$pin.native) { 'stock' } elseif ($pin.generation -eq 69) { '69:' + $pin.source } else { $pin.source }
+python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G69.zip engine.zip final OwnGufo-Windows-x64.zip (git rev-parse HEAD) $pin.sha256 $overlay
 python -m zipfile -e OwnGufo-Windows-x64.zip fresh
 python -B integrations/stock-studio/checks/installed67.py fresh
 ```
 
-Das G68-Vollpaket enthält die passende EXE-Prüfsumme im Adapter. Das separat erzeugte Adapter-ZIP alleine enthält diesen G68-Bezug noch nicht. Die historische G66-Assemblierung nur auf dem damaligen Commit ausführen.
+Das native Vollpaket enthält die passende EXE-Prüfsumme im Adapter. Das separat erzeugte Adapter-ZIP alleine enthält diesen Bezug noch nicht. Die historische G66-Assemblierung nur auf dem damaligen Commit ausführen.
 
 ## G66 · Windows x64
 

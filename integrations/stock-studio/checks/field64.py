@@ -47,6 +47,9 @@ def summarize(lines):
     placement_evidence, queue_budgets, queue_policies, engine_contracts = set(), [], [], []
     memory_fields = ("ram_free_mib", "commit_free_mib", "private_mib", "adapter_private_mib",
                      "gpu_dedicated_mib", "gpu_shared_mib")
+    sampled, summaries = {}, []
+    extrema = [("min_" if i < 2 else "max_") + k for i,k in enumerate(memory_fields)]
+    phases = ("load","ready","prepare","chat","idle","direct")
     for line in lines:
         if "streaming routed experts" in line:
             placement_evidence.add("stream")
@@ -66,7 +69,20 @@ def summarize(lines):
             gpu_wait_gave_up += 1
         elif event == "model_need" and f.get("kind") == "llm":
             model_needs.append(model_need(f))
-        elif event == "memory" and f.get("phase") in ("load","ready","prepare","chat","idle","direct"):
+        elif event in ("memory_window", "memory_summary") and f.get("phase") in phases:
+            row = {k:int(f[k]) for k in ("samples","gpu_pairs",*extrema)
+                   if re.fullmatch(r"[0-9]{1,14}", f.get(k,""))}
+            if event == "memory_summary":
+                summaries.append(row)
+            elif row.get("samples", 0) > 0 and 0 <= row.get("gpu_pairs", -1) <= row["samples"]:
+                bucket = sampled.setdefault(f["phase"], {})
+                for key, value in row.items():
+                    if key in ("samples", "gpu_pairs"):
+                        bucket[key] = bucket.get(key, 0) + value
+                    else:
+                        fn = min if key.startswith("min_") else max
+                        bucket[key] = fn(bucket.get(key, value), value)
+        elif event == "memory" and f.get("phase") in phases:
             bucket = memory.setdefault(f["phase"], {"logged_samples": 0})
             bucket["logged_samples"] += 1
             for key, v in counters(f, " ".join(memory_fields)).items():
@@ -198,7 +214,8 @@ def summarize(lines):
                   chat_failures=chat_failures, chat_run_status=status,
                   safety=safety, placements=placements, cpu=cpu, http_errors=errors, chats=chats, speed_lines=short,
                   prepared_counts=prepared, stock_counts=count_only, expert_intervals=len(stats),
-                  memory_logged=memory, memory_plans=plans, chat_options=options,
+                  memory_logged=memory, memory_sampled=sampled, memory_summary=summaries,
+                  memory_plans=plans, chat_options=options,
                   actual_placement=next(iter(placement_evidence)) if len(placement_evidence) == 1 else "unknown",
                   queue_budgets=queue_budgets, queue_policies=queue_policies, engine_contracts=engine_contracts)
     # These are internal work units. They can differ from delivered tokens with speculation.

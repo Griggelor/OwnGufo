@@ -71,7 +71,7 @@ In PowerShell aus dem entpackten Hauptordner lässt sich die Konfiguration ohne 
 .\Adapter\runtime\python.exe -I .\Adapter\diagnose.py "D:\Logs\studio.log"
 ```
 
-Der zweite Befehl erzeugt eine bereinigte Zusammenfassung auf der Konsole. Die Phasen load, ready, prepare, chat und idle trennen Aufnahme, Zählung, Generierung und Leerlauf. Bei Direktbetrieb gibt es nur die grobe Phase direct. Fehlende GPU-Zähler sind unbekannt. Gemeinsamen GPU-Speicher nicht zum RAM addieren. Die Beobachtung ist kein garantierter Schutz vor einem Systemstillstand.
+Der zweite Befehl erzeugt eine bereinigte Zusammenfassung auf der Konsole. Die Phasen load, ready, prepare, chat und idle trennen Aufnahme, Zählung, Generierung und Leerlauf. Bei Direktbetrieb gibt es nur die grobe Phase direct. Fehlende GPU-Zähler sind unbekannt. Gemeinsamen GPU-Speicher nicht zum RAM addieren. In `memory_sampled` stehen die Extremwerte abgeschlossener Messfenster je Phase. `gpu_pairs` zählt Messpunkte mit beiden GPU-Zählern. Die Beobachtung ist kein garantierter Schutz vor einem Systemstillstand.
 
 `--cache-ram-mib` begrenzt Checkpoints im Hostspeicher, 0 bedeutet hier aus. `--cache-reserve-mib` nur zusammen mit einer expliziten Obergrenze verwenden. Der Studio-Alias `--cache-ram` bzw. `-cram` akzeptiert auch auto. Bei Nano mit den gepinnten Builds sind 2048 MiB Cache und 8192 MiB Hostreserve voreingestellt. Im strikten Profil sind 2048 MiB das Maximum. Studio-Cache-Angaben über 2048 vor dem Start zurücksetzen. Bei Qwen4 gilt ohne Strict die Gufo-Automatik.
 

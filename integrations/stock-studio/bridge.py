@@ -57,7 +57,7 @@ HELP = """Gufo Studio adapter G69 for Nano, Flash-Next and Qwen4 GGUF (one GPU a
 --cache-ram N                Studio MiB alias, auto uses profile default, 0 disables checkpoints
 --expert-mode MODE           auto, resident or stream for supported Nano engines
 --strict-vram                require pinned native allocator, Windows preflight and runtime guard
---memory-check               inspect strict Nano capacity without launching Gufo
+--memory-check               inspect strict profile capacity without launching Gufo
 --no-context-shift           accepted, native Gufo owns context handling
 --list-devices               query HIP runtime
 --direct                     native Gufo control, port 8091 by default

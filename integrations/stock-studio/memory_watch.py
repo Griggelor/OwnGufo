@@ -179,6 +179,10 @@ class _Watch:
         self.last_time = 0
         self.extrema = [None] * len(_FIELDS)
         self.count = 0
+        self.window_phase = None
+        self.window_start = 0
+        self.window_count = self.window_pairs = 0
+        self.window = [None] * len(_FIELDS)
 
     def phase(self, name):
         if name in ("load", "ready", "prepare", "chat", "idle", "direct") and name != self.current:
@@ -199,12 +203,38 @@ class _Watch:
         except Exception:
             pass  # Diagnostics must not interrupt serving or cleanup.
 
+    def flush_window(self):
+        # A change of <512 MiB between heartbeats may be important, especially
+        # on shared memory. Record extrema, never an inferred simultaneous sum.
+        if not self.window_count:
+            return
+        fields = []
+        for i, (name, value) in enumerate(zip(_FIELDS, self.window)):
+            if value is not None:
+                fields.append(("min_" if i < 2 else "max_") + name + "=" + str(value))
+        try:
+            self.note(f"event=memory_window phase={self.window_phase} samples={self.window_count} "
+                      f"gpu_pairs={self.window_pairs} " + " ".join(fields))
+        except Exception:
+            pass
+        self.window_count = self.window_pairs = 0
+        self.window = [None] * len(_FIELDS)
+
     def record(self, phase, values, now):
+        if self.guard:
+            if phase != self.window_phase or now - self.window_start >= 15:
+                self.flush_window()
+                self.window_phase, self.window_start = phase, now
+            self.window_count += 1
+            self.window_pairs += int(values[4] is not None and values[5] is not None)
         self.count += 1
         for i, value in enumerate(values):
             old = self.extrema[i]
             if value is not None:
                 self.extrema[i] = value if old is None else (min if i < 2 else max)(old, value)
+                if self.guard:
+                    old = self.window[i]
+                    self.window[i] = value if old is None else (min if i < 2 else max)(old, value)
         # Compare with the last logged sample so slow drift is visible too.
         low = any(v is not None and v < 6144 for v in values[:2])
         if (not self.last or phase != self.last[0] or low or now - self.last_time >= 15
@@ -286,6 +316,7 @@ class _Watch:
         finally:
             if gpu:
                 _try(gpu.close)
+            self.flush_window()
             self.emit(self.current, self.extrema, summary=True)
 
 

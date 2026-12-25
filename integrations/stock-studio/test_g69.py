@@ -124,3 +124,36 @@ class Wave69(unittest.TestCase):
         self.assertEqual(r["safety"][2]["reason"], "host")
         self.assertNotIn("secret", json.dumps(r))
 
+
+class SampledPeaks(unittest.TestCase):
+    def test_short_shared_spike_and_late_loss_survive_log_filter(self):
+        from memory_watch import _Watch
+        lines = []
+        w = _Watch(SimpleNamespace(pid=4321), lines.append, guard=True)
+        for t, shared in enumerate((3510, 3980, 3520, None)):
+            w.record("chat", (10240, 10000, 50, 20, 73110, shared), t)
+        w.record("idle", (9200, 8700, 10, 5, 72000, 3451), 4)
+        w.flush_window()
+        w.flush_window()
+        w.emit("idle", w.extrema, summary=True)
+        report = summarize(lines)
+        self.assertEqual(report["memory_logged"]["chat"]["max_gpu_shared_mib"], 3510)
+        chat = report["memory_sampled"]["chat"]
+        self.assertEqual(chat["max_gpu_shared_mib"], 3980)
+        self.assertEqual((chat["samples"], chat["gpu_pairs"]), (4,3))
+        self.assertEqual(report["memory_sampled"]["idle"]["samples"], 1)
+        self.assertEqual(report["memory_summary"][0]["max_gpu_shared_mib"], 3980)
+        self.assertNotIn("4321", json.dumps(report))
+
+    def test_repeated_phases_and_missing_values(self):
+        lines = ["event=memory_window phase=chat samples=5 gpu_pairs=4 min_ram_free_mib=9100 max_gpu_shared_mib=10",
+                 "event=memory_window phase=chat samples=3 gpu_pairs=3 min_ram_free_mib=9900 max_gpu_shared_mib=440",
+                 "event=memory_window phase=secret samples=6 gpu_pairs=5",
+                 "event=memory_window phase=ready samples=1 gpu_pairs=3",
+                 "event=memory_window phase=idle samples=5 gpu_pairs=0 max_gpu_shared_mib=unknown",
+                 "event=memory_summary phase=idle samples=13 max_gpu_shared_mib=440 path=private"]
+        r = summarize(lines)
+        self.assertEqual(r["memory_sampled"], {
+            "chat": dict(samples=8, gpu_pairs=7, min_ram_free_mib=9100, max_gpu_shared_mib=440),
+            "idle": dict(samples=5, gpu_pairs=0)})
+        self.assertNotRegex(json.dumps(r), "secret|private")
