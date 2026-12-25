@@ -127,7 +127,7 @@ class FailClosed(unittest.TestCase):
         from tempfile import TemporaryDirectory
         with TemporaryDirectory() as td:
             root = Path(td)
-            binary = b"abcOWNGUFO_STRICT_VRAM"
+            binary = b"abcOWNGUFO_STRICT_VRAM event=nano_upload event=strict_vram"
             (root/"gufo.exe").write_bytes(binary)
             for pin in (None, "0"*64, sha256(binary).hexdigest()):
                 with patch("adapter_config.native_hash", return_value=pin):

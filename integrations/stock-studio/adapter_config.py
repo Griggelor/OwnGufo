@@ -6,17 +6,22 @@ import re
 
 STOCK67 = "Gufo-ci-db9b741c"
 NATIVE68 = "OwnGufo-G68-db9b741c"
+NATIVE69 = "OwnGufo-G69-fbb2a8cb"
+NATIVES = (NATIVE68, NATIVE69)
+PINNED = (STOCK67, *NATIVES)
+NATIVE_MARKERS = (b"OWNGUFO_STRICT_VRAM", b"event=nano_upload", b"event=strict_vram")
+WAVE69 = (b"event=gpu_wait_gave_up:", b"event=qwen_plan")
 STOCK_SHA = "6043a0498399fb8598be19f737b3fa43b45bbbe6f7170c997ef44885ae0e4910"
-# The G68 assembly writes the verified native hash beside the adapter, never in the exchangeable engine folder.
+# Native assembly writes the verified native hash beside the adapter, never in the exchangeable engine folder.
 def native_hash():
     try:
         value = Path(__file__).with_name("native68.sha256").read_text(encoding="ascii").strip()
     except FileNotFoundError:
         return None
     except (OSError, UnicodeError):
-        raise ValueError("Unreadable native engine pin. Restore the complete G68 adapter.") from None
+        raise ValueError("Unreadable native engine pin. Restore the complete native adapter.") from None
     if not re.fullmatch(r"[a-f0-9]{64}", value):
-        raise ValueError("Invalid native engine pin. Restore the complete G68 adapter.")
+        raise ValueError("Invalid native engine pin. Restore the complete native adapter.")
     return value
 
 G64 = "bf2a359093c3db5b4d6256697fcc03270db9202610b28eabe767d879e48e790b"
@@ -48,9 +53,14 @@ def identity(home):
                 with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as binary:
                     marker = binary.find(b"OWNGUFO_STRICT_VRAM") >= 0
                     if marker and digest != native_hash():
-                        raise ValueError("Unmatched G68 engine. Restore the matching adapter and gufo folders.")
+                        raise ValueError("Unmatched G68/G69 engine. Restore the matching adapter and gufo folders.")
                     if marker:
-                        label = NATIVE68
+                        if not all(binary.find(x) >= 0 for x in NATIVE_MARKERS):
+                            raise ValueError("Incomplete strict allocator markers")
+                        extra = sum(binary.find(x) >= 0 for x in WAVE69)
+                        if extra not in (0, len(WAVE69)):
+                            raise ValueError("Incomplete G69 engine markers")
+                        label = NATIVE69 if extra else NATIVE68
     return label, digest
 
 
@@ -120,7 +130,7 @@ def safe_build(props):
 
 def queue_policy(label, profile, draft, choice, env):
     """Only modify the private child env, never guess from a version string."""
-    tag, fix = {STOCK67: ("fixed","present"), NATIVE68: ("fixed","present"), FIXED_LABEL: ("fixed","present"), "Gufo-v0.45.0": ("stock45","absent"),
+    tag, fix = {STOCK67: ("fixed","present"), NATIVE68: ("fixed","present"), NATIVE69: ("fixed","present"), FIXED_LABEL: ("fixed","present"), "Gufo-v0.45.0": ("stock45","absent"),
                 "Gufo-v0.44.0": ("stock44","absent"), "OwnGufo-G64": ("g64","unknown")
                 }.get(label, ("external","unknown"))
     key = "GPU_MAX_HW_QUEUES"

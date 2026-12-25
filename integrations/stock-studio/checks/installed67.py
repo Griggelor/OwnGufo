@@ -35,6 +35,12 @@ def exercise(folder):
                     code, output = invoke("--memory-check")
                     if code not in (0,2) or b"event=memory_preflight" not in output:
                         raise ValueError("No Windows preflight in installed adapter")
+                    if b"strict_allocator=" + str(int(native)).encode() not in output:
+                        raise ValueError("Wrong strict allocator capability")
+                    wave69 = info.get("native_generation") == 69
+                    for feature in (b"nano_wait_check=", b"qwen_need="):
+                        if feature + str(int(wave69)).encode() not in output:
+                            raise ValueError("Incorrect G69 capabilities")
                     if (code == 0) != (b"result=pass" in output):
                         raise ValueError("Wrong admission result")
                     if (b"verified_switch=1" in output) is False:

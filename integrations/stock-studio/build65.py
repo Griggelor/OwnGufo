@@ -1,4 +1,4 @@
-"""Build the standalone G67 adapter. Use assemble67.py for the fixed CI engine."""
+"""Build the standalone G69 adapter. Use assemble67.py for the fixed CI engine."""
 from __future__ import annotations
 
 import argparse
@@ -74,7 +74,7 @@ def windows_probe(adapter, work):
     shutil.copytree(a / "runtime", case / "runtime")
     shutil.copyfile(HERE / "fake_backend.py", case / "runtime/fake_backend.py")
     compile_host(case / "gufo/gufo.exe", work, True)
-    for option, marker in (("--version", b"G67"), ("--help", b"--reasoning-effort")):
+    for option, marker in (("--version", b"G69"), ("--help", b"--reasoning-effort")):
         data = subprocess.check_output([a / HOSTS[0], option], timeout=30, cwd=case)
         if marker not in data:
             raise RuntimeError("Unexpected launcher output")
@@ -85,7 +85,7 @@ def windows_probe(adapter, work):
         if bad.returncode != 2 or b"PRIVATE_SENTINEL" in output or not all(
                 key in output for key in (b"--gufo-native-loading", b"--gpu-layers", b"--port", b"--reasoning")):
             raise RuntimeError("Bad packaged preflight " + host)
-        print("G67 preflight PASS", host)
+        print("G69 preflight PASS", host)
     subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", "test_bridge"], cwd=HERE,
                    env=dict(os.environ, TEST_G63_PACKED=str(a)), timeout=180, check=True)
 
@@ -108,7 +108,7 @@ def write_checked(root, target):
             with z.open(name) as part:
                 if hashlib.file_digest(part, "sha256").hexdigest() != sha:
                     raise ValueError("Bad packed file: " + name)
-    print("G67 verified", target.name, len(entries), target.stat().st_size, digest(target), flush=True)
+    print("G69 verified", target.name, len(entries), target.stat().st_size, digest(target), flush=True)
 
 
 def build(work, target, old=None, engine=None, revision=None):
@@ -143,7 +143,7 @@ def build(work, target, old=None, engine=None, revision=None):
             if files != set(hashes(home)):
                 raise ValueError("Incomplete Gufo distribution")
     rev = revision or subprocess.check_output(["git","rev-parse","HEAD"], cwd=HERE, text=True).strip()
-    info = dict(adapter="G67", source=rev, runtime_sha256=PY_SHA, host_source="G64" if old else "MSVC",
+    info = dict(adapter="G69", source=rev, runtime_sha256=PY_SHA, host_source="G64" if old else "MSVC",
                 engine="gufo-org/gufo v0.45.0" if engine else None, engine_zip_sha256=GUFO_ZIP if engine else None,
                 sha256=hashes(root))
     (root/"manifest.json").write_text(json.dumps(info, indent=2), encoding="utf-8")

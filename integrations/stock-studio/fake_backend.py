@@ -61,6 +61,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"bad": True}, 500)
             if body.get("seed") == 10:
                 return self.send({"error": {"code": "test_rejection"}}, 422)
+            seed = body.get("seed")
+            if seed in (69, 70, 71, 72):
+                assert mode == "mtp"
+                if seed >= 71:
+                    assert getattr(self.server, "failed_step", None) == seed - 2
+                    self.server.failed_step = None
+                    return self.send(body)
+                if getattr(self.server, "failed_step", None) is not None:
+                    self.server.failed_step = "replayed"
+                    return self.send({"error": "unexpected retry"}, 409)
+                self.server.failed_step = seed
+                error = json.dumps({"error": {"message": "synthetic GPU wait", "type": "server_error",
+                                               "code": "test_step_failed"}}, separators=(",", ":")).encode()
+                streaming = body.get("stream")
+                self.send_response(200 if streaming else 500)
+                self.send_header("Content-Type", "text/event-stream" if streaming else "application/json")
+                self.send_header("X-Request-ID", f"fake-{seed}")
+                self.end_headers()
+                if streaming:
+                    self.wfile.write(b'data: {"choices":[{"index":0,"delta":{"content":"partial"}}]}\n\n')
+                    self.wfile.flush()
+                    self.wfile.write(b"data: " + error + b"\n\ndata: [DONE]\n\n")
+                else:
+                    self.wfile.write(error)
+                return
             if not body.get("stream"):
                 return self.send(body)
             assert body["stream_options"] == {"include_usage": True}

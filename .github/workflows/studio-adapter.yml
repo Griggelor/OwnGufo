@@ -30,12 +30,12 @@ jobs:
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          python -B -u integrations/stock-studio/build65.py staging OwnGufo-Adapter-G67.zip
+          python -B -u integrations/stock-studio/build65.py staging OwnGufo-Adapter-G69.zip
           if errorlevel 1 exit /b 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: OwnGufo-Adapter-G67
-          path: OwnGufo-Adapter-G67.zip
+          name: OwnGufo-Adapter-G69
+          path: OwnGufo-Adapter-G69.zip
           if-no-files-found: error
           retention-days: 30
       - name: Verify the selected Windows bundle against the pinned source
@@ -54,7 +54,16 @@ jobs:
             repo=$GITHUB_REPOSITORY
             expected=OwnGufo-G68-db9b741c
             overlay=$source
-            gh api "repos/$repo/actions/runs/$run" --jq '.conclusion' | grep -Fx success
+            generation=$(jq -r '.generation // 68' "$pin")
+            if [[ "$generation" == 69 ]]; then
+              expected=OwnGufo-G69-fbb2a8cb
+              overlay=69:$source
+            else
+              [[ "$generation" == 68 ]]
+            fi
+            gh api "repos/$repo/actions/runs/$run" | jq -e --arg src "$source" --arg g "$generation" '
+              .conclusion == "success" and .head_branch == "studio" and .head_sha == $src and
+              .path == (".github/workflows/studio-g" + $g + ".yml")'
           else
             repo=gufo-org/gufo
             expected=Gufo-ci-db9b741c
@@ -80,7 +89,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G67.zip engine.zip final OwnGufo-Windows-x64.zip $env:GITHUB_SHA $env:DIGEST $env:OVERLAY
+          python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G69.zip engine.zip final OwnGufo-Windows-x64.zip $env:GITHUB_SHA $env:DIGEST $env:OVERLAY
           if ($LASTEXITCODE) { throw 'assembly failed' }
           python -m zipfile -e OwnGufo-Windows-x64.zip 'fresh package'
           if ($LASTEXITCODE) { throw 'extraction failed' }
@@ -90,7 +99,7 @@ jobs:
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           foreach ($starter in 'llama-server.exe','Gufo-Direct.exe') {
             $v = & ".\Adapter\$starter" --version
-            if ($LASTEXITCODE -or "$v" -notmatch "G67.*$env:EXPECTED") { throw "identity failed $v" }
+            if ($LASTEXITCODE -or "$v" -notmatch "G69.*$env:EXPECTED") { throw "identity failed $v" }
             Write-Host $v
           }
           $text = & .\gufo\gufo.exe serve --no-download llm --help 2>&1 | Out-String
@@ -101,7 +110,7 @@ jobs:
           Write-Host 'Native serve CLI PASS'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: OwnGufo-G67-${{ env.EXPECTED }}-Windows-x64
+          name: OwnGufo-G69-${{ env.EXPECTED }}-Windows-x64
           path: OwnGufo-Windows-x64.zip
           if-no-files-found: error
           compression-level: 0

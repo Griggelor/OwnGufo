@@ -211,6 +211,32 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(calls[0]["function"]["name"], "mock-update")
             self.assertEqual(json.loads("".join(c["function"]["arguments"] for c in calls)), ARGS)
 
+    def test_nano_backend_errors_and_next_request(self):
+        error = (b'{"error":{"message":"synthetic GPU wait","type":"server_error",'
+                 b'"code":"test_step_failed"}}')
+        stream = (b'data: {"choices":[{"index":0,"delta":{"content":"partial"}}]}\n\n'
+                  b'data: ' + error + b'\n\ndata: [DONE]\n\n')
+        with launch(profile=g.PROFILES[0]) as port:
+            for seed, code, mime, expected in ((69, 500, "application/json", error),
+                                                (70, 200, "text/event-stream", stream)):
+                with self.subTest(seed=seed):
+                    conn = http.client.HTTPConnection(b.HOST, port, timeout=5)
+                    try:
+                        conn.request("POST", b.CHAT, b.encode(dict(BODY, seed=seed, stream=seed == 70)), AUTH)
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, code)
+                        self.assertEqual(response.getheader("Content-Type"), mime)
+                        self.assertEqual(response.getheader("X-Request-ID"), f"fake-{seed}")
+                        self.assertEqual(response.read(), expected)
+                    finally:
+                        conn.close()
+                    # The synthetic backend checks that this follows the fault
+                    # in the same child, with no hidden replay of the failed POST.
+                    next_body = dict(BODY, seed=seed+2, stream=False)
+                    status, raw = fetch(port, b.CHAT, next_body)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(json.loads(raw), next_body)
+
     def test_cpu_intervals(self):
         from unittest.mock import patch
         with patch.object(b, "note") as log, patch.object(b, "cpu_snapshot") as sample:

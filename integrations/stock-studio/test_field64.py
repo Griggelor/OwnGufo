@@ -78,3 +78,62 @@ class FieldMetrics(unittest.TestCase):
         self.assertFalse(summarize([row.format(100, 5, 4, 100)])["high_route_wait_full_cache"])
         self.assertIsNone(summarize([])["high_route_wait_full_cache"])
         self.assertEqual(summarize([row.format(100, 50, 49, 100)])["actual_placement"], "stream")
+
+    def test_need_signed_difference_optional_calibration_and_privacy(self):
+        line = ("[INFO] [server] event=model_need kind=llm announced_mib=63300 held_mib=63250 "
+                "difference_mib=-50 weights_mib=51000 managed_mib=0 buffers_mib=9300 "
+                "state_mib=3000 host_mib=10 growth_mib=5 flexible_mib=2400")
+        result = summarize([line + " error_mib=0 model=secret error_bytes=7",
+                            line.replace("63250", "63308").replace("-50", "8"),
+                            "event=model_need kind=secret announced_mib=123",
+                            "event=model_need kind=llm host_mib=-100 error_mib=secret difference_mib=4.5"])
+        first, second, malformed = result["model_needs"]
+        self.assertEqual(first, dict(kind="llm", announced_mib=63300, held_mib=63250,
+                                    difference_mib=-50, weights_mib=51000, managed_mib=0,
+                                    buffers_mib=9300, state_mib=3000, host_mib=10,
+                                    growth_mib=5, flexible_mib=2400, error_mib=0))
+        self.assertNotIn("error_mib", second)
+        self.assertEqual(second["difference_mib"], 8)
+        self.assertEqual(malformed, {"kind":"llm"})
+        self.assertNotIn("secret", json.dumps(result))
+        self.assertEqual(result["chat_run_status"], "unknown")
+
+    def test_gpu_wait_is_step_scoped_and_never_joins_adjacent_requests(self):
+        wait = "[ERROR] [nemochonk] event=gpu_wait_gave_up: blocks of a launch did not run in time secret"
+        good = ("request=secret event=completed method=POST path=/v1/chat/completions "
+                "status=200 outcome=completed generated_tokens=42 finish=stop")
+        bad = good.replace("secret", "private").replace("completed generated", "stream_error generated")
+        for rows in ([good, wait, bad], [wait, bad, good], [bad, wait, good]):
+            result = summarize(rows)
+            self.assertEqual(result["chats"], [{"stopped":True,"generated_tokens":42}])
+            self.assertEqual(result["gpu_wait_gave_up"], 1)
+            self.assertEqual(result["chat_failures"], 1)
+            self.assertEqual(result["chat_run_status"], "failed")
+            self.assertNotRegex(json.dumps(result), "secret|private")
+        self.assertEqual(summarize([wait])["chat_run_status"], "failed")
+        self.assertEqual(summarize([good, wait])["chat_run_status"], "failed")
+        self.assertEqual(summarize([good])["chat_run_status"], "completed")
+        self.assertEqual(summarize(["event=gpu_wait_gave_up_extra"])["gpu_wait_gave_up"], 0)
+
+    def test_http_success_cannot_mask_failed_or_incomplete_generation(self):
+        prefix = "event=completed method=POST path=/v1/chat/completions "
+        for suffix in ("status=503 outcome=completed", "status=200 outcome=stream_error finish=stop",
+                       "status=200 outcome=disconnected finish=stop", "status=200 finish=cancelled",
+                       "status=200 finish=error", "status=200 finish=stop error_code=private",
+                       "status=200 outcome=stream_error outcome=completed finish=stop"):
+            with self.subTest(suffix=suffix):
+                data = summarize([prefix + suffix])
+                self.assertEqual(data["chats"], [])
+                self.assertEqual(data["chat_run_status"], "failed")
+                self.assertNotIn("private", json.dumps(data))
+        for suffix in ("status=200", "status=200 outcome=completed finish=length", "status=200 finish=stop"):
+            self.assertEqual(summarize([prefix + suffix])["chat_run_status"], "incomplete")
+
+    def test_prior_completion_cannot_mask_guard_stop_or_truncated_log(self):
+        good = "event=completed path=/v1/chat/completions status=200 outcome=completed finish=stop"
+        start = "event=chat_options temperature=1@props"
+        for rows, expected in (([good, start], "incomplete"),
+                               ([start, good, start], "incomplete"),
+                               ([start, good, start, good], "completed"),
+                               ([good, "event=memory_stop phase=idle reason=shared"], "failed")):
+            self.assertEqual(summarize(rows)["chat_run_status"], expected)

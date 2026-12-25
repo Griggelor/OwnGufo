@@ -22,7 +22,7 @@ from adapter_config import (EFFORTS, engine_home, identity, memory_options,
                             request_settings, safe_build, queue_policy, verify_version, FIXED_LABEL, EngineMismatch)
 from memory_watch import monitor
 from policy67 import configure
-from adapter_config import STOCK67, NATIVE68
+from adapter_config import PINNED, NATIVES, NATIVE69
 from budget67 import plan67, require67
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
@@ -33,7 +33,7 @@ LIMIT = 128 * 1024 * 1024
 GETS = {"/props", "/slots", "/v1/slots", "/models", "/v1/models", "/ready"}
 POSTS = {CHAT, COUNT, "/apply-template", "/tokenize", "/completion",
          "/v1/completions", "/v1/responses", "/v1/responses/input_tokens"}
-HELP = """Gufo Studio adapter G67 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
+HELP = """Gufo Studio adapter G69 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
 -m, --model FILE             first split
 -c, --ctx-size N             total context (0 selects 262144)
 --port PORT                  Studio loopback port
@@ -56,18 +56,18 @@ HELP = """Gufo Studio adapter G67 for Nano, Flash-Next and Qwen4 GGUF (one GPU a
 --cache-reserve-mib N        host reserve in MiB, pair with explicit cap
 --cache-ram N                Studio MiB alias, auto uses profile default, 0 disables checkpoints
 --expert-mode MODE           auto, resident or stream for supported Nano engines
---strict-vram                require pinned G68 allocator, Windows preflight and runtime guard
+--strict-vram                require pinned native allocator, Windows preflight and runtime guard
 --memory-check               inspect strict Nano capacity without launching Gufo
 --no-context-shift           accepted, native Gufo owns context handling
 --list-devices               query HIP runtime
 --direct                     native Gufo control, port 8091 by default
 --version                    show adapter version
 """
-VERSION = "version: Gufo Studio G67, MTP, DFlash2 and vision"
+VERSION = "version: Gufo Studio G69, MTP, DFlash2 and vision"
 
 
 def note(message):
-    print("G67 " + message, file=sys.stderr, flush=True)
+    print("G69 " + message, file=sys.stderr, flush=True)
 
 
 def parse(argv, *, require_model=False):
@@ -325,7 +325,7 @@ def watch_cancel(sock, upstream, done):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG67"
+    server_version = "GufoStudioG69"
     protocol_version = "HTTP/1.1"
     pair = None
 
@@ -624,7 +624,10 @@ def main(argv, home, direct=False):
         raise ValueError("Missing packaged gufo.exe")
     label, digest = identity(home)
     args.engine_label = label
-    args.memory_guard = label in (STOCK67, NATIVE68)
+    args.memory_guard = label in PINNED
+    note(f"event=engine_capabilities strict_allocator={int(label in NATIVES)} "
+         f"nano_wait_check={int(label == NATIVE69)} qwen_need={int(label == NATIVE69)} "
+         f"attention_update={int(label in PINNED)}")
     if args.memory_guard:
         note("event=memory_guard ram_floor_mib=8192 commit_floor_mib=8192 shared_stop_mib=4096")
     args.prepared_ids = label == "OwnGufo-G64"
@@ -645,10 +648,10 @@ def main(argv, home, direct=False):
         env["OWNGUFO_STRICT_VRAM"] = "1"
     note(queue_policy(label, parts.profile.name, parts.mode, args.nano_queues, env))
     if label == "Gufo-v0.45.0" and parts.profile.name == "gufo-nano" and args.nano_queues == "auto":
-        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G67 engine or 0.44.0.")
+        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G69 engine or 0.44.0.")
     def build(port):
         cmd = command(exe, parts, port, args.alias, args.ctx_size)
-        if label in ("Gufo-v0.45.0", FIXED_LABEL, STOCK67, NATIVE68):
+        if label in ("Gufo-v0.45.0", FIXED_LABEL, *PINNED):
             cmd.insert(2, "--no-download")
         return cmd + extra
     if args.spec_default:

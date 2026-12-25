@@ -1,15 +1,17 @@
 """Offline assembly of the two pinned Windows Actions inputs. Only the inner adapter ZIP is used."""
 from pathlib import Path
 import json
+import re
 import shutil
 import sys
 from zipfile import ZipFile
 
-from adapter_config import STOCK_SHA
+from adapter_config import STOCK_SHA, NATIVE_MARKERS, WAVE69
 from build65 import HOSTS, MODULES, PY_SHA, digest, hashes, write_checked
 from pack_gufo import package_gufo
 
 UPSTREAM = "db9b741ccb37098e477e6093410e9ef6f51df41e"
+UPSTREAM69 = "fbb2a8cbff2c55736bdd16848766d9540a48b1d0"
 STOCK_ZIP = "491e950b19f28b01ac636b0fcf92fe73115e76fdda30e3d99463e71fd022abd9"
 
 
@@ -25,8 +27,10 @@ def stage_engine(archive, root, engine_sha, native):
     if native:
         binary = exe.read_bytes()
         require(engine_sha != STOCK_ZIP and digest(exe) != STOCK_SHA and
-                all(x in binary for x in (b"OWNGUFO_STRICT_VRAM", b"event=nano_upload", b"event=strict_vram")),
+                all(x in binary for x in NATIVE_MARKERS),
                 "Native allocator or upload marker missing")
+        require(all((x in binary) == (native == 69) for x in WAVE69),
+                "Wrong generation of native overlay")
     else:
         require(engine_sha == STOCK_ZIP and digest(exe) == STOCK_SHA, "Unexpected upstream engine")
     manifest = home / "bundle-manifest.txt"
@@ -56,14 +60,18 @@ def stage_engine(archive, root, engine_sha, native):
 
 
 def assemble(adapter, engine, root, target, source, engine_sha, native_source):
-    native = native_source != "stock"
+    native = 0
+    if native_source != "stock":
+        require(re.fullmatch(r"(?:69:)?[0-9a-f]{40}", native_source), "Bad overlay revision")
+        native = 69 if native_source.startswith("69:") else 68
+        native_source = native_source.removeprefix("69:")
     root.mkdir(exist_ok=False, parents=True)
     # Adapter produced in this job or supplied by verified artifact digest.
     with ZipFile(adapter) as z:
         z.extractall(root)
     manifest = root / "manifest.json"
     info = json.loads(manifest.read_bytes())
-    require(info["adapter"] == "G67" and info["source"] == source and
+    require(info["adapter"] == "G69" and info["source"] == source and
             info["runtime_sha256"] == PY_SHA and info["engine"] is None and
             info["sha256"] == hashes(root), "Bad adapter manifest")
     a = root / "Adapter"
@@ -77,7 +85,8 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
     exe_sha = digest(root / "gufo/gufo.exe")
     if native:
         (a / "runtime/native68.sha256").write_text(exe_sha, encoding="ascii")
-    info.update(adapter_zip_sha256=digest(adapter), engine="gufo-org/gufo CI " + UPSTREAM,
+    info.update(adapter_zip_sha256=digest(adapter), engine="gufo-org/gufo CI " + (UPSTREAM69 if native == 69 else UPSTREAM),
+                native_generation=native or None,
                 native_overlay=native_source if native else None, engine_zip_sha256=engine_sha,
                 engine_exe_sha256=exe_sha, sha256=hashes(root))
     manifest.write_text(json.dumps(info, indent=2), encoding="utf-8")

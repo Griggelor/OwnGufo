@@ -32,3 +32,11 @@ jobs:
           path: clean-upstream
           persist-credentials: false
       - run: python3 -B integrations/stock-studio/checks/native68_test.py clean-upstream
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: gufo-org/gufo
+          ref: fbb2a8cbff2c55736bdd16848766d9540a48b1d0
+          path: clean-g69
+          persist-credentials: false
+      - run: python3 -B integrations/stock-studio/checks/native69_test.py clean-g69
+      - run: python3 -B integrations/stock-studio/checks/wait69_test.py clean-g69

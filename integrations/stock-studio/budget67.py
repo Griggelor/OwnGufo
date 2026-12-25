@@ -55,7 +55,15 @@ def _estimate(parts, context):
                           field64_kv_adjusted_bytes=94581*MIB - delta,
                           field64_target_kv_delta_bytes=abs(delta),
                           field64_delta_is_saving=int(delta > 0))
-    # Qwen4 geometry and workspace have not been calibrated for these profiles.
+    elif (parts.profile.name == "gufo-qwen4-q4" and parts.mode == "mtp"
+          and 8192 <= context <= 131072
+          and sizes == [24719106144, 11520258240, 2006805984, 902822144]):
+        # #2560, Q4 MTP with vision only. Sizes from the pinned models.lock.
+        # This is an early rejection screen, not an estimate of resident bytes.
+        # Allow all files plus our 16 GiB staging margin. Native G69 separately
+        # checks the counted tensors, scratch, context growth and pinned host.
+        fields.update(qwen_size_match=1, workspace_est_bytes=16384*MIB,
+                      gpu_est_bytes=sum(sizes) + 16384*MIB)
     return fields
 
 
@@ -183,7 +191,7 @@ def require67(args, parts, note):
     host_need = args.cache_ram_mib*MIB + max(HOST_RESERVE, (args.cache_reserve_mib or 0)*MIB)
     # Invert only the same monotone estimate. Never change the actual request.
     max_ctx = None
-    if local is not None and dedicated is not None:
+    if parts.profile.name == "gufo-nano" and local is not None and dedicated is not None:
         room = min(local, dedicated) - GPU_RESERVE
         fixed = fields["files_bytes"] + fields["workspace_est_bytes"] + 1024*MIB
         max_ctx = 0 if room < 77746*MIB else max(0, min(262144, (room-fixed)//12288))

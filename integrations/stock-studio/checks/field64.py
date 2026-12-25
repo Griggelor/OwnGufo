@@ -22,8 +22,24 @@ def counters(fields, keys):
     return result
 
 
+def model_need(fields):
+    # Gufo #2560 reports whole MiB. error_mib is an optional historical
+    # measurement for this setup, never a bound or a placement guarantee.
+    row = {"kind": "llm"}
+    for key in ("announced_mib", "held_mib", "weights_mib", "managed_mib", "buffers_mib",
+                "state_mib", "host_mib", "growth_mib", "flexible_mib", "error_mib", "difference_mib"):
+        value = fields.get(key, "")
+        pattern = r"-?[0-9]{1,14}" if key == "difference_mib" else r"[0-9]{1,14}"
+        if re.fullmatch(pattern, value):
+            row[key] = int(value)
+    return row
+
+
 def summarize(lines):
     placements, chats, errors, stats = [], [], {}, []
+    model_needs = []
+    gpu_wait_gave_up = chat_failures = pending = 0
+    incomplete = False
     cpu = []
     short = prepared = count_only = 0
     memory, plans, options = {}, [], []
@@ -41,28 +57,37 @@ def summarize(lines):
                 placement_evidence.add("stream")
         if "event=" not in line:
             continue
-        f = dict(re.findall(r"(?:^|\s)([a-z_]+)=(\S+)", line))
+        pairs = re.findall(r"(?:^|\s)([a-z_]+)=(\S*)", line)
+        f = dict(pairs)
         event = f.get("event")
-        if event == "memory" and f.get("phase") in ("load","ready","prepare","chat","idle","direct"):
+        if any(k == "event" and v in ("gpu_wait_gave_up:", "gpu_wait_gave_up") for k, v in pairs):
+            # Nano emits no request identifier. A step may affect several
+            # requests. Never attach the fault to an adjacent HTTP line.
+            gpu_wait_gave_up += 1
+        elif event == "model_need" and f.get("kind") == "llm":
+            model_needs.append(model_need(f))
+        elif event == "memory" and f.get("phase") in ("load","ready","prepare","chat","idle","direct"):
             bucket = memory.setdefault(f["phase"], {"logged_samples": 0})
             bucket["logged_samples"] += 1
             for key, v in counters(f, " ".join(memory_fields)).items():
                 minimize = key in memory_fields[:2]
                 tag = ("min_" if minimize else "max_") + key
                 bucket[tag] = (min if minimize else max)(v, bucket.get(tag,v))
-        elif event in ("memory_preflight","nano_upload","placement_request","strict_vram",
+        elif event == "engine_capabilities":
+            safety.append(dict(event=event, **counters(f, "strict_allocator nano_wait_check qwen_need attention_update")))
+        elif event in ("memory_preflight","qwen_plan","nano_upload","placement_request","strict_vram",
                        "memory_guard","memory_stop","side_stream","backing_host_pages"):
-            row = counters(f, "trunk_bytes mtp_bytes bytes status hip_free hip_dedicated_free local_free "
+            row = counters(f, "trunk_bytes mtp_bytes gpu_bytes host_bytes bytes status hip_free hip_dedicated_free local_free "
                            "usable host_free segment_bytes strict verified_switch offline stream "
                            "dedicated_free_bytes dxgi_local_free_bytes ram_free_bytes commit_free_bytes "
                            "gpu_required_bytes host_required_bytes gpu_est_context_limit ram_floor_mib commit_floor_mib shared_stop_mib")
             for key, allowed in (
                 ("allocator", ("device",)), ("result", ("pass","blocked","device","allow","deny","failed")),
-                ("phase", ("load","ready","prepare","chat","idle","direct","weight_plan","weights","pages",
+                ("phase", ("qwen_plan","load","ready","prepare","chat","idle","direct","weight_plan","weights","pages",
                            "snapshot","device","AllocateManaged","AllocateDevice","AllocateDeviceOrManaged")),
                 ("mode", ("auto","stream","resident")),
                 ("reason", ("host_unknown","gpu_unknown","device","ram","commit","shared","monitor",
-                            "unknown","within_estimate","unknown_plan"))):
+                            "host","drafter_size","overflow","invalid_plan","unknown","within_estimate","unknown_plan"))):
                 if f.get(key) in allowed:
                     row[key] = f[key]
             if f.get("concurrent") in ("true", "false", "false:"):
@@ -76,13 +101,15 @@ def summarize(lines):
                 placement_evidence.add("resident")
             safety.append(dict(event=event, **row))
         elif event == "memory_plan":
-            plan = counters(f, "context slots checkpoint_bytes reserve_bytes target_kv_index_gib speculative_region_gib flash_hold weights_bytes draft_bytes vision_bytes files_bytes gpu_est_bytes gpu_reserve_bytes offline_only field64_size_match field64_load_mib field64_kv_adjusted_bytes field64_target_kv_delta_bytes field64_delta_is_saving")
+            plan = counters(f, "context slots checkpoint_bytes reserve_bytes target_kv_index_gib speculative_region_gib flash_hold weights_bytes draft_bytes vision_bytes files_bytes gpu_est_bytes gpu_reserve_bytes qwen_size_match offline_only field64_size_match field64_load_mib field64_kv_adjusted_bytes field64_target_kv_delta_bytes field64_delta_is_saving")
             if f.get("checkpoint_bytes") == "off":
                 plan["checkpoint_bytes"] = "off"
             if f.get("draft") in ("mtp","dflash2"):
                 plan["draft"] = f["draft"]
             plans.append(plan)
         elif event == "chat_options":
+            # One adapter log, one slot. Direct mode has no options lines.
+            pending += 1
             row = {}
             for key in ("temperature","top_k","top_p","min_p","presence_penalty","frequency_penalty",
                         "repeat_penalty","reasoning_budget_tokens","thinking_budget_tokens"):
@@ -138,8 +165,24 @@ def summarize(lines):
                 key = (path if path in ("/apply-template", "/tokenize", "/v1/chat/completions",
                                         "/v1/chat/completions/input_tokens") else "other") + " " + str(code)
                 errors[key] = errors.get(key, 0) + 1
-            if path != "/v1/chat/completions" or code != 200:
+            if path != "/v1/chat/completions":
                 continue
+            pending = max(0, pending - 1)
+            # A stream can already have committed status 200 before a fault.
+            # Accept evidence only from this completion, without logging IDs.
+            markers = [k for k, _ in pairs if k in ("event","path","status","outcome","finish")]
+            if (code >= 400 or "error_code" in f or len(markers) != len(set(markers))
+                    or f.get("outcome") in ("stream_error", "disconnected")
+                    or f.get("finish") in ("cancelled", "error")):
+                chat_failures += 1
+                continue
+            if (f.get("status") != "200" or f.get("outcome", "completed") != "completed"
+                    or f.get("finish") not in ("stop", "stop_sequence", "length", "tool_calls")):
+                incomplete = True
+                continue
+            # Retain legacy HTTP measurements and truncated output separately
+            # from positive evidence that every observed chat finished.
+            incomplete |= "outcome" not in f or f["finish"] == "length"
             row = counters(f, PERFORMANCE)
             row["stopped"] = f.get("finish") == "stop"
             if row.get("duration_ms") and row.get("generated_tokens"):
@@ -147,7 +190,13 @@ def summarize(lines):
                 if row.get("draft_rounds"):
                     row["output_per_round"] = round(row["generated_tokens"] / row["draft_rounds"], 3)
             chats.append(row)
-    result = dict(safety=safety, placements=placements, cpu=cpu, http_errors=errors, chats=chats, speed_lines=short,
+    guard_failed = any(row["event"] == "memory_stop" or row.get("result") in ("blocked", "deny", "failed")
+                       for row in safety)
+    status = ("failed" if gpu_wait_gave_up or chat_failures or guard_failed else
+              "incomplete" if incomplete or pending else "completed" if chats else "unknown")
+    result = dict(model_needs=model_needs, gpu_wait_gave_up=gpu_wait_gave_up,
+                  chat_failures=chat_failures, chat_run_status=status,
+                  safety=safety, placements=placements, cpu=cpu, http_errors=errors, chats=chats, speed_lines=short,
                   prepared_counts=prepared, stock_counts=count_only, expert_intervals=len(stats),
                   memory_logged=memory, memory_plans=plans, chat_options=options,
                   actual_placement=next(iter(placement_evidence)) if len(placement_evidence) == 1 else "unknown",
