@@ -1,0 +1,17 @@
+name: OwnGufo G68 native
+on:
+  push:
+    branches: [studio]
+    paths:
+      - '.github/workflows/studio-g68.yml'
+      - '.github/workflows/windows-g68.yml'
+      - 'integrations/stock-studio/native68/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    uses: ./.github/workflows/windows-g68.yml
+    with:
+      part: bundle
