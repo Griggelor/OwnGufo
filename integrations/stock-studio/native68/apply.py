@@ -60,6 +60,17 @@ def transform(name, src):
     if (strict68::Enabled()) return strict68::Device(pointer, bytes, "weights");
     if (placement_ == Placement::kMalloc)""")
         return once(src, "  Placement placement_;", "  bool admitted_;\n  Placement placement_;")
+    if name.endswith("/nemochonk_engine.cpp"):
+        src = once(src, "    WeightLoader L(*e->reader_, e->stream_);",
+                   """    if (::gufo::hip::strict68::Enabled() && stream)
+      throw std::runtime_error("Strict VRAM requires resident Nano experts");
+    WeightLoader L(*e->reader_, e->stream_);""")
+        src = once(src, "      M.Finish();", r'''      M.Finish();
+      if (::gufo::hip::strict68::Enabled()) {
+        std::fprintf(stderr, "event=nano_upload allocator=device stream=0 trunk_bytes=%llu mtp_bytes=%llu\n",
+                     static_cast<unsigned long long>(e->weight_bytes_),
+                     static_cast<unsigned long long>(e->mtp_bytes_));
+      }''')
     _, mallocs, creates = FILES[name]
     if src.count("hipMalloc(") != mallocs or src.count("hipMemCreate(") != creates:
         raise ValueError(name)
@@ -71,8 +82,9 @@ def transform(name, src):
     else:
         pos = src.index("\n", src.index("#include ")) + 1
         src = src[:pos] + include + src[pos:]
+    context = "true" if name.endswith("/state_page_pool.cpp") else "false"
     return (src.replace("hipMalloc(", "::gufo::hip::strict68::Device(")
-               .replace("hipMemCreate(", "::gufo::hip::strict68::Pages("))
+               .replace("hipMemCreate(", f"::gufo::hip::strict68::Pages<{context}>("))
 
 
 def apply(root):

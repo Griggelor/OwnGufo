@@ -56,7 +56,7 @@ struct Gate {
     const bool hip_ok = hipMemGetInfo(&free, &total) == hipSuccess;
     const auto local = QueryDeviceLocalBudget();
     const auto host = platform::QueryHostMemory();
-    if (!hip_ok || !local || !host || !local->dedicated_bytes) {
+    if (!hip_ok || total == 0 || free > total || !local || !host || !local->dedicated_bytes) {
       std::fprintf(stderr, "event=strict_vram phase=%s result=deny reason=unknown "
                    "hip=%d dxgi=%d dedicated=%d host=%d\n", phase, int(hip_ok),
                    int(bool(local)), int(local && local->dedicated_bytes), int(bool(host)));
@@ -64,15 +64,18 @@ struct Gate {
     }
     const Bytes available = Remaining(
         std::min(local->budget_bytes, local->dedicated_bytes), local->usage_bytes);
-    const Bytes raw = std::min<Bytes>(free, available);
+    // HIP's heap can include shared system RAM above the firmware carve-out.
+    const Bytes dedicated = DedicatedFreeBytes(free, total, local->dedicated_bytes);
+    const Bytes raw = std::min(dedicated, available);
     const Bytes usable = page ? raw : mem::LessOutstanding(raw);
     const bool ok = host->available_bytes >= kHostFloor &&
                     HeapFitsAboveReserve(usable, bytes);
     if (!announced || !ok || plan || bytes >= (1ull << 30)) {
       std::fprintf(stderr, "event=strict_vram phase=%s result=%s bytes=%llu "
-                   "hip_free=%llu local_free=%llu usable=%llu host_free=%llu\n",
+                   "hip_free=%llu hip_dedicated_free=%llu local_free=%llu usable=%llu host_free=%llu\n",
                    phase, ok ? "allow" : "deny", (unsigned long long)bytes,
-                   (unsigned long long)free, (unsigned long long)available,
+                   (unsigned long long)free, (unsigned long long)dedicated,
+                   (unsigned long long)available,
                    (unsigned long long)usable, (unsigned long long)host->available_bytes);
       announced = true;
     }
@@ -121,9 +124,9 @@ inline hipError_t Device(T** p, std::size_t bytes, const char* phase = "device")
   return Checked(phase, bytes, false, [&] { return hipMalloc(p, bytes); });
 }
 
-template<class H, class P>
+template<bool Context, class H, class P>
 inline hipError_t Pages(H* handle, std::size_t bytes, P* props, unsigned flags) {
-  return Checked("pages", bytes, true, [&] {
+  return Checked("pages", bytes, Context, [&] {
     return hipMemCreate(handle, bytes, props, flags);
   });
 }
