@@ -10,7 +10,8 @@ NATIVE69 = "OwnGufo-G69-fbb2a8cb"
 NATIVE70 = "OwnGufo-G70-cb2674bb"
 NATIVE71 = "OwnGufo-G71-3eeeacf6"
 NATIVE72 = "OwnGufo-G72-9f626137"
-CAPACITY = (NATIVE71, NATIVE72)
+NATIVE73 = "OwnGufo-G73-4da5cd87"
+CAPACITY = (NATIVE71, NATIVE72, NATIVE73)
 COUNTED = (NATIVE69, NATIVE70, *CAPACITY)
 NATIVES = (NATIVE68, *COUNTED)
 PINNED = (STOCK67, *NATIVES)
@@ -22,6 +23,9 @@ WAVE71 = (b"event=capacity_plan", b"Strict Nano requires the serving memory plan
 WAVE72 = (b"event=nano_lookup hit=1", b"event=nano_mtp source=top", b"event=nano_mtp source=lanes",
           b"event=nano_vision encoded=", b"later_bytes=%llu")
 STRICT72 = NATIVE_MARKERS + WAVE69 + WAVE70 + WAVE71 + WAVE72
+WAVE73 = (b"event=nano_drafts", b"event=nano_prefill", b"event=nano_wide", b"event=nano_wait",
+          b"event=nano_head", b"OWNGUFO_TRACE73")
+STRICT73 = STRICT72 + WAVE73
 STOCK_SHA = "6043a0498399fb8598be19f737b3fa43b45bbbe6f7170c997ef44885ae0e4910"
 # Native assembly writes the verified native hash beside the adapter, never in the exchangeable engine folder.
 def native_hash():
@@ -67,52 +71,68 @@ def verify_hip71(home, generation=71):
         raise ValueError(f"Unmatched G{generation} HIP runtime. Restore the complete G{generation} package.")
 
 
-def marker_offsets(binary):
-    offsets = [binary.find(k) for k in STRICT72]
+def marker_offsets(binary, generation=72):
+    markers = {72: STRICT72, 73: STRICT73}[generation]
+    offsets = [binary.find(k) for k in markers]
     if -1 in offsets:
-        raise ValueError("Incomplete G72 engine markers")
+        raise ValueError(f"Incomplete G{generation} engine markers")
     return " ".join(map(str, offsets))
 
 
-def matches72(binary, digest):
+def _matches(binary, digest, generation, markers):
     # The package builder already found every marker. Verify its position
     # directly after hashing the executable. No cache of trusted file data.
     try:
-        index = Path(__file__).with_name("native72.index")
+        index = Path(__file__).with_name(f"native{generation}.index")
         with index.open("r", encoding="ascii") as f:
             raw = f.read(513)
     except FileNotFoundError:
         return False
     except (OSError, UnicodeError):
-        raise ValueError("Unreadable G72 engine index") from None
+        raise ValueError(f"Unreadable G{generation} engine index") from None
     if digest != native_hash():
         # A stock engine in an exchangeable gufo folder has its own policy.
         return False
     fields = raw.split()
-    if (len(raw) > 512 or len(fields) != len(STRICT72)
+    if (len(raw) > 512 or len(fields) != len(markers)
             or any(not re.fullmatch(r"[0-9]{1,12}", value) or
                    binary[int(value):int(value) + len(key)] != key
-                   for key, value in zip(STRICT72, fields))):
-        raise ValueError("Invalid G72 engine index. Restore the complete G72 package.")
+                   for key, value in zip(markers, fields))):
+        raise ValueError(f"Invalid G{generation} engine index. Restore the complete G{generation} package.")
     return True
+
+
+def matches72(binary, digest):
+    if not _matches(binary, digest, 72, STRICT72):
+        return False
+    # A truncated index must never downgrade a G73 executable to G72.
+    if any(binary.find(key) >= 0 for key in WAVE73):
+        raise ValueError("G72 engine index conflicts with G73 engine markers")
+    return True
+
+
+def matches73(binary, digest):
+    return _matches(binary, digest, 73, STRICT73)
 
 
 def identity(home):
     with (home / "gufo.exe").open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
-    label = {STOCK_SHA: STOCK67, G64: "OwnGufo-G64", UP44: "Gufo-v0.44.0", FIXED: FIXED_LABEL, UP45: "Gufo-v0.45.0"}.get(digest, "external")
-    if label == "external":
-        with (home / "gufo.exe").open("rb") as f:
+        label = {STOCK_SHA: STOCK67, G64: "OwnGufo-G64", UP44: "Gufo-v0.44.0", FIXED: FIXED_LABEL, UP45: "Gufo-v0.45.0"}.get(digest, "external")
+        if label == "external":
             if f.seek(0, 2):
                 with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as binary:
+                    if matches73(binary, digest):
+                        verify_hip71(home, 73)
+                        return NATIVE73, digest
                     if matches72(binary, digest):
                         verify_hip71(home, 72)
                         return NATIVE72, digest
                     marker = binary.find(NATIVE_MARKERS[0]) >= 0
-                    if not marker and any(binary.find(key) >= 0 for key in NATIVE_MARKERS[1:]):
+                    if not marker and any(binary.find(key) >= 0 for key in NATIVE_MARKERS[1:] + WAVE73):
                         raise ValueError("Incomplete strict allocator markers")
                     if marker and digest != native_hash():
-                        raise ValueError("Unmatched G68/G69/G70/G71/G72 engine. Restore the matching adapter and gufo folders.")
+                        raise ValueError("Unmatched G68/G69/G70/G71/G72/G73 engine. Restore the matching adapter and gufo folders.")
                     if marker:
                         if not all(binary.find(x) >= 0 for x in NATIVE_MARKERS):
                             raise ValueError("Incomplete strict allocator markers")
@@ -128,9 +148,13 @@ def identity(home):
                         current = sum(binary.find(x) >= 0 for x in WAVE72)
                         if current and (not counted or current != len(WAVE72)):
                             raise ValueError("Incomplete G72 engine markers")
-                        label = NATIVE72 if current else NATIVE71 if counted else NATIVE70 if joint else NATIVE69 if extra else NATIVE68
+                        latest = sum(binary.find(x) >= 0 for x in WAVE73)
+                        if latest and (not current or latest != len(WAVE73)):
+                            raise ValueError("Incomplete G73 engine markers")
+                        label = (NATIVE73 if latest else NATIVE72 if current else NATIVE71 if counted
+                                 else NATIVE70 if joint else NATIVE69 if extra else NATIVE68)
     if label in CAPACITY:
-        verify_hip71(home, 72 if label == NATIVE72 else 71)
+        verify_hip71(home, {NATIVE71: 71, NATIVE72: 72, NATIVE73: 73}[label])
     return label, digest
 
 

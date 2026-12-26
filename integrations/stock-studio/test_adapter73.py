@@ -1,0 +1,157 @@
+"""Model-free G73 identity, archive assembly, marker and pin validation."""
+from contextlib import redirect_stdout
+import hashlib
+from io import StringIO
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+import adapter_config as cfg
+import assemble67 as package
+from pack_gufo import PackagingError
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class Native73(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = self.home = Path(tmp.name)
+        self.exe = home / "gufo.exe"
+        self.pin = home / "native68.sha256"
+        self.index = home / "native73.index"
+        self.dll = home / "amdhip64_7.dll"
+        self.dll.write_bytes(b"runtime")
+        (home / "hip71.sha256").write_text(sha(b"runtime"), encoding="ascii")
+        self.binary = b"engine|" + b"|".join(reversed(cfg.STRICT73))
+        self.install(self.binary)
+        self.index.write_text(cfg.marker_offsets(self.binary, 73), encoding="ascii")
+        self.enterContext(patch.object(cfg, "__file__", str(home / "adapter_config.py")))
+
+    def install(self, data):
+        self.exe.write_bytes(data)
+        self.pin.write_text(sha(data), encoding="ascii")
+
+    def test_identity_index_and_scan(self):
+        self.assertIn(cfg.NATIVE73, cfg.CAPACITY)
+        self.assertIn(cfg.NATIVE73, cfg.PINNED)
+        for indexed in (True, False):
+            if not indexed:
+                self.index.unlink()
+            self.assertEqual(cfg.identity(self.home), ("OwnGufo-G73-4da5cd87", sha(self.binary)))
+            for path in (self.exe, self.pin, self.dll, self.home / "hip71.sha256"):
+                with self.subTest(path=path.name, indexed=indexed):
+                    data = path.read_bytes()
+                    path.write_bytes(data + b"x")
+                    with self.assertRaises(ValueError):
+                        cfg.identity(self.home)
+                    path.write_bytes(data)
+
+    def test_index_downgrade_and_bad_offsets(self):
+        old = cfg.marker_offsets(self.binary, 72)
+        for bad in (old, "1 " * 300, "0", "outside", self.index.read_text() + " 1"):
+            self.index.write_text(bad, encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "G73 engine index"):
+                cfg.identity(self.home)
+        self.index.unlink()
+        (self.home / "native72.index").write_text(old, encoding="ascii")
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            cfg.identity(self.home)
+
+    def test_every_marker_required_even_with_matching_hash(self):
+        self.index.unlink()
+        for key in cfg.STRICT73:
+            with self.subTest(key=key):
+                self.install(self.binary.replace(key, b""))
+                with self.assertRaisesRegex(ValueError, "Incomplete"):
+                    cfg.identity(self.home)
+
+
+class Assembly73(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.source = "a" * 40
+        self.overlay = "b" * 40
+        self.engine = self.root / "engine.zip"
+        self.adapter = self.root / "adapter.zip"
+        self.full = self.root / "full.zip"
+        self.dist = self.root / "dist"
+        src = Path(package.__file__).parent
+        stage = self.root / "stage"
+        rt = stage / "Adapter/runtime"
+        rt.mkdir(parents=True)
+        for item in package.MODULES:
+            (rt / item).write_bytes((src / item).read_bytes())
+        for item in package.LAUNCHERS:
+            (rt.parent / item).write_bytes((src / item).read_bytes())
+        for item in package.HOSTS:
+            (rt.parent / item).write_bytes(b"host")
+        info = dict(adapter="G73", engine=None, runtime_sha256=package.PY_SHA,
+                    sha256=package.hashes(stage), source=self.source)
+        with ZipFile(self.adapter, "x") as z:
+            z.writestr("manifest.json", json.dumps(info))
+            for name in info["sha256"]:
+                z.write(stage / name, name)
+        files = {path: b"x" for path in ("gufo.lib", "tests/test", "hipblaslt/a", "rocblas/a",
+                                        "npu/a", "hipblas.dll", "rocm_kpack.dll")}
+        for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
+            files["share/licenses/gufo/" + name] = b"license"
+        files["gufo.exe"] = b"|".join(cfg.STRICT73)
+        files["amdhip64_7.dll"] = b"runtime"
+        files["runtime-libraries.txt"] = b"hipblas.dll"
+        with ZipFile(self.engine, "x") as z:
+            for name, data in files.items():
+                z.writestr(name, data)
+            z.writestr("bundle-manifest.txt", "".join(f"{len(v)}\t{k}\n" for k,v in files.items()))
+        self.pin = dict(sha256=package.digest(self.engine), hip_sha256=sha(b"runtime"),
+                        source=self.overlay, generation=73, native=True)
+
+    def assemble(self, archive_sha=None):
+        original = Path.read_bytes
+        def read(path):
+            if path.name == "engine67.json":
+                return json.dumps(self.pin).encode()
+            return original(path)
+        with patch.object(Path, "read_bytes", read), redirect_stdout(StringIO()):
+            package.assemble(self.adapter, self.engine, self.dist, self.full, self.source,
+                             archive_sha or package.digest(self.engine), "73:" + self.overlay)
+
+    def test_unpack_and_recognize_assembled_zip(self):
+        self.assemble()
+        root = self.root / "unpacked"
+        with ZipFile(self.full) as z:
+            z.extractall(root)
+        info = json.loads((root / "manifest.json").read_bytes())
+        self.assertEqual(info["sha256"], package.hashes(root))
+        self.assertEqual(info["native_generation"], 73)
+        self.assertTrue(info["engine"].endswith("4da5cd873eee8af0baa9ff267770fa9ea1119518"))
+        rt = root / "Adapter/runtime"
+        self.assertTrue((rt / "native73.index").is_file())
+        with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
+            self.assertEqual(cfg.identity(root / "gufo"), (cfg.NATIVE73, info["engine_exe_sha256"]))
+
+    def test_wrong_archive_hash(self):
+        with self.assertRaisesRegex(PackagingError, "SHA-256 mismatch"):
+            self.assemble("0" * 64)
+        self.assertFalse(self.full.exists())
+
+    def test_wrong_pin(self):
+        for key, value in (("native", False), ("generation", 72), ("source", "f" * 40),
+                           ("sha256", "0" * 64), ("hip_sha256", "0" * 64)):
+            self.dist = self.root / ("bad-" + key)
+            with self.subTest(key=key), patch.dict(self.pin, {key: value}):
+                with self.assertRaisesRegex(ValueError, "Unverified G73"):
+                    self.assemble()
+                self.assertFalse(self.full.exists())
+
+    def test_new_markers_cannot_enter_legacy_package(self):
+        with self.assertRaisesRegex(ValueError, "Wrong generation"):
+            package.stage_engine(self.engine, self.dist, self.pin["sha256"], 72)

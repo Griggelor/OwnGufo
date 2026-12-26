@@ -31,12 +31,12 @@ jobs:
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          python -B -u integrations/stock-studio/build65.py staging OwnGufo-Adapter-G72.zip
+          python -B -u integrations/stock-studio/build65.py staging OwnGufo-Adapter-G73.zip
           if errorlevel 1 exit /b 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: OwnGufo-Adapter-G72
-          path: OwnGufo-Adapter-G72.zip
+          name: OwnGufo-Adapter-G73
+          path: OwnGufo-Adapter-G73.zip
           if-no-files-found: error
           retention-days: 30
       - name: Verify the selected Windows bundle against the pinned source
@@ -56,7 +56,10 @@ jobs:
             expected=OwnGufo-G68-db9b741c
             overlay=$source
             generation=$(jq -r '.generation // 68' "$pin")
-            if [[ "$generation" == 72 ]]; then
+            if [[ "$generation" == 73 ]]; then
+              expected=OwnGufo-G73-4da5cd87
+              overlay=73:$source
+            elif [[ "$generation" == 72 ]]; then
               expected=OwnGufo-G72-9f626137
               overlay=72:$source
             elif [[ "$generation" == 71 ]]; then
@@ -99,7 +102,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G72.zip engine.zip final OwnGufo-Windows-x64.zip $env:GITHUB_SHA $env:DIGEST $env:OVERLAY
+          python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G73.zip engine.zip final OwnGufo-Windows-x64.zip $env:GITHUB_SHA $env:DIGEST $env:OVERLAY
           if ($LASTEXITCODE) { throw 'assembly failed' }
           python -m zipfile -e OwnGufo-Windows-x64.zip 'fresh package'
           if ($LASTEXITCODE) { throw 'extraction failed' }
@@ -109,7 +112,7 @@ jobs:
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           foreach ($starter in 'llama-server.exe','Gufo-Direct.exe') {
             $v = & ".\Adapter\$starter" --version
-            if ($LASTEXITCODE -or "$v" -notmatch "G72.*$env:EXPECTED") { throw "identity failed $v" }
+            if ($LASTEXITCODE -or "$v" -notmatch "G73.*$env:EXPECTED") { throw "identity failed $v" }
             Write-Host $v
           }
           $text = & .\gufo\gufo.exe serve --no-download llm --help 2>&1 | Out-String
@@ -119,6 +122,7 @@ jobs:
           }
           Write-Host 'Native serve CLI PASS'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: env.EXPECTED == 'OwnGufo-G73-4da5cd87'
         with:
           name: OwnGufo-${{ env.EXPECTED }}-Windows-x64
           path: OwnGufo-Windows-x64.zip

@@ -17,7 +17,8 @@ import bridge
 import compare71 as compare
 import memory_watch
 import probe70 as probe
-from test_field70 import run72
+from test_field70 import run73
+from test_evidence73 import DRAFTS, prefill
 from test_probe70 import free_port
 
 
@@ -49,7 +50,7 @@ def serve(port, scenario):
     context = int(sys.argv[5])
     assert context in (8192, 131072)
     assert sys.argv[4:] == ["-c", str(context), "--cache-ram-mib", "0"]
-    for line in run72():
+    for line in run73():
         if context == 131072:
             line = line.replace("context=8192", "context=131072").replace("context_tokens=8192", "context_tokens=131072")
         if "event=adapter_input" in line:
@@ -114,6 +115,10 @@ def serve(port, scenario):
                 if scenario == "missing":
                     del obj["usage"]["gufo"]["prefill_tokens"]
                 print("event=nano_lookup hit=1" if scenario == "lookup_only" else "event=nano_mtp source=lanes")
+                print(prefill(5632))
+                print(prefill(369))
+                for i in range(80):
+                    print(f"event=nano_drafts source=mtp proposed={1+(i<48)} accepted={int(i<60)} us=100 expanded=0")
                 sample("chat", 100750)
                 clock.ms = 101000
                 print("event=completed method=POST path=/v1/chat/completions status=200 outcome=completed "
@@ -143,7 +148,7 @@ def serve(port, scenario):
         assert input() == "field-stop"
         adapter.drain_post()
         assert native.sent
-        print("G72 event=field_stopped")
+        print("G73 event=field_stopped")
         watch.flush_window()
         clock.ms = 166002
         watch.emit("idle", watch.extrema, summary=True)

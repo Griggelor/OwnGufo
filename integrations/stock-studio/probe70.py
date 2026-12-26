@@ -16,6 +16,7 @@ import adapter_config as config
 import smoke71
 import compare71
 import pairs72
+import long73
 from smoke71 import Stop
 from field70 import evaluate, CHAT, COUNT, CACHE_EVIDENCE, REUSE, MISSES
 from gufo_model import first_split, resolve
@@ -49,10 +50,10 @@ def select_model(*, flash=False, check=False):
     api.GetOpenFileNameW.restype = w.BOOL
     name = c.create_unicode_buffer(32768)
     d = Dialog(size=c.sizeof(Dialog), file=c.cast(name, w.LPWSTR), limit=len(name),
-               title="G72 - Nano 95B UD-Q4_K_XL (Teil 1 von 2)",
+               title="G73 - Nano 95B UD-Q4_K_XL (Teil 1 von 2)",
                filter="Nano 95B\0*Nano*00001-of-00002.gguf\0\0", index=1, flags=0x81808)
     if flash:
-        d.title = "G72 - Flash Next Offline-Plan (Teil 1 von 4)"
+        d.title = "G73 - Flash Next Offline-Plan (Teil 1 von 4)"
         d.filter = "Flash Next\0*Flash-Next*00001-of-00004.gguf\0\0"
     if check:
         return
@@ -84,9 +85,9 @@ def _interrupt(sock):
         pass
 
 
-def request(proc, port, key=None, *, body=BODY, cancel=False, count_timeout=None):
+def request(proc, port, key=None, *, body=BODY, cancel=False, count_timeout=None, long_chat=False):
     deadline = None
-    timeout = 120 if key else 2
+    timeout = (900 if long_chat else 120) if key else 2
     path = CHAT
     if count_timeout is not None:
         if not key or cancel or not 0 < count_timeout <= compare71.SECONDS:
@@ -139,8 +140,8 @@ def now_ms():
 def idle_start(lines):
     # CPython <3.13 on Windows can lag the embedded 3.14 clock by
     # one timer tick. Wait for a measured timestamp, never backdate it.
-    anchor = next((re.fullmatch(r"G72 event=chat_end unix_ms=([0-9]{1,20})", s)
-                   for s in reversed(lines) if s.startswith("G72 event=chat_end ")), None)
+    anchor = next((re.fullmatch(r"G73 event=chat_end unix_ms=([0-9]{1,20})", s)
+                   for s in reversed(lines) if s.startswith("G73 event=chat_end ")), None)
     if anchor:
         for _ in range(10):
             t = now_ms()
@@ -212,7 +213,7 @@ def chat(proc, port, key, state, step, body):
     # CPython 3.12 on Windows may read the same coarse monotonic tick
     # before and after the entire loopback exchange. Keep timeouts separate.
     started = time.perf_counter_ns()
-    data = request(proc, port, key, body=body, cancel=step == "cancel")
+    data = request(proc, port, key, body=body, cancel=step == "cancel", long_chat=step in long73.STEPS)
     row = dict(step=step, client_ms=round((time.perf_counter_ns() - started)/1_000_000, 3))
     # HTTP usage.gufo times are not present in the native completion log.
     # Never retain the server's whole object, IDs, strings or unbounded numbers.
@@ -289,7 +290,8 @@ def chat(proc, port, key, state, step, body):
 def evidence(lines, state, *, live=False):
     calibration = len(state["comparison"].get("counts", ())) if "comparison" in state else None
     report = evaluate(lines.copy(), context=state.get("requested_context", 8192), live=live,
-                      cancel_index=state.get("cancel_index"), calibration=calibration)
+                      cancel_index=state.get("cancel_index"), calibration=calibration,
+                      measure=True, long_test=state.get("long_test"))
     reasons = set(report["reasons"])
     observations = state.get("observations", ())
     if len(report["requests"]) != len(observations):
@@ -326,7 +328,7 @@ def evidence(lines, state, *, live=False):
 
 
 def check_plus(report, errors, expected):
-    if (errors or report["verdict"] != "pass" or report.get("generation") != 72
+    if (errors or report["verdict"] != "pass" or report.get("generation") != 73
             or report["chats"] != expected):
         raise Stop("plus_gate")
     # The watcher's reporting threshold is 512 MiB. Treat this much shared
@@ -342,7 +344,7 @@ def wait_idle(proc, lines, start):
     deadline = time.monotonic() + 6
     while time.monotonic() < deadline and proc.poll() is None:
         batch = lines[start:]
-        if (any(line.startswith("G72 event=chat_end ") for line in batch)
+        if (any(line.startswith("G73 event=chat_end ") for line in batch)
                 and any("event=completed " in line and "path="+CHAT+" " in line for line in batch)
                 and any("event=memory " in line and " phase=idle " in line for line in batch)):
             return
@@ -402,11 +404,31 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
         time.sleep(.25)
     else:
         raise Stop("load_timeout")
-    if "comparison" in state:
+    if "comparison" in state or "long_test" in state:
         def count(body, remaining):
             data = request(proc, port, key, body=body, count_timeout=remaining)
             return data.get("input_tokens")
 
+    if "long_test" in state:
+        def send(step, body):
+            print("Nano Lang", step, flush=True)
+            start = len(lines)
+            data = chat(proc, port, key, state, step, body)
+            wait_idle(proc, lines, start)
+            return data
+
+        print("Nano bereit. Zaehle auf 130000 frische Positionen.", flush=True)
+        try:
+            scenario = long73
+            if state["long_test"].get("multimodal"):
+                import agent73
+                scenario = agent73
+            scenario.exercise(count, send, state["long_test"], lambda phase: stage(state, phase))
+        except Stop as exc:
+            if str(exc) != "long_reuse":
+                raise
+            errors.add(str(exc))
+    elif "comparison" in state:
         print("Nano bereit. Kalibriere auf 6001 Positionen ohne Generierung.", flush=True)
         stage(state, "calibration")
         body = compare71.calibrate(count, state["comparison"])
@@ -433,15 +455,21 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
         raise Stop("stop_error")
 
 
-def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192, journal=None):
-    if context != 8192 and (context != 131072 or not compare):
+def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192, journal=None, long_test=False, multimodal=False):
+    if multimodal and not long_test:
+        raise Stop("exclusive_mode")
+    if (long_test and context != long73.CONTEXT) or (context != 8192 and (context != 131072 or not (compare or long_test))):
         raise Stop("context")
     state = dict(_journal=journal, plus=plus, requested_context=context, temperature=0, reasoning_budget_tokens=0)
-    if compare:
-        if plus:
+    if compare or long_test:
+        if plus or (compare and long_test):
             raise Stop("exclusive_mode")
         if argv.count("-c") != 1 or ("-c", str(context)) not in zip(argv, argv[1:]):
             raise Stop("context")
+    if long_test:
+        state["long_test"] = dict(multimodal=True) if multimodal else {}
+        argv = [*argv, "--cache-ram-mib", "2048"]
+    if compare:
         state["comparison"] = dict(target=compare71.TARGET, fixture=1, max_tokens=compare71.LIMIT)
         argv = [*argv, "--cache-ram-mib", "0"]
     key = secrets.token_urlsafe(32)
@@ -462,7 +490,7 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
                         continue
                     line = data.decode("utf-8", "replace").strip()
                     lines.append(line)
-                    if line.startswith("G72 event=chat_end "):
+                    if line.startswith("G73 event=chat_end "):
                         ended.set()
         except OSError:
             errors.add("log_read")
@@ -500,8 +528,8 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
                 check_plus(report, errors, len(smoke71.STEPS))
             except Stop as exc:
                 errors.add(str(exc))
-    if (report.get("generation") != 72 or report["chats"] != (len(smoke71.STEPS) if plus else 1) or
-            lines.count("G72 event=field_stopped") != 1 or
+    if (report.get("generation") != 73 or report["chats"] != (len(smoke71.STEPS) if plus else len(long73.STEPS) if long_test else 1) or
+            lines.count("G73 event=field_stopped") != 1 or
             sum("event=memory_summary " in line for line in lines) != 1):
         errors.add("incomplete_run")
     if errors:
@@ -515,6 +543,11 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
             if m := re.search(r"\breason=([a-z_,]+)(?:\s|$)", line):
                 report["preflight"] = [s for s in m[1].split(",") if re.fullmatch(
                     r"(?:dedicated|dxgi_local|ram|commit)_(?:unknown|low)|unknown_plan|within_estimate", s)]
+    if long_test:
+        import cache73
+        report["prefix_analysis"] = cache73.summarize(report)
+        if report["prefix_analysis"]["status"] == "inconsistent" and report["verdict"] == "pass":
+            report.update(verdict="fail", reasons=sorted(set(report["reasons"]) | {"prefix_conflict"}))
     return report
 
 
@@ -531,14 +564,70 @@ def flash_plan(model):
     return data
 
 
-def confirm_long_context():
-    print("G72: 131072 Kontextplaetze, weiterhin nur 6001 frische Eingabepositionen.")
+def confirm_long_run(multimodal=False):
+    if multimodal:
+        print("Zusaetzlich ein synthetisches Bild und ein isolierter lokaler Schreibtest mit Ruecklesen.")
+    print("G73 mit 130000 frischen Eingabepositionen und zwei Folgefragen. Mehrere Minuten GPU-Last.")
     try:
-        answer = input("Nano-Plus und Nano-6001 mit G72 auf demselben Geraet bestanden "
+        answer = input("Nano-Plus, Nano-6001 und Nano-131k mit G73 auf demselben Geraet bestanden "
+                       "und jetzt den Langtest starten? [ja/Nein] ")
+    except EOFError:
+        return False
+    return answer.strip().casefold() == "ja"
+
+
+def confirm_long_context():
+    print("G73: 131072 Kontextplaetze, weiterhin nur 6001 frische Eingabepositionen.")
+    try:
+        answer = input("Nano-Plus und Nano-6001 mit G73 auf demselben Geraet bestanden "
                        "und jetzt den groesseren Kontext starten? [ja/Nein] ")
     except EOFError:
         return False
     return answer.strip().casefold() == "ja"
+
+
+def confirm_series():
+    print("G73 startet nacheinander Plus, 6001, 131k, Lang und Agent mit einem lokalen Nano-Modell.")
+    print("Fuenf Modellstarts, je 65 s Leerlauf, 130000 Eingabepositionen, Testbild und isolierter Schreibtest.")
+    print("Andere Modelle vorher entladen. Bei Fehlern oder auffaelligem Shared-Anstieg stoppt die Reihe.")
+    try:
+        return input("Alle fuenf Pruefungen jetzt starten? [ja/Nein] ").strip().casefold() == "ja"
+    except EOFError:
+        return False
+
+
+def series(model, digest):
+    first, profile = first_split(model)
+    if profile.name != "gufo-nano":
+        raise Stop("nano_only")
+    sequence = dict(id=secrets.token_hex(12), model=pairs72.model_stat(resolve(str(first), studio=True)),
+                    generation=73, verdict="incomplete", runs=[])
+    path = ADAPTER / (time.strftime("Nano-G73-Serie-%Y%m%d-%H%M%S-") + sequence["id"][:12] + ".json")
+    path.touch(exist_ok=False)
+    print("Sammelbericht", path.name, flush=True)
+    for i, (step, context, plus, compare, long_test, agent) in enumerate((
+            ("plus", 8192, True, False, False, False),
+            ("6001", 8192, False, True, False, False),
+            ("131k", 131072, False, True, False, False),
+            ("long", 131072, False, False, True, False),
+            ("agent", 131072, False, False, True, True)), 1):
+        print(f"Nano Serie {i}/5", flush=True)
+        sequence["stage"] = step
+        pairs72.replace_report(path, sequence)
+        try:
+            code = launch(model, digest, context, plus, compare, long_test, agent, sequence=sequence)
+        except Stop as exc:
+            sequence.update(verdict="fail", reason=str(exc))
+            pairs72.replace_report(path, sequence)
+            raise
+        if code:
+            sequence.update(verdict="fail", reason="stage_failed")
+            pairs72.replace_report(path, sequence)
+            return 1
+    sequence.update(verdict="pass", stage="complete")
+    pairs72.replace_report(path, sequence)
+    print("Serie beendet.", path.name)
+    return 0
 
 
 def main():
@@ -548,6 +637,9 @@ def main():
     arg.add_argument("--check-install", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--flash-plan", action="store_true")
+    mode.add_argument("--long-agent", action="store_true")
+    mode.add_argument("--series", action="store_true")
+    mode.add_argument("--long-test", action="store_true")
     mode.add_argument("--plus", action="store_true")
     mode.add_argument("--compare-6001", action="store_true")
     parser.add_argument("--long-context", action="store_true")
@@ -563,45 +655,80 @@ def main():
         if not model:
             return 0
         data = flash_plan(model)
-        name = time.strftime("Flash-G72-%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
+        name = time.strftime("Flash-G73-%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
         with (ADAPTER / name).open("x", encoding="utf-8") as output:
             json.dump(data, output, indent=2, allow_nan=False)
         print("Nur Offline-Plan. Kein GPU-Start.", data["verdict"], name)
         return 0
     if os.name != "nt" or not (ADAPTER / "llama-server.exe").is_file():
-        raise Stop("matching_G72_required")
+        raise Stop("matching_G73_required")
     label, digest = config.identity(config.engine_home(ADAPTER))
-    if label != config.NATIVE72:
-        raise Stop("matching_G72_required")
+    if label != config.NATIVE73:
+        raise Stop("matching_G73_required")
     if args.check_install:
         select_model(check=True)
-        print("G72 install OK")
+        print("G73 install OK")
         return 0
-    if args.long_context and not confirm_long_context():
+    if args.series:
+        if not confirm_series():
+            print("Abgebrochen. Kein Modellstart.")
+            return 0
+        model = args.model or select_model()
+        if not model:
+            return 0
+        return series(model, digest)
+    if args.long_agent:
+        args.long_test = True
+    if ((args.long_context and not confirm_long_context()) or
+            (args.long_test and not confirm_long_run(args.long_agent))):
         print("Abgebrochen. Kein Modellstart.")
         return 0
-    context = 131072 if args.long_context else 8192
+    context = 131072 if args.long_context or args.long_test else 8192
     model = args.model or select_model()
     if not model:
         return 0
+    return launch(model, digest, context, args.plus, args.compare_6001, args.long_test, args.long_agent)
+
+
+def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequence=None):
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
     argv = command(model, port, context=context)
-    prefix = "Nano-G72-Plus-" if args.plus else "Nano-G72-"
-    if args.compare_6001:
-        prefix = "Nano-G72-131k-" if args.long_context else "Nano-G72-6001-"
+    prefix = "Nano-G73-Plus-" if plus else "Nano-G73-"
+    if long_test:
+        prefix = "Nano-G73-Agent-" if multimodal else "Nano-G73-Lang-"
+    if compare:
+        prefix = "Nano-G73-131k-" if context == 131072 else "Nano-G73-6001-"
     name = prefix + time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json"
-    journal = pairs72.Journal(ADAPTER / name, context, digest, resolve(str(argv[2]), studio=True))
-    print(f"Starte G72 mit {context} Positionen und MTP. Bitte 65 Sekunden Leerlauf abwarten.", flush=True)
-    if args.plus:
+    parts = resolve(str(argv[2]), studio=True)
+    if sequence is not None:
+        if (pairs72.model_stat(parts) != sequence["model"] or
+                config.identity(config.engine_home(ADAPTER)) != (config.NATIVE73, digest)):
+            raise Stop("series_changed")
+    journal = pairs72.Journal(ADAPTER / name, context, digest, parts)
+    if sequence is not None:
+        journal.info["series_id"] = sequence["id"]
+    print(f"Starte G73 mit {context} Positionen und MTP. Bitte 65 Sekunden Leerlauf abwarten.", flush=True)
+    if plus:
         print("Plus nach bestandener Kurzpruefung, danach nochmals 65 Sekunden Leerlauf.", flush=True)
-    report = run(argv, ADAPTER, port, plus=args.plus, compare=args.compare_6001, context=context, journal=journal)
+    report = run(argv, ADAPTER, port, plus=plus, compare=compare, context=context, journal=journal,
+                 long_test=long_test, multimodal=multimodal)
     journal.finish(report)
+    if sequence is not None:
+        sequence["runs"].append(report)
     print(report["verdict"].upper(), name, *report.get("preflight", ()), *report["reasons"])
     if "stop_details" in report:
         print("Stopp", report["stop_details"])
-    return 0 if report["verdict"] == "pass" else 1
+    if report["verdict"] != "pass":
+        return 1
+    if sequence is not None:
+        # A bare functional PASS is insufficient to step up the load.
+        check_plus(report, set(), len(smoke71.STEPS) if plus else 3 if long_test else 1)
+        if (report["run_info"]["scheme"] != report["run_info"]["scheme_end"] or
+                report["run_info"]["scheme"] != sequence["runs"][0]["run_info"]["scheme"]):
+            raise Stop("power_changed")
+    return 0
 
 
 if __name__ == "__main__":

@@ -92,6 +92,10 @@ def run72():
     return lines
 
 
+def run73():
+    return [s.replace("G72", "G73").replace("9f626137", "4da5cd87") for s in run72()]
+
+
 class Field71(unittest.TestCase):
     def test_optional_cache_refusal_is_distinct_from_failed_model_load(self):
         limits = ["event=backing_limited reason=commit_reserve segment_bytes=123 path=PRIVATE",

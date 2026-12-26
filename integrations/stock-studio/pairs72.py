@@ -1,4 +1,4 @@
-"""Local comparison of consecutive Nano G72 probes. Never starts a process."""
+"""Local comparison of consecutive Nano G73 probes. Never starts a process."""
 import ctypes as c
 import hashlib
 import json
@@ -12,7 +12,7 @@ import time
 
 import compare71 as fixture
 
-PATTERN = re.compile(r"Nano-G72-(6001|131k)-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
+PATTERN = re.compile(r"Nano-G73-(6001|131k)-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
 ADAPTER = Path(__file__).resolve().parents[1]
 CAPS = (8192, 131072)
 SCHEMES = {"381b4222-f694-41f0-9685-ff5bb260df2e": "balanced",
@@ -77,7 +77,7 @@ class Journal:
         self.stage("load")
 
     def stage(self, stage):
-        replace_report(self.path, dict(verdict="incomplete", generation=72, reasons=["interrupted_or_running"],
+        replace_report(self.path, dict(verdict="incomplete", generation=73, reasons=["interrupted_or_running"],
                                        requested_context=self.context, run_info=self.info, last_stage=stage))
 
     def finish(self, report):
@@ -108,7 +108,7 @@ def number(value, lower=0, upper=10**9, *, integer=False):
 
 def normalized(data, context):
     """Read only fields needed for comparison, never copy an input object to output."""
-    require(data["verdict"] == "pass" and data["reasons"] == [] and data["generation"] == 72
+    require(data["verdict"] == "pass" and data["reasons"] == [] and data["generation"] == 73
             and data["plus"] is False and data["chats"] == 1 and len(data["requests"]) == 1
             and data["capacity_check"] is True and data["hip_runtime_verified"] is True
             and data["idle_ms"] >= 60000 and data["mtp_sources"]
@@ -228,11 +228,11 @@ def analyze(folder):
 
 def main():
     report = analyze(ADAPTER)
-    print("G72 Offline-Vergleich. Kein Modellstart. Paare:", report["pairs"],
+    print("G73 Offline-Vergleich. Kein Modellstart. Paare:", report["pairs"],
           "Status:", report["status"], "Grenze:", report["boundary"])
     if not report["pairs"]:
         return 1
-    name = time.strftime("Vergleich-G72-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json"
+    name = time.strftime("Vergleich-G73-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json"
     with (ADAPTER/name).open("x", encoding="utf-8") as out:
         json.dump(report, out, indent=2, allow_nan=False)
     print("Median bei 8192 und 131072 Plaetzen. Je 6001 frische Positionen. Takt separat pruefen.")

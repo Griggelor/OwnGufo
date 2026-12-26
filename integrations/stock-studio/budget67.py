@@ -177,9 +177,67 @@ def _flash_shapes(context, mode, table):
     return fields
 
 
+def _shared_free_bytes(*, budget, usage, shared, cached, pinned, available):
+    """Gufo 4da5cd87 Store::AvailableBytes, Windows host-cache branch only.
+
+    Pass post-allocation readings: spill is already in usage. A reported
+    shared size of zero disables just that cap. An absent reading cannot
+    establish a bound. Reject invalid or wrapped counters.
+    """
+    inputs = (budget, usage, shared, cached, pinned, available)
+    if any(type(n) is not int or not 0 <= n < 2**64 for n in inputs) or cached + pinned >= 2**64:
+        return None
+    room = min(max(0, available - 5632*MIB), max(0, budget - usage))
+    return min(room, max(0, shared - cached - pinned)) if shared else room
+
+
+def _flash_reference():
+    # Flash-Next uploads expert projections, it does not call Store::Fit.
+    # This counterfactual is only a comparison to a host-streaming engine.
+    # 96 GiB dedicated > even the entire 32 GiB host, so Gufo would prefer
+    # dedicated memory when both figures are visible. No DXGI query here.
+    gib = 1 << 30
+    cap = 16 * gib
+    fields = dict(flash_uses_expert_store=0, reference_shared_assumed_bytes=cap,
+                  reference_stream_host_margin_bytes=5632*MIB,
+                  stream_budget_bytes=None, stream_usage_bytes=None,
+                  stream_shared_bytes=None, stream_cache_held_bytes=None,
+                  stream_pinned_held_bytes=None, stream_host_available_bytes=None,
+                  stream_additional_bytes=None)
+    # Sensitivity to held bytes assuming no tighter budget or host limit.
+    # These are upper bounds for the hypothetical branch, never grants.
+    for held in (0, 8, 16):
+        fields[f"reference_stream_if_held_{held}gib_ceiling_bytes"] = _shared_free_bytes(
+            budget=96*gib, usage=0, shared=cap, cached=0, pinned=held*gib,
+            available=(32-held)*gib)
+    return fields
+
+
+def _flash_ple_overlap(fields):
+    # For single-rank GGUF on Windows SetWidths falls back to narrow
+    # without a demand-mapped arena. ReserveGather and the mapped reader
+    # buffer exist before runner.cpp calls PlaceNgramTable. The encoded
+    # rows live on the CPU, not in the DXGI held/pinned counter.
+    common = fields["host_ple_pinned_narrow_bytes"] + fields["host_gather_narrow_x64_bytes"]
+    cached = fields["ngram_host_cache_payload_bytes"] + fields["ngram_cache_tags_x64_bytes"]
+    table = fields["ngram_encoded_bytes"]
+    fields["host_ple_disk_subset_bytes"] = common + cached
+    # A promotion overlaps both sets of rows, but not a next-chunk prefetch.
+    if fields["ngram_promotion_row_range_ok"]:
+        fields["host_ple_resident_subset_bytes"] = common + table
+        peak = common + cached + table
+        fields["host_ple_promotion_subset_bytes"] = peak
+        fields["reference_ple_promotion_subset_excess_bytes"] = max(
+            0, peak - fields["reference_host_after_reserve_bytes"])
+    # The prefetch vector is an alternative during inference, not at upload.
+    fields["host_ple_disk_with_prefetch_subset_bytes"] = (
+        common + cached + fields["host_ple_prefetch_narrow_bytes"])
+
+
 def offline_fields(parts, context):
     fields = _estimate(parts, context)
     if fields.get("offline_only"):
+        fields.update(_flash_reference())
         paths = _splits(parts)
         table = offline_flash(paths, inventory=True)
         # Do not combine a stale file-size snapshot with a new directory.
@@ -213,6 +271,7 @@ def offline_fields(parts, context):
         if ngram:
             fields["weights_excluding_ngram_bytes"] = fields["weights_bytes"] - ngram
             fields.update(_flash_shapes(context, parts.mode, table))
+            _flash_ple_overlap(fields)
             fields["reference_promotion_excess_bytes"] = max(
                 0, fields["ngram_promotion_x64_floor_bytes"] - host_limit)
             count = table.get("target_context_length")
@@ -223,7 +282,13 @@ def offline_fields(parts, context):
             # maxima, transient upload staging or file bytes to this sum.
             expert = table.get("device_expert_heap_if_dedicated_bytes")
             if expert and fields["inventory_complete"] and fields["context_within_metadata"]:
+                # Executor::TakeBuffers has a separate PLE history scratch.
+                # Model::VisionStateBytes is growth, not a ready allocation.
+                fields["device_ple_history_scratch_bytes"] = fields["device_ple_history_shape_bytes"]
+                fields["device_vision_growth_shape_bytes"] = context * (2560*4 + 3*4) + 64
                 subset = expert + sum(fields[key] for key in (
+                    "device_vision_weight_heap_bytes", "device_ple_weights_heap_if_dedicated_bytes",
+                    "device_ple_history_scratch_bytes",
                     "device_vocab_base_heap_bytes", "device_target_kv_shape_bytes", "device_target_pool_shape_bytes",
                     "device_spec_kv_pool_shape_bytes", "device_gdn_shape_bytes",
                     "device_ple_history_shape_bytes", "device_index_rings_narrow_bytes",
@@ -233,9 +298,11 @@ def offline_fields(parts, context):
                 else:
                     subset += sum(fields[key] for key in (
                         "device_dflash2_state_shape_bytes", "device_dflash2_weight_heap_bytes",
+                        "device_dflash2_feature_heap_bytes",
                         "device_dflash2_head_q2k_bytes", "device_dflash2_logits_bytes"))
                 fields["device_full_context_subset_bytes"] = subset
                 fields["reference_device_subset_excess_bytes"] = max(0, subset-device_limit)
+                fields["device_subset_with_vision_growth_bytes"] = subset + fields["device_vision_growth_shape_bytes"]
     return fields
 
 

@@ -216,10 +216,10 @@ def device_lines(home, *, pinned71=False):
                     from budget67 import inventory71
                     bounded = inventory71(size, room) if count.value == 1 else None
                     if bounded is None:
-                        print("G72 event=device_inventory source=hip_unverified", file=sys.stderr)
+                        print("G73 event=device_inventory source=hip_unverified", file=sys.stderr)
                     else:
                         size, room = bounded
-                        print(f"G72 event=device_inventory source=dedicated total_bytes={size} free_bytes={room}",
+                        print(f"G73 event=device_inventory source=dedicated total_bytes={size} free_bytes={room}",
                               file=sys.stderr)
                 lines.append(_format_device(i, name.value.decode('utf-8', errors='replace'), size, room))
             return lines

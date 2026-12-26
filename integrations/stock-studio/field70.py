@@ -1,4 +1,4 @@
-"""Local G69–G72 Nano field check. Only bounded counters and fixed reason codes leave here."""
+"""Local G69–G73 Nano field check. Only bounded counters and fixed reason codes leave here."""
 import re
 
 # The G69 watcher logs on phase changes and every 15 s, sampling at 250 ms.
@@ -29,7 +29,7 @@ def _counters(f, names, times=()):
 def _capacity(f, plan, counts, failed):
     keys = ("weight_bytes", "buffer_bytes", "state_bytes", "growth_bytes",
             "host_bytes", "error_bytes", "gpu_bytes")
-    if counts.get("generation") == 72:
+    if counts.get("generation") in (72, 73):
         keys += ("later_bytes",)
     row = _counters(f, keys)
     counts["capacity_plan"] = row
@@ -107,14 +107,14 @@ def _request(f, chat, counts, generation, missing, failed):
         row["finish"] = f["finish"]
     if "input_tokens" in row and "prompt_tokens" in row:
         row["count_delta"] = row["prompt_tokens"] - row["input_tokens"]
-    if generation in (71, 72):
+    if generation in (71, 72, 73):
         if "draft_accepted" not in row:
             missing.add("draft_accepted")
         elif (row["draft_accepted"] > row.get("draft_proposed", 0)
               or row.get("draft_rounds", 0) > row.get("draft_proposed", 0)
               or row.get("acceptance_pct", 0) > 100):
             failed.add("draft_range")
-    if generation == 72:
+    if generation in (72, 73):
         # result.rs omits these two fields exactly when the byte count is zero.
         # Keep malformed values distinct from absence, including on cancellation.
         for key in ("cache_snapshot_bytes", "cache_disk_queued_bytes"):
@@ -223,7 +223,7 @@ def _coverage(chats, memory, idle_begin, idle_end, idle_windows, idle_seconds, c
 
 def _compare(counts, calibration, failed, missing):
     import compare71
-    if (counts.get("generation") not in (71, 72) or counts["chats"] != 1
+    if (counts.get("generation") not in (71, 72, 73) or counts["chats"] != 1
             or not 1 <= calibration <= compare71.MAX_COUNTS
             or counts["calibration_requests"] != calibration
             or counts["count_completions"] != calibration + 1):
@@ -244,7 +244,140 @@ def _compare(counts, calibration, failed, missing):
             missing.add(key)
 
 
-def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=False, calibration=None):
+def _native(event, f, chat, counts, failed):
+    """Keep only aggregated, validated native measurements within the active chat."""
+    if event == "nano_wait":
+        us = _number(f, "final_us")
+        if us is None:
+            failed.add("wait_marker")
+            return
+        for scope in (chat, counts):
+            w = scope.setdefault("prefill_finish", dict(calls=0, total_us=0, max_us=0))
+            w.update(calls=w["calls"]+1, total_us=w["total_us"]+us, max_us=max(w["max_us"], us))
+            if w["total_us"] >= 2**64:
+                failed.add("wait_marker")
+        return
+    if event == "nano_head":
+        mode = f.get("mode")
+        paths = counts.setdefault("target_head_dispatch", [])
+        if mode not in ("screen", "q8") or mode in paths:
+            failed.add("head_marker")
+        else:
+            paths.append(mode)
+        return
+    if event == "nano_drafts":
+        source = f.get("source")
+        values = _counters(f, ("proposed", "accepted", "us", "expanded"))
+        if (source not in ("tree", "mtp", "lookup", "guided") or len(values) != 4
+                or not values["proposed"] or values["accepted"] > values["proposed"]
+                or values["expanded"] > 1 or (values["expanded"] and source != "lookup")):
+            failed.add("draft_marker")
+            return
+        for scope in (chat, counts):
+            bucket = scope.setdefault("draft_sources", {}).setdefault(source, {})
+            for key, value in dict(rounds=1, **values).items():
+                bucket[key] = bucket.get(key, 0) + value
+                if bucket[key] >= 2**64:
+                    failed.add("draft_overflow")
+        return
+    if event == "nano_wide":
+        result, size = f.get("result"), _number(f, "bytes")
+        if result not in ("allocated", "denied", "failed") or not size:
+            failed.add("wide_marker")
+            return
+        for scope in (chat, counts):
+            tries = scope.setdefault("wide_attempts", {})
+            if tries.get("bytes", size) != size or tries.get("allocated"):
+                failed.add("wide_order")
+            tries["bytes"] = size
+            tries[result] = tries.get(result, 0) + 1
+        return
+    fields = ("rows", "wide", "dense_rows", "filtered_rows", "fallback_rows", "saved_bytes", "capacity_rows")
+    v = _counters(f, fields)
+    if (len(v) != len(fields) or f.get("stage") != "submitted" or v["wide"] > 1
+            or v["capacity_rows"] != (32768 if v["wide"] else 5632)
+            or not (5632 if v["wide"] else 0) < v["rows"] <= v["capacity_rows"]
+            or v["saved_bytes"] != v["capacity_rows"] * 3136 * 8
+            or v["fallback_rows"] > v["dense_rows"]):
+        failed.add("prefill_marker")
+        return
+    if v["wide"] and not counts.get("wide_attempts", {}).get("allocated"):
+        failed.add("wide_order")
+    width = "wide" if v["wide"] else "narrow"
+    for scope in (chat, counts):
+        bucket = scope.setdefault("prefill_passes", {}).setdefault(width, {})
+        bucket.update(saved_bytes=v["saved_bytes"], capacity_rows=v["capacity_rows"])
+        bucket["passes"] = bucket.get("passes", 0) + 1
+        for key in ("rows", "dense_rows", "filtered_rows", "fallback_rows"):
+            bucket[key] = bucket.get(key, 0) + v[key]
+            if bucket[key] >= 2**64:
+                failed.add("prefill_overflow")
+
+
+def _check_native(chat, row, measure, cancelling, missing, failed):
+    for key in ("draft_sources", "prefill_passes", "wide_attempts", "prefill_finish"):
+        if key in chat:
+            row[key] = chat[key]
+    # Cancellation can discard already submitted work before the HTTP result.
+    # Retain those counters, but do not require equality for an interrupted turn.
+    for group, names in (("draft_sources", (("rounds", "draft_rounds"), ("proposed", "draft_proposed"),
+                                           ("accepted", "draft_accepted"))),
+                         ("prefill_passes", (("rows", "prefill_tokens"),))):
+        if group not in chat:
+            if measure and not cancelling and any(row.get(field) for _, field in names):
+                missing.add(group)
+            continue
+        if any(sum(v[key] for v in chat[group].values()) != row.get(native) for key, native in names):
+            row[group + "_mismatch"] = True
+            if not cancelling:
+                failed.add(group + "_mismatch")
+
+
+def _long_run(counts, result, failed, missing):
+    import long73
+    if not isinstance(result, dict):
+        failed.add("long_result")
+        return
+    sizes, turns = result.get("counts"), result.get("turns")
+    if (counts.get("generation") != 73 or not isinstance(sizes, list)
+            or not 2 <= len(sizes) <= long73.MAX_COUNTS
+            or any(type(n) is not int or not 0 < n <= 1_000_000 for n in sizes)
+            or sizes[-1] != long73.TARGET or long73.TARGET in sizes[:-1] or result.get("target") != long73.TARGET
+            or counts["calibration_requests"] != len(sizes)
+            or counts["count_completions"] != len(sizes) + len(long73.STEPS)):
+        failed.add("long_calibration")
+        return
+    if (not isinstance(turns, list) or len(turns) != 3 or counts["chats"] != 3
+            or result.get("answers_verified") != 3 or result.get("reuse_verified") is not True):
+        missing.add("long_turns")
+        return
+    limits = (long73.LIMIT,) * 3
+    if result.get("multimodal") is True:
+        import agent73
+        limits = agent73.LIMITS
+        if not (result.get("readback") is True and result.get("tool_cleanup") is True):
+            failed.add("long_tool")
+        if result.get("vision_answer") is not True or counts["requests"][0].get("vision_encoded") != 1:
+            failed.add("long_vision")
+    for i, (step, turn, row) in enumerate(zip(long73.STEPS, turns, counts["requests"])):
+        prompt, cached = row.get("prompt_tokens", 0), row.get("cached_tokens", 0)
+        if (not isinstance(turn, dict) or turn.get("step") != step
+                or turn.get("reuse") != row.get("cache_reuse") or type(turn.get("captures")) is not int
+                or turn.get("captures") != row.get("cache_captures")
+                or turn.get("original_prefix_not_reused") != max(0, long73.TARGET - cached)
+                or not 0 < row.get("generated_tokens", 0) <= limits[i]):
+            failed.add("long_turn")
+        if i == 0:
+            if prompt != long73.TARGET or cached or row.get("cache_reuse") != "none":
+                failed.add("long_fresh")
+        elif (not long73.TARGET < prompt <= long73.CONTEXT - limits[i]
+              or cached <= sizes[0] or row.get("cache_reuse") not in ("live", "ram")
+              or row.get("cache") != "memory"):
+            failed.add("long_reuse")
+
+
+def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=False, calibration=None,
+             long_test=None, measure=False):
     """Check one continuous, serial chat run, including the runner's idle markers."""
     if type(context) is not int or context <= 0 or type(idle_seconds) is not int or idle_seconds <= 0:
         raise ValueError("Positive integer context and idle_seconds required")
@@ -262,8 +395,13 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
         "nano_upload": dict(allocator="device", stream="0"),
         "engine_contract": dict(slots="1", context=str(context), vision="1"),
     }
-    if calibration is not None:
+    agent_run = isinstance(long_test, dict) and long_test.get("multimodal") is True
+    counting = calibration is not None or long_test is not None
+    if long_test is not None and (context != 131072 or calibration is not None or cancel_index is not None):
+        failed.add("long_mode")
+    if counting:
         counts.update(calibration_requests=0, count_completions=0)
+    if calibration is not None:
         expected["memory_plan"]["checkpoint_bytes"] = "off"
         if context not in (8192, 131072) or cancel_index is not None or live:
             failed.add("comparison_mode")
@@ -286,7 +424,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             if generation is not None or "adapter_capabilities" not in seen or "nano_upload" in seen:
                 failed.add("mixed_session")
             generation = {"OwnGufo-G69-fbb2a8cb": 69, "OwnGufo-G70-cb2674bb": 70,
-                          "OwnGufo-G71-3eeeacf6": 71, "OwnGufo-G72-9f626137": 72}.get(identity[1])
+                          "OwnGufo-G71-3eeeacf6": 71, "OwnGufo-G72-9f626137": 72,
+                          "OwnGufo-G73-4da5cd87": 73}.get(identity[1])
             if (not generation or identity[2] != "gufo-nano"
                     or not re.search(rf"\bdraft=mtp, vision=on, context={context}(?:\s|$)", line)):
                 failed.add("engine_identity")
@@ -295,16 +434,16 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             failed.add("guard_unavailable")
         if "client disconnected or invalid response" in line:
             failed.add("runtime_error")
-        if line.startswith(("G71 input_tokens=", "G72 input_tokens=")) and chats:
-            if generation == 72 and not line.startswith("G72 "):
+        if line.startswith(("G71 input_tokens=", "G72 input_tokens=", "G73 input_tokens=")) and chats:
+            if generation in (72, 73) and not line.startswith(f"G{generation} "):
                 failed.add("mixed_session")
-            if (generation == 72 or calibration is not None) and ("count" in chats[-1] or "forward" in chats[-1]):
+            if (generation in (72, 73) or calibration is not None) and ("count" in chats[-1] or "forward" in chats[-1]):
                 failed.add("calibration_order")
             fields = re.findall(r"(?:^|\s)(\w+)=(\S*)", line)
             info = dict(fields)
             if len(info) != len(fields):
                 failed.add("duplicate_field")
-            if (generation == 72 or calibration is not None) and _number(info, "context") != context:
+            if (generation in (72, 73) or calibration is not None) and _number(info, "context") != context:
                 failed.add("count_context")
             chats[-1]["count"] = _counters(info, ("input_tokens",), ("count_ms",))
         if "event=" not in line:
@@ -322,7 +461,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             continue
         if "[ERROR]" in line:
             failed.add("runtime_error")
-        cancelling = (generation in (71, 72) and chats and chats[-1]["index"] == cancel_index
+        cancelling = (generation in (71, 72, 73) and chats and chats[-1]["index"] == cancel_index
                       and "forward" in chats[-1])
         if event == "adapter_incomplete" and cancelling and "end" not in chats[-1] and "cut" not in chats[-1]:
             # The controlled client disconnect interrupts the adapter's own upstream read.
@@ -353,7 +492,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             key = "stop_details"
             if event == "strict_vram" and f.get("result") == "allow":
                 key = "upload_gate" if f.get("phase") == "nano_plan" else "capacity_gate"
-                if generation in (71, 72) and (key in counts or "nano_upload" in seen or
+                if generation in (71, 72, 73) and (key in counts or "nano_upload" in seen or
                         (key == "upload_gate" and plan) or (key == "capacity_gate" and (not plan or "capacity_plan" in counts))):
                     failed.add("gate_order")
             row = dict(event=event)
@@ -380,7 +519,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                 if f.get(name) in ("0", "1"):
                     counts[name] = f[name] == "1"
         if event == "nano_plan":
-            if generation not in (70, 71, 72) or plan or "nano_upload" in seen:
+            if generation not in (70, 71, 72, 73) or plan or "nano_upload" in seen:
                 failed.add("plan_order")
             plan = tuple(_number(f, key) for key in ("trunk_bytes", "mtp_bytes"))
             if all(plan):
@@ -392,16 +531,16 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                     or sum(plan) + counts["other_bytes"] + counts["staging_bytes"] != counts["total_bytes"]):
                 failed.add("nano_plan")
         if event == "slot_contract":
-            if (slot or generation not in (71, 72) or "load" not in counts or "engine_contract" in seen
+            if (slot or generation not in (71, 72, 73) or "load" not in counts or "engine_contract" in seen
                     or f.get("speculative") != "1"):
                 failed.add("slot_contract")
             slot = True
         if event == "capacity_plan":
-            if generation not in (71, 72) or "capacity_plan" in counts or "nano_upload" in seen or not plan:
+            if generation not in (71, 72, 73) or "capacity_plan" in counts or "nano_upload" in seen or not plan:
                 failed.add("capacity_order")
             _capacity(f, plan, counts, failed)
         if event == "load_completed" and f.get("kind") == "text":
-            if "load" in counts or (generation in (71, 72) and ("nano_upload" not in seen or "engine_contract" in seen)):
+            if "load" in counts or (generation in (71, 72, 73) and ("nano_upload" not in seen or "engine_contract" in seen)):
                 failed.add("load_order")
             load = _counters(f, ("elapsed_ms", "draft_limit", "sessions", "context_tokens", "gpu_device_used_mib", "gpu_device_total_mib",
                                  "state_reserved_mib", "state_mapped_mib", "state_pooled_mib",
@@ -411,15 +550,15 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                 if (load.get("draft_limit") == 0 or load.get("sessions", 1) != 1
                         or load.get("context_tokens", context) != context):
                     failed.add("load_contract")
-            elif generation in (71, 72):
+            elif generation in (71, 72, 73):
                 failed.add("loaded_mode")
-            if generation == 72 and (load.get("sessions") != 1 or load.get("context_tokens") != context
+            if generation in (72, 73) and (load.get("sessions") != 1 or load.get("context_tokens") != context
                                      or not load.get("draft_limit") or not load.get("elapsed_ms")
                                      or f.get("model") != "gufo-nano"):
                 failed.add("load_contract")
             if calibration is not None and load.get("context_tokens") != context:
                 failed.add("load_contract")
-            if calibration is not None and f.get("disk_cache") != "off":
+            if counting and f.get("disk_cache") != "off":
                 failed.add("disk_cache")
             counts["load"] = load
         if event == "model_need" and f.get("kind") == "text":
@@ -456,7 +595,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             if not interrupted and ("error_code" in f or f.get("outcome") in ("disconnected", "stream_error")
                     or f.get("finish") in ("cancelled", "error") or (_number(f, "status") or 0) >= 400):
                 failed.add("request_error")
-            if calibration is not None and f.get("path") == COUNT:
+            if counting and f.get("path") == COUNT:
                 if f.get("method") != "POST" or f.get("status") != "200" or f.get("outcome") != "completed":
                     failed.add("count_completion")
                 counts["count_completions"] += 1
@@ -474,10 +613,17 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             elif f.get("outcome") != "completed" or f.get("finish") not in ("stop", "stop_sequence"):
                 missing.add("regular_stop")
             _request(f, chats[-1], counts, generation, missing, failed)
+            if generation == 73:
+                _check_native(chats[-1], counts["requests"][-1], measure, cancelling, missing, failed)
+        if event in ("nano_prefill", "nano_wide", "nano_drafts", "nano_wait", "nano_head"):
+            if generation != 73 or not chats or "forward" not in chats[-1] or "done" in chats[-1]:
+                failed.add("native_order")
+            else:
+                _native(event, f, chats[-1], counts, failed)
         if event in ("nano_mtp", "nano_lookup"):
             # First execution per native branch is logged once per process.
             # The aggregate draft counters alone also include context lookup.
-            if generation != 72 or not chats or "forward" not in chats[-1] or "done" in chats[-1]:
+            if generation not in (72, 73) or not chats or "forward" not in chats[-1] or "done" in chats[-1]:
                 failed.add("draft_order")
             elif event == "nano_mtp":
                 sources = counts.setdefault("mtp_sources", [])
@@ -491,13 +637,13 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                 counts["lookup_hit"] = True
         if event == "nano_vision":
             encoded = _number(f, "encoded")
-            if (generation != 72 or not chats or "forward" not in chats[-1] or "done" in chats[-1]
-                    or chats[-1]["index"] not in (1, 2) or "vision_encoded" in chats[-1] or encoded != 1):
+            if (generation not in (72, 73) or not chats or "forward" not in chats[-1] or "done" in chats[-1]
+                    or chats[-1]["index"] not in ((0, 1, 2) if agent_run else (1, 2)) or "vision_encoded" in chats[-1] or encoded != 1):
                 failed.add("vision_order")
             else:
                 chats[-1]["vision_encoded"] = encoded
         if event == "chat_options":
-            if (generation == 72 or calibration is not None) and (
+            if (generation in (72, 73) or calibration is not None) and (
                     f.get("temperature") != "0@request" or f.get("enable_thinking") != "0"
                     or f.get("reasoning_budget_tokens") != "0@request"):
                 failed.add("comparison_options")
@@ -515,7 +661,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             missing.add("unix_ms")
             continue
         if event == "adapter_input":
-            if calibration is not None and f.get("route") == "v1_chat_completions_input_tokens":
+            if counting and f.get("route") == "v1_chat_completions_input_tokens":
                 if chats or "engine_contract" not in seen:
                     failed.add("calibration_order")
                 counts["calibration_requests"] += 1
@@ -544,7 +690,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
         else:
             phase = f.get("phase")
             n = _number(f, "samples")
-            if phase == "prepare" and calibration is not None:
+            if phase == "prepare" and counting:
                 # The watch can coalesce very short count calls. Check every
                 # observed window, but do not infer one sample per request.
                 paired.setdefault("prepare", 0)
@@ -572,7 +718,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                     if value is not None:
                         fn = min if key.startswith("min_") else max
                         bucket[key] = fn(bucket.get(key, value), value)
-                if phase in paired and generation in (70, 71, 72):
+                if phase in paired and generation in (70, 71, 72, 73):
                     low = _number(f, "min_gpu_dedicated_mib")
                     high = _number(f, "max_gpu_dedicated_mib")
                     if low is None:
@@ -629,13 +775,15 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
 
     if calibration is not None:
         _compare(counts, calibration, failed, missing)
+    if long_test is not None:
+        _long_run(counts, long_test, failed, missing)
     if not generation:
         missing.add("engine_identity")
-    if (generation in (70, 71, 72) and joint != "1") or (generation == 69 and joint == "1"):
+    if (generation in (70, 71, 72, 73) and joint != "1") or (generation == 69 and joint == "1"):
         failed.add("joint_nano_plan")
-    if generation == 72 and not counts.get("mtp_sources"):
+    if generation in (72, 73) and not counts.get("mtp_sources"):
         missing.add("mtp_execution")
-    if generation in (71, 72):
+    if generation in (71, 72, 73):
         # WeightLoader::kStaging + sizeof(int), checked on 3eeeacf6 and 9f626137 on Windows x64.
         if not counts.get("capacity_check") or not counts.get("hip_runtime_verified"):
             failed.add("engine_capabilities")
@@ -649,9 +797,9 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             missing.add("capacity_plan")
         if "elapsed_ms" not in counts.get("load", {}):
             missing.add("load_completed")
-    if cancel_index is not None and (generation not in (71, 72) or not 0 < cancel_index < len(chats)):
+    if cancel_index is not None and (generation not in (71, 72, 73) or not 0 < cancel_index < len(chats)):
         failed.add("cancel_unconfirmed")
-    if generation in (70, 71, 72) and not plan:
+    if generation in (70, 71, 72, 73) and not plan:
         missing.add("nano_plan")
     missing.update(expected.keys() - seen)
     for phase, total in paired.items():

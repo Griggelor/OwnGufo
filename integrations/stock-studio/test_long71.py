@@ -46,7 +46,7 @@ class LongComparison(unittest.TestCase):
             argv = ["probe70.py", "--compare-6001", "--long-context", *extra]
             with patch.object(sys, "argv", argv), patch.object(probe, "os", SimpleNamespace(name="nt")), \
                     patch.object(probe, "ADAPTER", folder), patch.object(probe.config, "engine_home"), \
-                    patch.object(probe.config, "identity", return_value=(probe.config.NATIVE72, "")), \
+                    patch.object(probe.config, "identity", return_value=(probe.config.NATIVE73, "")), \
                     patch("builtins.input", side_effect=[answer]) as ask, redirect_stdout(io.StringIO()), \
                     patch.object(probe, "select_model", return_value=self.root / gufo_model.MODEL) as pick, \
                     patch.object(probe, "run", return_value={"verdict": "pass", "reasons": []}) as start:
@@ -71,9 +71,9 @@ class LongComparison(unittest.TestCase):
         cmd = start.call_args.args[0]
         self.assertEqual(cmd[cmd.index("-c")+1], "131072")
         self.assertIsInstance(start.call_args.kwargs.pop("journal"), probe.pairs72.Journal)
-        self.assertEqual(start.call_args.kwargs, {"context":131072, "plus":False, "compare":True})
+        self.assertEqual(start.call_args.kwargs, {"context":131072, "plus":False, "compare":True, "long_test":False, "multimodal":False})
         self.assertEqual(len(reports), 1)
-        self.assertTrue(reports[0].name.startswith("Nano-G72-131k-"))
+        self.assertTrue(reports[0].name.startswith("Nano-G73-131k-"))
         ask, pick, start, reports = self.invoke(EOFError(), "--check-install")
         ask.assert_not_called()
         pick.assert_called_once_with(check=True)

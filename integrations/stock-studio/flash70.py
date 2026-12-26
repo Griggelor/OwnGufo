@@ -1,6 +1,6 @@
 """Read only GGUF v3 LE directories. No engine, device, logs or payload reads.
 
-gufo-org/gufo 9f6261379c770427c89c20dbbfa8837af3118571
+gufo-org/gufo 4da5cd873eee8af0baa9ff267770fa9ea1119518
 src/families/qwen/qwen4exp_model/{config.hpp,config.cpp,weights.cpp,ngram.cpp}
 kFlashNextGeometry, Config::FromGguf, ModelWeights::Bind and NgramTable::Open.
 GGML IDs from src/formats/gguf/cpp/gguf_reader.hpp. The converter may pad rows.
@@ -44,7 +44,7 @@ _INVENTORY = ("target_tensor_bytes", "target_other_tensor_bytes", "target_non_te
               "target_expert_tensor_bytes", "device_expert_request_bytes",
               "device_expert_heap_if_dedicated_bytes", "target_layers_complete",
               "device_vocab_base_heap_bytes", "device_q6_head_mtp_extra_heap_bytes",
-              "host_expert_repack_largest_bytes")
+              "host_expert_repack_largest_bytes", "device_ple_weights_heap_if_dedicated_bytes")
 _ERRORS = (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError)
 
 
@@ -310,6 +310,20 @@ def _trunk(names, ple):
             extra = _heap(q8 + 4096)
     result.update(device_vocab_base_heap_bytes=base, device_q6_head_mtp_extra_heap_bytes=extra)
     result["target_layers_complete"] = int(_layers_present(names, range(48), ple))
+    if result["target_layers_complete"]:
+        # rocm/device_model.cpp:Projection, Copy and Widened. PLE table
+        # storage is separate. Both projections have 2560 input columns,
+        # so BF16 never meets AddBf16C12's 2048-column divisibility test.
+        prefix = f"blk.{ple}.ple_"
+        weights = 0
+        for part in ("key", "value", "norm_key", "norm_query", "norm_conv", "conv1d"):
+            dims, kind, size = names[prefix + part + ".weight"]
+            if part == "conv1d":
+                size = math.prod(dims) * 4
+            elif kind in (13, 14):
+                size = math.prod(dims) // 32 * 34
+            weights += _heap(size + 4096)
+        result["device_ple_weights_heap_if_dedicated_bytes"] = weights
     requests = []
     packed = repack = 0
     for layer in range(48):
@@ -486,7 +500,12 @@ def _dflash(meta, tensors, vocab):
                            ("ffn_gate", 7680), ("ffn_up", 7680), ("ffn_down", 7680)):
             check(p+key+".weight", width*2560, True)
     # D.head2 and D.logits are extra allocations, absent from the draft file.
+    # Executor::TakeBuffers keeps both F16 feature arrays, even on a
+    # narrow-only executor. Five features per token, four checkpoints.
+    feature_row = 5 * 2560 * 2
+    feature_heap = _heap(64 * feature_row) + _heap(5 * 2048 * feature_row)
     return dict(device_dflash2_weight_heap_bytes=sum(costs),
+                device_dflash2_feature_heap_bytes=feature_heap,
                 device_dflash2_head_q2k_bytes=rows*10*84, device_dflash2_logits_bytes=8*8*rows*4,
                 host_dflash2_table_bytes=1024*4, host_dflash2_pinned_io_bytes=2*8*4 + 64*(3+16*2)*4)
 
