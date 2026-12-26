@@ -25,6 +25,7 @@ inline void Require(const ext::MemoryNeed& need, bool nano) {
   if (!strict68::Enabled()) return;
   const char* profile = nano ? "nano" : "qwen";
   if (!need.weight_bytes || !need.buffer_bytes || need.managed_bytes ||
+      (!need.state_bytes && !need.growth_bytes) ||
       need.error_bytes != ext::kCountedNeedErrorBytes)
     throw Refusal("invalid_plan");
   const auto gpu = Add(Add(need.weight_bytes, need.buffer_bytes),

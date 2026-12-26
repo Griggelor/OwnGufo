@@ -14,6 +14,8 @@ original = base.transform
 NANO = "src/models/nemochonk_nano/nemochonk_engine.cpp"
 RUNNER = "src/models/nemochonk_nano/nemochonk_runner.cpp"
 ENGINE = "src/families/qwen/qwen4exp_engine/engine.cpp"
+DFLASH = "src/families/qwen/qwen4exp_engine/dflash2.cpp"
+EXPERT_STORE = "src/runtime/hip/expert_stream/store.cpp"
 
 
 def include(name):
@@ -95,13 +97,16 @@ def qwen(src):
     end = src.index("  // The upload allocates", start)
     src = once(src, src[start:end], """  using hip::strict71::Add;
   using hip::strict71::Multiply;
+  const auto table = hip::strict68::Enabled() && drafter.bytes()
+                         ? Multiply(Dflash2::kTableRows, sizeof(std::int32_t))
+                         : 0;
   ext::MemoryNeed announced{
       .weight_bytes = Add(Add(planned.held_bytes(), drafter.bytes()), vision_bytes),
       .managed_bytes = planned.planned_managed_bytes(),
       .buffer_bytes = Add(need.buffer_bytes, kRuntimeBytes),
       .state_bytes = Multiply(sessions, Add(need.session_bytes, drafter_state.bytes())),
       .host_bytes = Add(Add(need.host_bytes, drafter.host_bytes()),
-                        Multiply(sessions, need.session_host_bytes)),
+                        Multiply(sessions, Add(need.session_host_bytes, table))),
       .growth_bytes = Multiply(sessions, Add(need.session_growth_bytes,
                                             VisionStateBytes(options_.max_context)))};
 """)
@@ -127,10 +132,20 @@ std::uint64_t StrictAvailableBytes() {
 std::optional<HostMemory> QueryHostMemory() {""")
     if name == "src/runtime/hip/host_allocations.cpp":
         src = once(src, "namespace gufo::hip {", include("host.hpp") + "\nnamespace gufo::hip {")
+        src = once(src, "    const auto status = hipHostMalloc(&data, bytes, flags);",
+                   """    if (!strict71::HostFits(bytes, "pin_host")) return hipErrorOutOfMemory;
+    const auto status = hipHostMalloc(&data, bytes, flags);""")
         return once(src, "  void* data = platform::CommitZeroedPages(bytes);",
-                    """  if (!strict71::HostFits(bytes, "pin_host")) return hipErrorOutOfMemory;
+                    """  std::unique_lock<std::mutex> guard(strict71::HostLock(), std::defer_lock);
+  if (strict68::Enabled()) guard.lock();
+  if (!strict71::HostFits(bytes, "pin_host")) return hipErrorOutOfMemory;
   void* data = platform::CommitZeroedPages(bytes);""")
     src = original(name, src)
+    if name in (DFLASH, EXPERT_STORE):
+        if src.count("hipHostMalloc(") != (3 if name == DFLASH else 5):
+            raise ValueError(f"Unexpected direct pins in {name}")
+        return once(src.replace("hipHostMalloc(", "::gufo::hip::strict71::Pin("),
+                    f'#include "{HEADER}"', include("host.hpp"))
     if name == NANO:
         return nano(src)
     if name in (RUNNER, ENGINE):
@@ -144,6 +159,15 @@ base.transform = transform
 
 def apply(root):
     base.apply(root)
+    # Keep G68–70 unchanged. Guard the driver's rounded heap cost both
+    # at the first check and on every use of a cached allocation credit.
+    path = root / HEADER
+    header = path.read_text(encoding="utf-8")
+    header = once(header, "  if (!gate.Check(phase, bytes, page, false))",
+                  """  const auto charged = page ? bytes : DeviceHeapBytes(bytes);
+  if (charged < bytes) return hipErrorOutOfMemory;
+  if (!gate.Check(phase, charged, page, false))""")
+    path.write_text(header, encoding="utf-8")
     print("G71 counted capacity and strict pinned-host checks installed")
 
 
