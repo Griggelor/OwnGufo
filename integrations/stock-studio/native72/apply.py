@@ -44,7 +44,7 @@ bool DirectHostPin() noexcept;
 }
 
 namespace gufo::hip {""")
-    return once(src, """  void* data = platform::CommitZeroedPages(bytes);
+    src = once(src, """  void* data = platform::CommitZeroedPages(bytes);
   if (!data)
     return hipErrorOutOfMemory;
   const int pin = platform::PinHostPages(data, bytes);
@@ -60,7 +60,8 @@ namespace gufo::hip {""")
       data = nullptr;
     }
   }
-  if (pin < 0) {""").replace(
+  if (pin < 0) {""")
+    return once(src,
         "    platform::ReleaseCommittedPages(data, bytes);\n    if (!strict71::HostFits",
         "    if (!strict71::HostFits")
 
@@ -114,6 +115,12 @@ namespace gufo::hip::strict68 {""")
         src = once(src, "u(*need.error_bytes), u(gpu));",
                    "u(*need.error_bytes), u(gpu), u(need.later_bytes));")
         if name == prev.RUNNER:
+            # Nano's measured 371 MiB excludes transfer streams. Besides
+            # the sessions+1 pool the same backing eagerly constructs two
+            # restore lanes and one background lane, even for one session.
+            src = once(src, "gufo::hip::PlanComponentTransfers(sessions).native_streams,",
+                       """Add(gufo::hip::PlanComponentTransfers(sessions).native_streams,
+          ::gufo::hip::strict68::Enabled() ? 3 : 0),""")
             src = once(src, "      vision_->Encode(inputs, vision_stream_, hooks);",
                        r"""      vision_->Encode(inputs, vision_stream_, hooks);
       if (!encoded.empty() && ::gufo::hip::strict68::Enabled())
