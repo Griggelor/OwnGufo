@@ -17,7 +17,7 @@ import smoke71
 import compare71
 import pairs72
 from smoke71 import Stop
-from field70 import evaluate, CHAT, COUNT
+from field70 import evaluate, CHAT, COUNT, CACHE_EVIDENCE, REUSE, MISSES
 from gufo_model import first_split, resolve
 from win_guard import child, owns_listener
 
@@ -162,6 +162,52 @@ def idle_period(proc, lines, idle):
     lines.append(f"event=field_idle end=1 unix_ms={now_ms()}")
 
 
+def breakdown(metrics, row):
+    """Only numeric cache costs, scheduler counters and known fixed enums."""
+    def count(source, key, target):
+        value = source.get(key)
+        if type(value) is int and 0 <= value < 2**64:
+            row[target] = value
+        else:
+            row["usage_mismatch"] = True
+
+    for key in ("active_decode_prefill_chunks", "max_prefill_chunk_tokens", "max_prefill_layer_groups",
+                "prefill_yield_rounds", "resident_requests_at_admission", "requested_logical_concurrency",
+                "client_queue_depth_at_submit", "queue_depth_at_submit", "physical_execution_width"):
+        if key in metrics:
+            count(metrics, key, {"queue_depth_at_submit":"queue_depth",
+                                 "physical_execution_width":"batch_width"}.get(key, key))
+    for key in ("queue_ms", "shared_prefix_wait_ms", "cache_disk_enqueue_ms"):
+        if key in metrics:
+            value = metrics[key]
+            if type(value) not in (int, float) or not 0 <= value <= 1_000_000:
+                row["usage_mismatch"] = True
+            else:
+                row[key] = value
+    if "cache_miss_reason" in metrics:
+        if metrics["cache_miss_reason"] in MISSES:
+            row["cache_miss_reason"] = metrics["cache_miss_reason"]
+        else:
+            row["usage_mismatch"] = True
+        count(metrics, "cache_common_prefix_tokens", "common_prefix_tokens")
+        count(metrics, "cache_checkpoint_tokens", "nearest_checkpoint_tokens")
+    if "component_cache" in metrics:
+        component = metrics["component_cache"]
+        if (not isinstance(component, dict) or component.get("schema") != "component-cache-v1"
+                or component.get("reuse") not in REUSE):
+            row["usage_mismatch"] = True
+            return
+        row["cache_reuse"] = component["reuse"]
+        for key in ("captures", "captured_capacity_bytes", "global_ledger_bytes"):
+            count(component, key, "cache_" + key)
+        for key in ("deepest_live_tokens", "deepest_ram_tokens", "deepest_disk_tokens", "selected_tokens",
+                    "prefilled_tokens", "restored_bytes", "remapped_bytes", "borrowed_capacity_bytes",
+                    "copied_payload_bytes", "shared_payload_bytes", "global_peak_ram_bytes",
+                    "global_ram_bytes", "global_peak_ledger_bytes", "global_peak_persistence_pinned_bytes"):
+            if key in component:
+                count(component, key, "component_" + key)
+
+
 def chat(proc, port, key, state, step, body):
     started = time.monotonic()
     data = request(proc, port, key, body=body, cancel=step == "cancel")
@@ -178,6 +224,7 @@ def chat(proc, port, key, state, step, body):
             return data
         usage = data["usage"]
         metrics = usage["gufo"]
+        breakdown(metrics, row)
         for name in ("mean_inter_token_ms", "max_inter_token_ms", "cache_snapshot_ms"):
             value = metrics.get(name)
             if type(value) in (int, float) and 0 <= value <= 1_000_000:
@@ -248,15 +295,19 @@ def evidence(lines, state, *, live=False):
     for row, observed in zip(report["requests"], observations):
         if observed["step"] == "vision" and row.get("vision_encoded") != 1:
             reasons.add("vision_execution")
+        if observed["step"] != "cancel" and any(row.get(k) != observed.get(k) for k in CACHE_EVIDENCE):
+            reasons.add("cache_evidence_mismatch")
         for name, value in observed.items():
+            if name in CACHE_EVIDENCE:
+                continue
             if name in ("usage_missing", "usage_mismatch"):
                 reasons.add(name)
             elif name in ("prompt_tokens", "generated_tokens", "draft_proposed", "draft_accepted",
                           "draft_rounds", "cached_tokens", "prefill_tokens", "cache",
-                          "cache_snapshot_bytes", "cache_disk_queued_bytes"):
+                          "cache_snapshot_bytes", "cache_disk_queued_bytes", "queue_depth", "batch_width"):
                 if row.get(name) != value:
                     reasons.add("usage_mismatch")
-            elif name in ("ttft_ms", "cache_restore_ms", "prefill_tps", "decode_tps"):
+            elif name in ("ttft_ms", "cache_restore_ms", "prefill_tps", "decode_tps", "queue_ms", "shared_prefix_wait_ms"):
                 if name not in row or abs(row[name] - value) > .050001:
                     reasons.add("usage_timing_mismatch")
             else:

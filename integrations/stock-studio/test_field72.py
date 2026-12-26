@@ -111,3 +111,37 @@ class Field72(unittest.TestCase):
                 self.assertEqual(report["verdict"], "pass" if value == 135.2499 else "fail", report)
                 self.assertEqual(report["requests"][0]["ttft_ms"], 135.2)
                 self.assertEqual(report["requests"][0]["cache"], "miss")
+
+
+    def test_prefill_component_cache_and_scheduling(self):
+        usage = self.usage()
+        usage["gufo"].update(component_cache=dict(
+            schema="component-cache-v1", reuse="none", selected_tokens=0, captures=2,
+            captured_capacity_bytes=8192, global_ledger_bytes=12000, global_peak_ram_bytes=131072,
+            remapped_bytes=0, deepest_ram_tokens=24, captured_checkpoint_ids=["PRIVATE"]),
+            max_prefill_chunk_tokens=42, active_decode_prefill_chunks=0, max_prefill_layer_groups=2,
+            prefill_yield_rounds=0, cache_common_prefix_tokens=24, cache_checkpoint_tokens=16,
+            cache_miss_reason="no_compatible_boundary", queue_depth_at_submit=0,
+            physical_execution_width=1, queue_ms=.5, shared_prefix_wait_ms=0)
+        log = (" cache_schema=component-cache-v1 cache_reuse=none cache_captures=2"
+               " cache_captured_capacity_bytes=8192 cache_global_ledger_bytes=12000"
+               " cache_miss_reason=no_compatible_boundary common_prefix_tokens=24 nearest_checkpoint_tokens=16")
+        result = self.observe(usage,log)
+        self.assertEqual(result["verdict"], "pass",result)
+        row = result["requests"][0]
+        self.assertEqual(row["max_prefill_chunk_tokens"],42)
+        self.assertEqual(row["cache_reuse"],"none")
+        self.assertEqual(row["component_global_peak_ram_bytes"],131072)
+        self.assertEqual(row["common_prefix_tokens"],24)
+        self.assertNotIn("PRIVATE", json.dumps(result))
+        for old,new in (("captures=2","captures=3"), ("reuse=none","reuse=live"), ("tokens=24","tokens=25"),
+                        ("no_compatible_boundary","PRIVATE"),("tokens=16","tokens=17")):
+            result = self.observe(usage,log.replace(old,new))
+            self.assertEqual(result["verdict"],"fail")
+            self.assertNotIn("PRIVATE", json.dumps(result))
+        self.assertEqual(self.observe(usage)["verdict"],"fail")
+        self.assertEqual(self.observe(self.usage(),log)["verdict"],"fail")
+        for key,bad in (("queue_depth_at_submit",1),("physical_execution_width",2),("queue_ms",.6)):
+            usage["gufo"][key] = bad
+            self.assertEqual(self.observe(usage,log)["verdict"],"fail")
+            usage["gufo"].pop(key)

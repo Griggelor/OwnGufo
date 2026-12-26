@@ -2,6 +2,21 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G72 · Aktueller Arbeitsstand
+
+[Technik, Messreihen und Quellen](G72.md) · [Prüfergebnisse](STATUS.md) · [Download und Rückweg](PORTABLE.md)
+
+| Priorität | Stand | Abnahme und nächste Veränderung |
+|---|---|---|
+| 1. Nano unter Windows | Gemeinsame Gewichtsprüfung, laufende Kapazität samt nachträglichen Belegungen, direkter HIP-Hostpuffer, leichtere Wörterbuchsuche, aktuelle Commit-Grenze und korrigierte Übergänge im WDDM-Wächter | Frisches Vollpaket bei entladenen anderen Modellen. Einmal `Nano-Plus.cmd`. Beide Pläne, positive Gewichtsgrößen und MTP, Bildencoder, korrekte Antworten und Werkzeugrücklesung, kontrollierter Abbruch mit Erholung, beide Ruhephasen. Bei einem Fehler nur den JSON-Bericht auswerten. Kein Hochstufen der Last. |
+| 2. Gleiche Arbeit, andere Kapazität | `Nano-6001.cmd` und separat bestätigtes `Nano-131k.cmd`, danach `Nano-Auswertung.cmd` ohne GPU | Erst nach Plus in dieser Reihenfolge auf demselben Rechner. Wenn beide Einzeltests sauber laufen, bis zu drei Paare unter gleichem Taktprofil. Je 6.001 frische Positionen. Ladezeit, TTFT, Prefill, Decode, minimale Hostreserven und maximale Shared-Belegung getrennt beurteilen. Unterschiede gegen die Paarstreuung prüfen. |
+| 3. Echte lange Sitzung | Ursprünge der Cachetreffer, Capture, Wiederherstellungsbytes, Remapping, verfehlte Grenzen, Zeit pro Token und Prefill-Blöcke messbar | Danach mit einer bekannten 130k-Sitzung, Bild und Werkzeugen Kaltstart sowie zweite und dritte Frage messen. Einsparung durch Live-Präfix von echtem RAM-Restore trennen. Bei wiederholten Lücken gemeinsame Tokens und Checkpoint-Grenzen prüfen, bevor eine Verdrängungspolitik wie bei [Crucible #471](https://github.com/jaedync/crucible-strix-halo/pull/471) versucht wird. Erst bei ausreichender Reserve neun Bilder und 262k untersuchen. |
+| 4. Prefill und Decode | Keine zusätzliche Vollkopie der Historie. Gemeinsame Cache-Queues von Gufo #2617 enthalten. Keine Änderung der Tokenverifikation oder des Samplings | Ladezeit, Zählzeit, Blockbreite, `max_inter_token_ms`, Ausgaben je Runde und Annahme prüfen. [Crucible #384](https://github.com/jaedync/crucible-strix-halo/pull/384) betrifft konkurrierende Sitzungen. Ohne Nachweis konkurrierender Streams keine kürzeren Blöcke erzwingen. Arbeitsbereiche nur bei nachweislich getrennter Lebensdauer teilen. Größere Entwurfstiefen und Nachdraften erst nach belastbarer Zeitmessung und Ausgabevergleich. |
+| 5. Flash Next | Sperre vor beiden Adapterstarts bleibt. `Flash-Plan.cmd` prüft vier Teile, Ziel, Projektor, Drafter, Tabelle und mehrere Speicherpfade offline | Erster fehlender Nachweis ist eine reale vollständige Inventur der vorhandenen Gewichte. Danach tatsächliche Auswahl, gleichzeitige Host- und Gerätespitzen, mögliche Promotion und Fehler vor der kritischen Belegung nachweisen. Bei der nächsten Basis [Gufo #2619](https://github.com/gufo-org/gufo/pull/2619) gegen den verbliebenen Shared-Spielraum und die zusätzliche Geräteprüfung testen. Für Flash außerdem die PLE-Tabelle separat prüfen. Die Ursache des G64-Stillstands ist offen. |
+| 6. Qwen4 und Upstream | Q4 MTP oder DFlash2, Q8 DFlash2 bei 8.192 im strikten Testprofil. G71-Launcherpatch durch Gufo #2615 abgelöst | Eigene Abnahme pro Profil. Vor einem PR prüfen, welche zusätzliche Reservierung oder fehlerhafte Gutschrift auf aktuellem Gufo tatsächlich reproduzierbar ist. Windows-Direktpuffer und Lookup sind getrennte Kandidaten. Kein Upstream-PR ohne Freigabe. |
+
+Die älteren Abschnitte halten die Entscheidungen der jeweiligen Version fest. Für Installation und Abnahme gilt G72. G71 separat als Rückweg behalten.
+
 ## G71 · Abnahme und nächste Entwicklung
 
 [Implementierung, Originalquellen und Messbedingungen](G71.md) · [Prüfstatus](STATUS.md) · [Verifiziertes Paket](PORTABLE.md)

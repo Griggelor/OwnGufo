@@ -209,7 +209,10 @@ def translate(path, raw, defaults=None, budget=None, report=None):
             return raw
         # A single emoji otherwise widens the entire serialized base64 history
         # to four bytes per character before the final UTF-8 conversion.
-        if utf8 and len(raw) >= 1 << 20 and not raw.isascii() and b";base64," in raw:
+        # Many JSON clients escape every non-ASCII character, including
+        # emoji as surrogate pairs. They widen the decoded string too.
+        if (utf8 and len(raw) >= 1 << 20 and b";base64," in raw
+                and (not raw.isascii() or b"\\u" in raw)):
             encoder = json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
             with io.BytesIO() as data:
                 for fragment in encoder.iterencode(payload):

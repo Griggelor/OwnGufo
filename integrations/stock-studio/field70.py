@@ -59,6 +59,40 @@ def _gate(key, total, counts, failed, missing):
         failed.add(key)
 
 
+# 9f626137 component_text_cache.cpp and result.rs. These groups are
+# conditional. They must be complete when advertised. Never echo free text.
+REUSE = ("none", "live", "ram", "disk")
+MISSES = ("no_compatible_boundary", "disabled", "no_checkpoint")
+COMPONENT_COUNTERS = ("cache_captures", "cache_captured_capacity_bytes", "cache_global_ledger_bytes")
+MISS_COUNTERS = ("common_prefix_tokens", "nearest_checkpoint_tokens")
+CACHE_EVIDENCE = ("cache_reuse", "cache_miss_reason", *COMPONENT_COUNTERS, *MISS_COUNTERS)
+
+
+def _cache_evidence(f, row, failed):
+    if any(key in f for key in ("cache_schema", "cache_reuse", *COMPONENT_COUNTERS)):
+        if f.get("cache_schema") != "component-cache-v1" or f.get("cache_reuse") not in REUSE:
+            failed.add("component_cache")
+        else:
+            row["cache_reuse"] = f["cache_reuse"]
+        for key in COMPONENT_COUNTERS:
+            value = _number(f, key)
+            if value is None:
+                failed.add("component_cache")
+            else:
+                row[key] = value
+    if any(key in f for key in ("cache_miss_reason", *MISS_COUNTERS)):
+        if f.get("cache_miss_reason") not in MISSES or row.get("cache") != "miss":
+            failed.add("cache_miss")
+        else:
+            row["cache_miss_reason"] = f["cache_miss_reason"]
+        for key in MISS_COUNTERS:
+            value = _number(f, key)
+            if value is None:
+                failed.add("cache_miss")
+            else:
+                row[key] = value
+
+
 def _request(f, chat, counts, generation, missing, failed):
     # Gufo 3eeeacf6, text/backend/src/result.rs and runtime/logging/logging.cpp.
     row = _counters(f, ("generated_tokens", "prompt_tokens", "prefill_tokens", "cached_tokens",
@@ -89,6 +123,7 @@ def _request(f, chat, counts, generation, missing, failed):
                 failed.add("cache_work")
             else:
                 row[key] = value
+        _cache_evidence(f, row, failed)
         _check_request(row, chat, counts, missing, failed)
     for key in ("generated_tokens", "draft_rounds", "draft_proposed"):
         # The copy task proves draft activity. One-word follow-ups may have no drafts.
@@ -297,6 +332,15 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
         if event in ("memory_stop", "gpu_wait_gave_up", "adapter_incomplete", "adapter_drain_timeout",
                      "device_lost", "device_lost_shutdown", "load_failed"):
             failed.add(event)
+        if event in ("host_pressure_release", "state_reclaimed", "state_reclaim_failed",
+                     "capture_refused", "capture_failed", "persistence_refused", "frontier_capture_refused"):
+            activity = counts.setdefault("cache_events", {})
+            activity[event] = activity.get(event, 0) + 1
+            if event == "host_pressure_release":
+                for metric in ("wanted_bytes", "released_bytes", "evicted", "shortfall_bytes"):
+                    if (value := _number(f, metric)) is not None:
+                        key = "sum_" + metric
+                        activity[key] = activity.get(key, 0) + value
         if event == "backing_limited" and f.get("reason") in (
                 "host_reserve", "commit_reserve", "own_share", "device_heap_reserve", "host_free_floor"):
             limits = counts.setdefault("cache_limits", {})

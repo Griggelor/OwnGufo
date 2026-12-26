@@ -5,6 +5,24 @@ from checks.field64 import summarize
 
 
 class FieldMetrics(unittest.TestCase):
+    def test_cache_origins_and_lookup_need_explicit_evidence(self):
+        line = ("event=completed path=/v1/chat/completions status=200 outcome=completed finish=stop "
+                "prompt_tokens=200 prefill_tokens=50 cached_tokens=150 cache=memory "
+                "cache_schema=component-cache-v1 cache_reuse=live cache_snapshot_bytes=0 "
+                "lookup_proposed=7 lookup_accepted=4")
+        report = summarize([line, "event=host_pressure_release evicted=1 released_bytes=512 reason=PRIVATE",
+                            "event=host_pressure_release evicted=2 released_bytes=1024",
+                            "event=capture_refused reason=PRIVATE"])
+        self.assertEqual(report["chat_run_status"],"completed")
+        row = report["chats"][0]
+        self.assertEqual((row["cache_reuse"],row["reused_pct"],row["lookup_accepted_pct"]),("live",75,57.14))
+        pressure = report["cache_events"]["host_pressure_release"]
+        self.assertEqual(pressure,dict(count=2,sum_evicted=3,sum_released_bytes=1536))
+        self.assertNotIn("PRIVATE", json.dumps(report))
+        self.assertNotIn("cache_reuse",summarize([line.replace("=live","=PRIVATE")])["chats"][0])
+        for bad in (line + " cache=miss",line.replace("=150","=151"),line.replace("accepted=4","accepted=8")):
+            self.assertEqual(summarize([bad])["chat_run_status"],"incomplete")
+
     def test_only_http_completion_counts(self):
         result = summarize([
             "event=expert_placement mode=resident source=dedicated_vram host_mib=1",

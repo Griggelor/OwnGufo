@@ -2,6 +2,33 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G72 · Reproduzierbare Prüfung und Paketierung
+
+[Windows-Aufrufer](../../.github/workflows/studio-g72.yml) · [Native Pipeline](../../.github/workflows/windows-g72.yml) · [Adapter](../../.github/workflows/studio-adapter.yml) · [Prüfungen](../../.github/workflows/studio-checks.yml)
+
+Der Fork enthält historische Quellen. Aktuell maßgeblich sind [Gufo 9f626137](https://github.com/gufo-org/gufo/commit/9f6261379c770427c89c20dbbfa8837af3118571), [native72](native72/apply.py) und die von dort eingebundenen früheren Transformationen. Alle 33 in [blobs.json](native72/blobs.json) gebundenen Eingaben vor dem Schreiben prüfen. Für jeden Lauf von `apply.py` eine unveränderte Arbeitskopie verwenden. GitHub Actions prüft zusätzlich frühere Generationen auf ihrem jeweils eigenen Pin.
+
+```bash
+cd integrations/stock-studio
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I checks/mcp61.py
+python3 -B checks/native72_test.py /path/to/clean-9f626137
+python3 -B checks/pins72_test.py /path/to/clean-9f626137
+python3 -B checks/lookup72_test.py /path/to/clean-9f626137 --sanitize
+python3 -B checks/lookup72_test.py /path/to/clean-9f626137 --bench
+python3 -B checks/wait69_test.py /path/to/clean-9f626137
+python3 -B checks/adapter_bench72.py --g71 /path/to/trusted-G71 --runs 9
+# Optional unter Linux in getrennten Testkopien
+python3 -B checks/mutations72.py /path/to/clean-9f626137
+python3 -B native72/apply.py /path/to/disposable-9f626137
+cd /path/to/disposable-9f626137
+cargo test --locked -p gufo-text-launch
+```
+
+1. Das Bundle für `gfx1151` aus dem nativen Workflow bauen. Der Compiler bleibt auf TheRock 10.1.0. Nur die HIP-Laufzeit kommt wie bei G71 aus dem gepinnten AMD-Wheel 10.2.0. Quell-Commit, Lauf-ID, Artefakt-ID, Digest und die mitgelieferte DLL vor Übernahme vergleichen.
+2. In [engine67.json](engine67.json) die geprüften Werte mit `native=true` und `generation=72` eintragen. Der Windows-Paketlauf prüft Branch, Quell-Commit, Workflow-Pfad und Digest. Die Paketierung erzeugt zusätzlich zum EXE-Pin und zur HIP-Prüfsumme einen Positionsindex aus der Originaldatei. Kein manuelles Neuerstellen im installierten Paket.
+3. Das innere `OwnGufo-Windows-x64.zip` isoliert entpacken. Alle Einträge gegen das Manifest sowie EXE und DLLs gegen das native Eingangsarchiv prüfen. Mit `python3 -B checks/identity72_bench.py /path/to/extracted-G72` lässt sich der Aufwand beider Identitätsprüfungen am selben unveränderten Paket vergleichen. Die [Windows-Installationsprüfung](checks/installed67.py) verwendet beide EXE-Starter, alle sechs CMDs, die echte Gufo-Argumentverarbeitung, falsche Pins und ungültige Modelle ohne GPU-Start.
+
 ## G71 · Windows-Vollpaket
 
 Der [Aufrufer](../../.github/workflows/studio-g71.yml) baut über den [Windows-Workflow](../../.github/workflows/windows-g71.yml) ein Bundle auf [Gufo 3eeeacf6](https://github.com/gufo-org/gufo/commit/3eeeacf6a1f974599e2a107c0fa2f1bc203a47d3). Der Quellstand im Fork unter `src` ist historisch. Das aktuelle Overlay besteht aus [native71](native71/), der wiederverwendeten G68-Basis und dem G70-Uploadplan. Eine saubere Kopie der Gufo-Basis verwenden. Die über GitHub Actions bezogene Kopie wird nur einmal verändert.

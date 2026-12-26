@@ -29,6 +29,8 @@ def fixtures():
     yield "plain", bridge.encode(body), bridge.encode(body)
     yield ("rewrite", bridge.encode(dict(body, enable_thinking=True)),
            bridge.encode(dict(body, chat_template_kwargs={"enable_thinking": True})))
+    yield ("escaped_rewrite", json.dumps(dict(body, enable_thinking=True)).encode(),
+           bridge.encode(dict(body, chat_template_kwargs={"enable_thinking": True})))
     tools = [tool(str(i), i) for i in range(1000)]
     visible = tools[::-1]
     yield ("tools", bridge.encode({"tools": tools, "chat_template_kwargs": {"tools": visible}}),

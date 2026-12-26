@@ -78,6 +78,16 @@ class Offline(unittest.TestCase):
                 self.save(3,r)
                 self.assertEqual(pairs.analyze(self.root)["pairs"],0)
 
+    def test_outlier_not_hidden_by_median(self):
+        for i in range(6):
+            report = make(i)
+            report["requests"][0]["count_ms"] = 60 if i==3 else 50
+            report["load"]["elapsed_ms"] = 10011 if i==3 else 10000
+            self.save(i, report)
+        result = pairs.analyze(self.root)
+        self.assertEqual(result["metrics"]["count_ms"]["median_change_pct"], 0)
+        self.assertEqual([x["slower_phases"] for x in result["individual"]], [[],["count_ms"],[]])
+
     def test_bad_file_ends_series(self):
         self.save(0, make(0))
         path = self.save(1, make(1))
@@ -88,6 +98,24 @@ class Offline(unittest.TestCase):
         self.save(3, make(3))
         result = pairs.analyze(self.root)
         self.assertEqual((result["pairs"],result["unused_files"],result["boundary"]),(1,2,"size"))
+
+    def test_actual_loopback_reports_pair_without_changing_metrics(self):
+        from test_compare71 import Comparison
+        for index, context in enumerate(pairs.CAPS):
+            report = Comparison().simulate("ok",context)
+            self.assertEqual(report["verdict"],"pass")
+            report["run_info"] = make(index)["run_info"]
+            self.save(index, report)
+        result = pairs.analyze(self.root)
+        self.assertEqual(result["pairs"],1,result)
+        self.assertEqual(result["metrics"]["decode_tps"]["median_change_pct"],0)
+        self.assertEqual(result["metrics"]["prefill_tps"]["median_8192"],2000)
+        self.assertEqual(result["output_tokens"],140)
+        with patch.object(pairs,"ADAPTER", self.root):
+            self.assertEqual(pairs.main(),0)
+        output, = self.root.glob("Vergleich-G72-*.json")
+        self.assertEqual(json.loads(output.read_text()), result)
+        self.assertNotIn("719406", output.read_text())
 
     def test_journal_preserves_previous_phase(self):
         model = self.root / "private-00001-of-00002.gguf"

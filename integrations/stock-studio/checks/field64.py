@@ -10,7 +10,10 @@ INTERVAL = re.compile(
     r"([\d.]+) GiB allocated, (\d+) tokens")
 PLACEMENT = "needed_mib available_mib dedicated_free_mib budget_left_mib host_mib session_mib vision_extra_mib trunk_mib allocation_fallback"
 PERFORMANCE = ("prompt_tokens prefill_tokens cached_tokens generated_tokens prefill_tps decode_tps "
-               "ttft_ms duration_ms cache_restore_ms draft_accepted draft_proposed draft_rounds acceptance_pct")
+               "ttft_ms duration_ms cache_restore_ms draft_accepted draft_proposed draft_rounds acceptance_pct "
+               "lookup_proposed lookup_accepted cache_captures cache_captured_capacity_bytes cache_global_ledger_bytes "
+               "common_prefix_tokens nearest_checkpoint_tokens cache_snapshot_bytes cache_disk_queued_bytes "
+               "queue_ms shared_prefix_wait_ms queue_depth resident_at_admission batch_width")
 
 
 def counters(fields, keys):
@@ -38,6 +41,7 @@ def model_need(fields):
 def summarize(lines):
     placements, chats, errors, stats = [], [], {}, []
     model_needs = []
+    cache_events = {}
     gpu_wait_gave_up = chat_failures = pending = 0
     incomplete = False
     transport_errors = 0
@@ -70,12 +74,21 @@ def summarize(lines):
             # Nano emits no request identifier. A step may affect several
             # requests. Never attach the fault to an adjacent HTTP line.
             gpu_wait_gave_up += 1
+        elif event in ("host_pressure_release", "state_reclaimed", "state_reclaim_failed",
+                       "capture_refused", "capture_failed", "persistence_refused", "frontier_capture_refused"):
+            item = cache_events.setdefault(event, dict(count=0))
+            item["count"] += 1
+            if event == "host_pressure_release":
+                for field, value in counters(f, "shortfall_bytes wanted_bytes released_bytes evicted").items():
+                    key = "sum_"+field
+                    item[key] = item.get(key, 0) + value
         elif event == "model_need" and f.get("kind") in ("llm", "text"):
             model_needs.append(model_need(f))
         elif event in ("memory_window", "memory_summary") and f.get("phase") in phases:
             row = {k:int(f[k]) for k in ("samples","gpu_pairs","min_gpu_dedicated_mib",*extrema)
                    if re.fullmatch(r"[0-9]{1,14}", f.get(k,""))}
             if event == "memory_summary":
+                row.update(counters(f, "phase_overlaps"))
                 summaries.append(row)
             elif row.get("samples", 0) > 0 and 0 <= row.get("gpu_pairs", -1) <= row["samples"]:
                 bucket = sampled.setdefault(f["phase"], {})
@@ -234,7 +247,29 @@ def summarize(lines):
             # Retain legacy HTTP measurements and truncated output separately
             # from positive evidence that every observed chat finished.
             incomplete |= "outcome" not in f or f["finish"] == "length"
+            # Do not let a conflicting duplicate silently pick a performance value.
+            performance = [k for k, _ in pairs if k in PERFORMANCE.split() or k in
+                           ("cache", "cache_schema", "cache_reuse", "cache_miss_reason")]
+            if len(performance) != len(set(performance)):
+                incomplete = True
+                continue
             row = counters(f, PERFORMANCE)
+            if f.get("cache") in ("memory", "disk", "miss"):
+                row["cache"] = f["cache"]
+            if f.get("cache_schema") == "component-cache-v1" and f.get("cache_reuse") in ("none","live","ram","disk"):
+                row["cache_reuse"] = f["cache_reuse"]
+            if f.get("cache_miss_reason") in ("no_checkpoint","disabled","no_compatible_boundary"):
+                row["cache_miss_reason"] = f["cache_miss_reason"]
+            if row.get("prompt_tokens") and "cached_tokens" in row and "prefill_tokens" in row:
+                if row["cached_tokens"] + row["prefill_tokens"] == row["prompt_tokens"]:
+                    row["reused_pct"] = round(100 * row["cached_tokens"] / row["prompt_tokens"], 2)
+                else:
+                    incomplete = True
+            if row.get("lookup_proposed") and "lookup_accepted" in row:
+                if row["lookup_accepted"] <= row["lookup_proposed"]:
+                    row["lookup_accepted_pct"] = round(100 * row["lookup_accepted"] / row["lookup_proposed"], 2)
+                else:
+                    incomplete = True
             row["stopped"] = f.get("finish") == "stop"
             if row.get("duration_ms") and row.get("generated_tokens"):
                 row["http_output_tps"] = round(row["generated_tokens"] * 1000 / row["duration_ms"], 2)
@@ -247,7 +282,7 @@ def summarize(lines):
               "incomplete" if incomplete or pending else "completed" if chats else "unknown")
     result = dict(transport_errors=transport_errors, model_needs=model_needs, gpu_wait_gave_up=gpu_wait_gave_up,
                   chat_failures=chat_failures, chat_run_status=status,
-                  safety=safety, placements=placements, cpu=cpu, http_errors=errors, chats=chats, speed_lines=short,
+                  cache_events=cache_events, safety=safety, placements=placements, cpu=cpu, http_errors=errors, chats=chats, speed_lines=short,
                   prepared_counts=prepared, stock_counts=count_only, expert_intervals=len(stats),
                   memory_logged=memory, memory_sampled=sampled, memory_summary=summaries,
                   memory_plans=plans, chat_options=options,

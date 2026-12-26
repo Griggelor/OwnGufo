@@ -2,6 +2,7 @@
 from pathlib import Path
 import importlib.util
 import sys
+import subprocess
 import native71_test as prior
 
 spec = importlib.util.spec_from_file_location('new72', prior.root / 'native72/apply.py')
@@ -73,4 +74,11 @@ if __name__ == "__main__":
     prior.baseline.TEST = wave.once(
         prior.baseline.TEST, "int main(int argc, char**) {",
         cases + "\nint main(int argc, char**) {\n  test_capacity(argc==1);")
-    prior.baseline.run(clean)
+    try:
+        prior.baseline.run(clean)
+    except subprocess.CalledProcessError as exc:
+        # The inherited harness captures the subprocess diagnostics. Keep
+        # assertion failures visible to CI and to the mutation controls.
+        if exc.stderr:
+            sys.stderr.buffer.write(exc.stderr)
+        raise

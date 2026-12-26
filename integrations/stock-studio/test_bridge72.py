@@ -18,6 +18,17 @@ def tool(name, value):
 
 
 class Bridge72(unittest.TestCase):
+    def test_escaped_mixed_image_rewrite_uses_incremental_writer(self):
+        image = {"url":"data:image/png;base64,"+"YQ=="*262144}
+        payload = {"messages":[{"role":"user","content":["🙂", image]}]}
+        raw = json.dumps(dict(payload, enable_thinking=False)).encode()
+        self.assertTrue(raw.isascii())
+        expected = b.encode(dict(payload,chat_template_kwargs={"enable_thinking":False}))
+        with patch.object(b,"encode",side_effect=AssertionError("full string allocated")):
+            self.assertEqual(b.translate(b.CHAT, raw),expected)
+            with self.assertRaises(ValueError):
+                b.translate(b.CHAT, raw.replace(b"\\ud83d\\ude42",b"\\ud83d"))
+
     def test_exact_tool_subset(self):
         first, second = tool("one", 1), tool("two", False)
         base = dict(BODY, tools=[first, second])

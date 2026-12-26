@@ -140,8 +140,10 @@ def normalized(data, context):
            number(load["draft_limit"], 1, integer=True), number(data["trunk_bytes"], 1, 2**64, integer=True),
            number(data["mtp_bytes"], 1, 2**64, integer=True))
     values = {k: number(row[k], .000001) for k in ("ttft_ms", "prefill_tps", "decode_tps", "client_ms")}
+    values["count_ms"] = number(row["count_ms"])
     for phase, tokens in (("prefill", fixture.TARGET), ("decode", generated)):
         ms = number(row[phase+"_ms"], .001)
+        values[phase+"_ms"] = ms
         rate = values[phase+"_tps"]
         # Native log rounds to 0.1 t/s, JSON time to 0.001 ms.
         require(abs(rate * ms - 1000*tokens) <= .050001*ms + .000501*rate, "timing")
@@ -198,6 +200,19 @@ def analyze(folder):
     result.update(status="series" if n >= 3 and key[2] != "unknown" else "exploratory",
                   power_scheme=key[2], output_tokens=key[4], metrics={},
                   run_ids=[v["id"] for v in reversed(runs[:2*n])])
+    # Preserve the individual timing comparisons. A median can hide a
+    # slow run. Mark differences for investigation, not attribution.
+    result["individual"] = []
+    for i in reversed(range(n)):
+        b, a = runs[2*i:2*i+2]
+        flagged = []
+        for name, old in a["values"].items():
+            delta = b["values"][name] - old
+            if name.endswith("_ms") and delta >= max(10, .05*old):
+                flagged.append(name)
+        result["individual"].append(dict(id_8192=a["id"], id_131072=b["id"],
+                                         at_8192=a["values"], at_131072=b["values"],
+                                         slower_phases=flagged))
     for name in runs[0]["values"]:
         large = [r["values"][name] for r in runs[:2*n:2]]
         small = [r["values"][name] for r in runs[1:2*n:2]]
@@ -223,6 +238,9 @@ def main():
     print("Median bei 8192 und 131072 Plaetzen. Je 6001 frische Positionen. Takt separat pruefen.")
     for key, values in report["metrics"].items():
         print(key, values["median_8192"], "->", values["median_131072"])
+    for index, pair in enumerate(report["individual"],1):
+        if pair["slower_phases"]:
+            print("Bitte pruefen, Paar", index, *pair["slower_phases"])
     print(name)
     return 0
 
