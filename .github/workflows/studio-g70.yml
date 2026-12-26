@@ -1,0 +1,18 @@
+name: OwnGufo G70 native
+on:
+  push:
+    branches: [studio]
+    paths:
+      - '.github/workflows/studio-g70.yml'
+      - '.github/workflows/windows-g69.yml'
+      - 'integrations/stock-studio/native70/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    uses: ./.github/workflows/windows-g69.yml
+    with:
+      part: bundle
+      joint-nano: true

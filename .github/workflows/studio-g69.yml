@@ -3,8 +3,6 @@ on:
   push:
     branches: [studio]
     paths:
-      - '.github/workflows/studio-g69.yml'
-      - '.github/workflows/windows-g69.yml'
       - 'integrations/stock-studio/native69/**'
   workflow_dispatch:
 permissions:
