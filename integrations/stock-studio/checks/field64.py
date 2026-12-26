@@ -4,6 +4,12 @@ from pathlib import Path
 import re
 import sys
 
+# The source checkout keeps this program in checks/. The isolated portable
+# interpreter already points at Adapter/runtime. Never use a log's directory.
+if __name__ == "__main__" and Path(__file__).name == "field64.py":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from field70 import NATIVE_EVENTS, record_native
+
 INTERVAL = re.compile(
     r"expert cache interval: ([\d.]+)% route hits, ([\d.]+) MiB read/token .*?, "
     r"([\d.]+) ms host wait/token \(([\d.]+) routes, ([\d.]+) reads\), "
@@ -41,6 +47,7 @@ def model_need(fields):
 def summarize(lines):
     placements, chats, errors, stats = [], [], {}, []
     model_needs = []
+    native, issues = {}, set()
     cache_events = {}
     gpu_wait_gave_up = chat_failures = pending = 0
     incomplete = False
@@ -68,7 +75,14 @@ def summarize(lines):
         pairs = re.findall(r"(?:^|\s)([a-z_][a-z_0-9]*)=(\S*)", line)
         f = dict(pairs)
         event = f.get("event")
-        if event in ("adapter_incomplete", "adapter_drain_timeout"):
+        if event in NATIVE_EVENTS:
+            if len(f) != len(pairs):
+                issues.add("duplicate_fields")
+            else:
+                # Whole-log observations only, never infer which completion
+                # owns a pass from nearby, interleaved stdout/stderr lines.
+                record_native(event, f, {}, native, issues)
+        elif event in ("adapter_incomplete", "adapter_drain_timeout"):
             transport_errors += 1
         elif any(k == "event" and v in ("gpu_wait_gave_up:", "gpu_wait_gave_up") for k, v in pairs):
             # Nano emits no request identifier. A step may affect several
@@ -88,7 +102,7 @@ def summarize(lines):
             row = {k:int(f[k]) for k in ("samples","gpu_pairs","min_gpu_dedicated_mib",*extrema)
                    if re.fullmatch(r"[0-9]{1,14}", f.get(k,""))}
             if event == "memory_summary":
-                row.update(counters(f, "phase_overlaps"))
+                row.update(counters(f, "phase_overlaps peak_since_ready_mib"))
                 summaries.append(row)
             elif row.get("samples", 0) > 0 and 0 <= row.get("gpu_pairs", -1) <= row["samples"]:
                 bucket = sampled.setdefault(f["phase"], {})
@@ -278,7 +292,7 @@ def summarize(lines):
             chats.append(row)
     guard_failed = any(row["event"] == "memory_stop" or row.get("result") in ("blocked", "deny", "failed")
                        for row in safety)
-    status = ("failed" if gpu_wait_gave_up or chat_failures or guard_failed or transport_errors else
+    status = ("failed" if gpu_wait_gave_up or chat_failures or guard_failed or transport_errors or "wide_allocation" in issues else
               "incomplete" if incomplete or pending else "completed" if chats else "unknown")
     result = dict(transport_errors=transport_errors, model_needs=model_needs, gpu_wait_gave_up=gpu_wait_gave_up,
                   chat_failures=chat_failures, chat_run_status=status,
@@ -288,6 +302,12 @@ def summarize(lines):
                   memory_plans=plans, chat_options=options,
                   actual_placement=next(iter(placement_evidence)) if len(placement_evidence) == 1 else "unknown",
                   queue_budgets=queue_budgets, queue_policies=queue_policies, engine_contracts=engine_contracts)
+    if native or issues:
+        native.update(scope="log", issues=sorted(issues))
+        for row in native.get("draft_sources", {}).values():
+            row["acceptance_pct"] = round(100 * row["accepted"] / row["proposed"], 2)
+            row["mean_round_us"] = round(row["us"] / row["rounds"], 2)
+        result["nano_native"] = native
     # These are internal work units. They can differ from delivered tokens with speculation.
     for name, items in (("large_blocks", [s for s in stats if s[-1] >= 1024]),
                         ("small_blocks", [s for s in stats if s[-1] < 1024])):

@@ -256,7 +256,10 @@ def _compare(counts, calibration, failed, missing):
             missing.add(key)
 
 
-def _native(event, f, chat, counts, failed):
+NATIVE_EVENTS = ("nano_prefill", "nano_wide", "nano_drafts", "nano_wait", "nano_head")
+
+
+def record_native(event, f, chat, counts, failed):
     """Keep only aggregated, validated native measurements within the active chat."""
     if event == "nano_wait":
         us = _number(f, "final_us")
@@ -653,11 +656,11 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             _request(f, chats[-1], counts, generation, missing, failed)
             if generation == 73:
                 _check_native(chats[-1], counts["requests"][-1], measure, cancelling, missing, failed)
-        if event in ("nano_prefill", "nano_wide", "nano_drafts", "nano_wait", "nano_head"):
+        if event in NATIVE_EVENTS:
             if generation != 73 or not chats or "forward" not in chats[-1] or "done" in chats[-1]:
                 failed.add("native_order")
             else:
-                _native(event, f, chats[-1], counts, failed)
+                record_native(event, f, chats[-1], counts, failed)
         if event in ("nano_mtp", "nano_lookup"):
             # First execution per native branch is logged once per process.
             # The aggregate draft counters alone also include context lookup.

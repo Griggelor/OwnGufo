@@ -82,9 +82,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if body.get("seed") == 82:
                 return self.send({"input_tokens": 0})
-            if body.get("seed") in (45, 46):
+            if body.get("seed") in (45, 46, 47, 48):
                 assert self.server.render == raw
-                return self.send({"input_tokens": 7381 if body["seed"] == 45 else -1})
+                return self.send({"input_tokens": {45:7381, 46:-1, 47:130000, 48:262144}[body["seed"]]})
             if body.get("seed") == 74:
                 self.server.payload = raw
                 # The JSON parses, but the upstream transfer did not finish.
@@ -201,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n')
             return
         if self.path in ("/apply-template?studio_tokens=1","/apply-template"):
-            if body.get("seed") in (45, 46):
+            if body.get("seed") in (45, 46, 47, 48):
                 self.server.render = raw
                 return self.send({"prompt": "stock ☀ <image>"})
             if body.get("seed") == 10:

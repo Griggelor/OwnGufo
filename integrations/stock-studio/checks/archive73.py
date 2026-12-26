@@ -68,6 +68,8 @@ def audit(bundle, native, source, pin):
         for name in (*MODULES, *LAUNCHERS, "README.md", "host.cpp"):
             key = (rt if name in MODULES else "Adapter/") + name
             require(z.read(key).replace(b"\r\n", b"\n") == (ROOT/name).read_bytes().replace(b"\r\n", b"\n"), name)
+        require(z.read("Adapter/diagnose.py").replace(b"\r\n", b"\n")
+                == (ROOT/"checks/field64.py").read_bytes().replace(b"\r\n", b"\n"), "diagnostics")
         require(not any(s.endswith((".gguf", ".log", ".pyc")) or "fake_backend" in s for s in files), "extras")
         print(json.dumps(dict(files=len(files)+1, native_files=len(wanted), modules=len(MODULES),
                               launchers=len(LAUNCHERS), bytes=bundle.stat().st_size, sha256=digest(bundle),

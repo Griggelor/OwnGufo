@@ -92,6 +92,7 @@ class Assembly73(unittest.TestCase):
             (rt / item).write_bytes((src / item).read_bytes())
         for item in (*package.LAUNCHERS, "README.md", "host.cpp"):
             (rt.parent / item).write_bytes((src / item).read_bytes())
+        (rt.parent / "diagnose.py").write_bytes((src / "checks/field64.py").read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
         info = dict(adapter="G73", engine=None, runtime_sha256=package.PY_SHA,

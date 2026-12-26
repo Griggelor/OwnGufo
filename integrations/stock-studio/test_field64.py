@@ -5,6 +5,29 @@ from checks.field64 import summarize
 
 
 class FieldMetrics(unittest.TestCase):
+    def test_native_scope_and_privacy(self):
+        from test_evidence73 import run73
+        report = summarize(run73() + ["event=nano_head mode=q8 path=PRIVATE",
+                                     "event=memory_summary phase=idle phase_overlaps=1 peak_since_ready_mib=555"])
+        detail = report["nano_native"]
+        self.assertEqual(detail["issues"], [])
+        self.assertEqual(detail["scope"], "log")
+        self.assertEqual(detail["draft_sources"]["tree"]["mean_round_us"], 150)
+        self.assertEqual(detail["draft_sources"]["tree"]["acceptance_pct"], 44.44)
+        self.assertEqual(detail["prefill_finish"]["total_us"], 7)
+        self.assertEqual(detail["prefill_passes"]["narrow"]["rows"], 42)
+        self.assertEqual(detail["target_head_dispatch"], ["q8"])
+        self.assertEqual(report["memory_summary"][-1]["peak_since_ready_mib"], 555)
+        self.assertNotIn("PRIVATE", json.dumps(report))
+        bad = summarize(["event=nano_wide result=failed bytes=45",
+                         "event=nano_head mode=PRIVATE", "event=nano_wait final_us=5 final_us=6",
+                         "event=nano_drafts source=lookup proposed=0 accepted=0 us=0 expanded=0"])
+        self.assertNotIn("PRIVATE", json.dumps(bad))
+        self.assertEqual(bad["chat_run_status"], "failed")
+        self.assertEqual(bad["nano_native"]["issues"],
+                         ["draft_marker", "duplicate_fields", "head_marker", "wide_allocation"])
+        self.assertNotIn("nano_native",summarize(["event=memory_summary phase=load samples=1"]))
+
     def test_cache_origins_and_lookup_need_explicit_evidence(self):
         line = ("event=completed path=/v1/chat/completions status=200 outcome=completed finish=stop "
                 "prompt_tokens=200 prefill_tokens=50 cached_tokens=150 cache=memory "

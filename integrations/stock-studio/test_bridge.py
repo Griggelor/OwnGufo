@@ -399,7 +399,7 @@ class BridgeTests(unittest.TestCase):
     def test_release_template_count(self):
         with launch() as port:
             ask = {"content": "stock ☀ <image>", "add_special": True}
-            def pair(seed, req, expected):
+            def pair(seed, req, expected, size=7381):
                 conn = http.client.HTTPConnection(b.HOST, port, timeout=5)
                 try:
                     body = dict(BODY,seed=seed,reasoning={"effort":"max"})
@@ -413,12 +413,14 @@ class BridgeTests(unittest.TestCase):
                     data = res.read()
                     self.assertEqual(res.status,expected)
                     if expected == 200:
-                        self.assertEqual(json.loads(data),
-                                         {"tokens":[None]*7381,"input_tokens":7381,"studio_count_only":True})
+                        self.assertEqual(int(res.getheader("Content-Length")), len(data))
+                        self.assertEqual(data, b.encode({"tokens":[None]*size,"input_tokens":size,"studio_count_only":True}))
                     self.assertEqual(fetch(port,"/tokenize",ask)[0],400)
                 finally:
                     conn.close()
             pair(45,ask,200)
+            pair(47,ask,200,130000)
+            pair(48,ask,200,262144)
             pair(45,dict(ask,parse_special=True),400)
             pair(45,dict(ask,content="other"),400)
             pair(46,ask,502)

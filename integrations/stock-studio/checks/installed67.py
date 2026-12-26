@@ -66,6 +66,17 @@ def exercise(folder):
             raise ValueError(f"Field launcher generation mismatch {extra!r}")
     with tempfile.TemporaryDirectory(prefix="Gufo check ") as tmp:
         base = Path(tmp)
+        # Verify the packaged, isolated interpreter can import the common
+        # event parser with no additional PYTHONPATH and a foreign cwd.
+        trace = base / "probe with spaces.log"
+        trace.write_text("event=nano_wait final_us=73 path=PRIVATE\n"
+                         "event=nano_head mode=PRIVATE\n", encoding="utf-8")
+        raw = subprocess.check_output([rt/"python.exe", "-I", "-B", folder/"Adapter/diagnose.py", trace],
+                                      timeout=20, cwd=base)
+        detail = json.loads(raw)["nano_native"]
+        if b"PRIVATE" in raw or detail["issues"] != ["head_marker"] or detail["prefill_finish"]["total_us"] != 73:
+            raise ValueError("Broken packaged diagnostics")
+        print("G73 isolated diagnostics PASS")
         if valid:
             # Run the unchanged launcher in the final tree, from another
             # directory. Declining must stop before any picker or model I/O.

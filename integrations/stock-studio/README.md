@@ -102,6 +102,8 @@ Der Ordnerweg prüft den Studio-Schlüssel. Der interne Port und der Direktstart
 
 ## Speicher und Auswertung
 
+Bei aktuellen nativen Ereignissen enthält die lokale Diagnose `nano_native` für das gesamte Protokoll. Sie summiert Prefill-Zeilen und Wartezeiten und nennt die erste Auswahl des Ausgabekopfs. Detailzähler für Entwürfe werden nur bei den kontrollierten Teststarts eingeschaltet. `issues` kennzeichnet unvollständige oder widersprüchliche Ereignisse. Eine Datei mit mehreren Prozessen getrennt auswerten. Nur die Feldtests vergleichen Anfragen einzeln mit der tatsächlich zurückgegebenen Antwort.
+
 Bei `--list-devices` prüft der G73-Adapter zuerst EXE und HIP-DLL. Bei einer eindeutig zugeordneten AMD-GPU begrenzt er die HIP-Angaben auf den dedizierten Speicher. Der freie Betrag berücksichtigt zusätzlich den globalen Verbrauch und das verbleibende DXGI-Budget. Die 4 GiB Startreserve werden erst bei der Freigabe abgezogen. `source=hip_unverified` bezeichnet Rohwerte ohne eindeutige Windows-Zuordnung. Bei fehlendem Verbrauchszähler meldet G73 für die erkannte GPU vorsorglich 0 frei. Die Startprüfung läuft unabhängig davon.
 
 In PowerShell aus dem entpackten Hauptordner lässt sich die Konfiguration ohne GPU-Start prüfen. Den Beispielpfad an die erste lokale GGUF-Datei anpassen.
