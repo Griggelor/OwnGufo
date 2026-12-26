@@ -1,5 +1,6 @@
 """Pin gufo 3eeeacf6. Reuse its new model walks and gate the first upload."""
 import argparse
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -16,6 +17,11 @@ RUNNER = "src/models/nemochonk_nano/nemochonk_runner.cpp"
 ENGINE = "src/families/qwen/qwen4exp_engine/engine.cpp"
 DFLASH = "src/families/qwen/qwen4exp_engine/dflash2.cpp"
 EXPERT_STORE = "src/runtime/hip/expert_stream/store.cpp"
+CACHE = "src/runtime/hip/component_cache_resources.cpp"
+BACKING = "src/runtime/hip/committed_backing.cpp"
+# The four launch files from gufo-org/gufo#2615, 327b40ef. The cache
+# check below is local and deliberately excludes future page-file growth.
+LOAD_FIX = json.loads((HERE / "load2615.json").read_text())
 
 
 def include(name):
@@ -115,8 +121,50 @@ def qwen(src):
 
 
 def transform(name, src):
+    if name in LOAD_FIX:
+        for old, new in LOAD_FIX[name]["hunks"]:
+            src = once(src, old, new)
+        raw = src.encode()
+        blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw)
+        if blob.hexdigest() != LOAD_FIX[name]["after"]:
+            raise ValueError(f"Launcher output differs from #2615: {name}")
+        return src
+    if name in (CACHE, BACKING):
+        extra = include("cache.hpp")
+        if name == BACKING:
+            extra += include("host.hpp")
+        src = once(src, "namespace gufo::hip {", extra + "\nnamespace gufo::hip {")
+        if name == BACKING:
+            # Last check under the same lock as other host pins. This also
+            # covers a returning segment and the non-segmented constructor.
+            return once(src, "  void* data = platform::CommitZeroedPages(bytes);",
+                        """  std::unique_lock<std::mutex> guard(strict71::HostLock(), std::defer_lock);
+  if (strict68::Enabled()) guard.lock();
+  if (strict71::CacheLimit(bytes)) return {};
+  void* data = platform::CommitZeroedPages(bytes);""")
+        src = once(src, "              // Pinned host pages beside state pages:",
+                   """              if (const auto* reason = strict71::CacheLimit(bytes))
+                return refuse(reason,
+                              "segment_bytes=" + std::to_string(bytes));
+              // Pinned host pages beside state pages:""")
+        return once(src, "              if (!loaded &&",
+                    """              if (const auto* reason = strict71::CacheLimit(bytes)) {
+                remember(reason);
+                return false;
+              }
+              if (!loaded &&""")
     if name == "src/platform/os/os_info.cpp":
         return once(src, "std::optional<HostMemory> QueryHostMemory() {", """// Private to OwnGufo. A failed query must not admit a strict load.
+std::uint64_t LiveCommitBytes() {
+#if defined(_WIN32)
+  MEMORYSTATUSEX status{};
+  status.dwLength = sizeof(status);
+  return GlobalMemoryStatusEx(&status) ? status.ullAvailPageFile : 0;
+#else
+  return UINT64_MAX;
+#endif
+}
+
 std::uint64_t StrictAvailableBytes() {
 #if defined(_WIN32)
   MEMORYSTATUSEX status{};

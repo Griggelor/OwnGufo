@@ -48,9 +48,18 @@ def verify(dest, clean):
     assert pins.count('strict71::HostFits(bytes, "pin_host")') == 2
     leaf = (dest / "src/platform/os/os_info.cpp").read_text()
     assert "status.ullAvailPhys < status.ullAvailPageFile" in leaf
+    assert "GlobalMemoryStatusEx(&status) ? status.ullAvailPageFile : 0" in leaf
+    cache = (dest / port.CACHE).read_text()
+    assert cache.count("strict71::CacheLimit(bytes)") == 2
+    assert cache.index("strict71::CacheLimit(bytes)") < cache.index("if (!limited->charged)")
+    backing = (dest / port.BACKING).read_text()
+    assert backing.index("strict71::CacheLimit(bytes)") < backing.index("platform::CommitZeroedPages")
+    rs = (dest / "src/serving/text/launch/src/launch.rs").read_text()
+    assert "OpenFailure::Refused(reason) | OpenFailure::Threw(reason)" in rs
+    assert "Err(OpenFailure::Threw(_)) => return Err(Exit::RETHROW)" not in rs
     (dest / "gufo/ext").mkdir(parents=True)
     shutil.copyfile(clean / "src/ext/memory_need.hpp", dest / "gufo/ext/memory_need.hpp")
-    for p in ("host.hpp", "capacity.hpp", "../native70/plan.hpp"):
+    for p in ("host.hpp", "cache.hpp", "capacity.hpp", "../native70/plan.hpp"):
         shutil.copyfile(port.HERE / p, dest / Path(p).name)
 
 
@@ -64,13 +73,31 @@ hipError_t hipHostMalloc(void**, std::size_t n, unsigned flags) {
 #include "host.hpp"
 #include "capacity.hpp"
 #include "plan.hpp"
+#define _WIN32
+#include "cache.hpp"
+#undef _WIN32
 namespace gufo::platform {
 U room = 11 * G;
+U commit = 11 * G;
+std::uint64_t LiveCommitBytes() { return commit; }
 std::uint64_t StrictAvailableBytes() { return room; }
 }
 void test_capacity(bool strict) {
   using namespace gufo::hip::strict71;
   using gufo::hip::strict70::Admit;
+  const U segment=16ULL<<20;
+  const U reserve=(strict ? 8 : 4)*G;
+  commit=reserve+segment;
+  assert(!CacheLimit(segment));
+  assert(std::string_view(CacheLimit(segment+1))=="commit_reserve");
+  assert(std::string_view(CacheLimit(UINT64_MAX))=="commit_reserve");
+  commit=0;
+  assert(std::string_view(CacheLimit(1))=="commit_reserve");
+  commit=11*G;
+  room=8*G;
+  if (strict) assert(std::string_view(CacheLimit(segment))=="host_reserve");
+  else assert(!CacheLimit(segment));
+  room=11*G;
   gufo::ext::MemoryNeed plan{.weight_bytes=G, .buffer_bytes=G, .state_bytes=G/2,
                             .host_bytes=G, .growth_bytes=G/2, .error_bytes=G};
   if (!strict) {

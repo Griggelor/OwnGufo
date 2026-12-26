@@ -118,5 +118,35 @@
     "63a1c2ba1049b9dbea5bac6e43c6356dae300722dafdc6896fe035784d757ed3",
     1,
     0
+  ],
+  "src/serving/launch/serve_host/cpp/serve_host.cpp": [
+    "29ab0f9e1950fe951ab24700806973b1dd3916a275f8e7a4e6a310011880d921",
+    0,
+    0
+  ],
+  "src/serving/launch/serve_host/cpp/serve_host.hpp": [
+    "52500e9006b16059f479ba83179aa51465041793051362e32b140b532c8b42b9",
+    0,
+    0
+  ],
+  "src/serving/text/launch/src/launch.rs": [
+    "b1da456290e371faa04ebdb08fbeec93f486bf12cf90835f8cf586edb6460df6",
+    0,
+    0
+  ],
+  "src/serving/text/launch/src/tests.rs": [
+    "e532aa6241de67bb939dab5b5d9d71641bda0629e24a5426f5f8d95abfaac8c7",
+    0,
+    0
+  ],
+  "src/runtime/hip/component_cache_resources.cpp": [
+    "1263a2c15d70a434fe34f316fa3d3b3f77fe6e6639f9a54464ab482546567719",
+    0,
+    0
+  ],
+  "src/runtime/hip/committed_backing.cpp": [
+    "ec2a95c2dc8e56e5da07536581452f6df6d1094f7831739c46d7dcce0595a461",
+    0,
+    0
   ]
 }

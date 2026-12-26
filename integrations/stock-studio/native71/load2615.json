@@ -1,0 +1,50 @@
+{
+  "src/serving/launch/serve_host/cpp/serve_host.cpp": {
+    "after": "aa812192ed9f6cbad8eedf8a4d9d3feee84acede",
+    "hunks": [
+      [
+        "#include \"src/serving/launch/serve_host/cpp/serve_host.hpp\"\n\n#include <iostream>\n#include <stdexcept>\n#include <utility>\n",
+        "#include \"src/serving/launch/serve_host/cpp/serve_host.hpp\"\n\n#include <iostream>\n#include <new>\n#include <stdexcept>\n#include <utility>\n"
+      ],
+      [
+        "        open_(ServePathOf(model),\n              options ? std::move(*options) : ext::ParsedOptions{}, text);\n    return opened ? GUFO_SERVE_OPENED : GUFO_SERVE_REFUSED;\n  } catch (const std::exception& error) {\n    load_error_ = std::current_exception();\n    *text = error.what();\n    return GUFO_SERVE_THREW;\n  }\n}\n\nServeResult ServeHost::Stopped(std::int32_t exit_code) const {\n  Rethrow();\n  if (exit_code == GUFO_SERVE_EXIT_RETHROW) {\n    if (load_error_)\n      std::rethrow_exception(load_error_);\n    throw std::logic_error(\"Rust serve launch failed internally\");\n  }\n  if (exit_code == GUFO_SERVE_EXIT_USAGE_HELP)\n    return ServeResult{.exit_code = 2, .print_usage = true};\n  return ServeResult{.exit_code = exit_code};",
+        "        open_(ServePathOf(model),\n              options ? std::move(*options) : ext::ParsedOptions{}, text);\n    return opened ? GUFO_SERVE_OPENED : GUFO_SERVE_REFUSED;\n  } catch (const std::bad_alloc&) {\n    *text = \"out of host memory while loading the model\";\n  } catch (const std::exception& error) {\n    *text = error.what();\n  }\n  return GUFO_SERVE_THREW;\n}\n\nServeResult ServeHost::Stopped(std::int32_t exit_code) const {\n  Rethrow();\n  if (exit_code == GUFO_SERVE_EXIT_RETHROW)\n    throw std::logic_error(\"Rust serve launch failed internally\");\n  if (exit_code == GUFO_SERVE_EXIT_USAGE_HELP)\n    return ServeResult{.exit_code = 2, .print_usage = true};\n  return ServeResult{.exit_code = exit_code};"
+      ]
+    ]
+  },
+  "src/serving/launch/serve_host/cpp/serve_host.hpp": {
+    "after": "3372750101bec04ca92e1adb6484ed6144f184f6",
+    "hunks": [
+      [
+        "#include <gufo/serve_host.h>\n\n#include <cstdint>\n#include <exception>\n#include <filesystem>\n#include <functional>\n#include <optional>",
+        "#include <gufo/serve_host.h>\n\n#include <cstdint>\n#include <filesystem>\n#include <functional>\n#include <optional>"
+      ],
+      [
+        "  /// was told about.\n  void Rethrow() const { failure.Rethrow(); }\n\n  /// The result of a launcher that started no service. Rethrows what the\n  /// launcher left to the host.\n  [[nodiscard]] ServeResult Stopped(std::int32_t exit_code) const;\n\n  core::ffi::CallbackFailure failure;",
+        "  /// was told about.\n  void Rethrow() const { failure.Rethrow(); }\n\n  /// The result of a launcher that started no service. Rethrows a callback's\n  /// exception.\n  [[nodiscard]] ServeResult Stopped(std::int32_t exit_code) const;\n\n  core::ffi::CallbackFailure failure;"
+      ],
+      [
+        "  ServeLaunchContext& context_;\n  OpenServeRunner open_;\n  std::function<std::uint32_t()> hardware_queues_;\n  std::exception_ptr load_error_;\n  std::optional<ext::ParsedOptions> provider_options_;\n  std::optional<ModelLoadLog> load_log_;\n};",
+        "  ServeLaunchContext& context_;\n  OpenServeRunner open_;\n  std::function<std::uint32_t()> hardware_queues_;\n  std::optional<ext::ParsedOptions> provider_options_;\n  std::optional<ModelLoadLog> load_log_;\n};"
+      ]
+    ]
+  },
+  "src/serving/text/launch/src/launch.rs": {
+    "after": "1a48905a3a220c8f639c2fc933660272a46506ac",
+    "hunks": [
+      [
+        "    text.stop_loading();\n    let runner_name = match opened {\n        Ok(name) => name,\n        Err(OpenFailure::Threw(_)) => return Err(Exit::RETHROW),\n        Err(OpenFailure::Refused(reason)) => {\n            host.print_error(\n                &[b\"Error loading model '\", options.model, b\"': \", &reason[..]].concat(),\n            );",
+        "    text.stop_loading();\n    let runner_name = match opened {\n        Ok(name) => name,\n        Err(OpenFailure::Refused(reason) | OpenFailure::Threw(reason)) => {\n            host.print_error(\n                &[b\"Error loading model '\", options.model, b\"': \", &reason[..]].concat(),\n            );"
+      ]
+    ]
+  },
+  "src/serving/text/launch/src/tests.rs": {
+    "after": "74773c9fe21d887ef172574b6e25c29d0bff732a",
+    "hunks": [
+      [
+        "}\n\n#[test]\nfn a_failed_load_says_why_or_leaves_it_to_the_host() {\n    let refused = || Some(OpenFailure::Refused(b\"no memory\".to_vec()));\n    let (result, log) = run(&Server { open: refused(), ..Server::default() }, &options());\n    assert_eq!(result, Err(Exit::FAILED));\n    assert_eq!(log[log.len() - 2..], [\"no 503\", \"Error loading model '/m': no memory\"]);\n\n    let threw = Some(OpenFailure::Threw(b\"bad_alloc\".to_vec()));\n    let (result, log) = run(&Server { open: threw, ..Server::default() }, &options());\n    assert_eq!((result, log.last().map(String::as_str)), (Err(Exit::RETHROW), Some(\"no 503\")));\n\n    // The peer of a rank that cannot load must not wait for it.\n    let paired = Options { tp: pair(0), ..options() };\n    let (_, log) = run(&Server { open: refused(), ..Server::default() }, &paired);\n    assert_eq!(log[log.len() - 2..], [\"Error loading model '/m': no memory\", \"end the rank\"]);\n}\n\n#[test]",
+        "}\n\n#[test]\nfn a_failed_load_says_why() {\n    let refused = || Some(OpenFailure::Refused(b\"no memory\".to_vec()));\n    let (result, log) = run(&Server { open: refused(), ..Server::default() }, &options());\n    assert_eq!(result, Err(Exit::FAILED));\n    assert_eq!(log[log.len() - 2..], [\"no 503\", \"Error loading model '/m': no memory\"]);\n\n    // A load that threw is reported the same way.\n    let threw = || Some(OpenFailure::Threw(b\"no host memory\".to_vec()));\n    let (result, log) = run(&Server { open: threw(), ..Server::default() }, &options());\n    assert_eq!(result, Err(Exit::FAILED));\n    assert_eq!(log[log.len() - 2..], [\"no 503\", \"Error loading model '/m': no host memory\"]);\n\n    // The peer of a rank that cannot load must not wait for it.\n    let paired = Options { tp: pair(0), ..options() };\n    for open in [refused(), threw()] {\n        let (_, log) = run(&Server { open, ..Server::default() }, &paired);\n        assert_eq!(log.last().map(String::as_str), Some(\"end the rank\"));\n    }\n}\n\n#[test]"
+      ]
+    ]
+  }
+}
