@@ -23,7 +23,7 @@ def parse_real_arguments(exe, base, profile, mode):
     parts = g.resolve(str(first), mtp_model=str(base/profile.mtp) if mode == "mtp" else None)
     if parts.mode != mode:
         raise ValueError("Wrong drafter")
-    cmd = g.command(exe, parts, 5010, "-G71 alias", 8192)
+    cmd = g.command(exe, parts, 5010, "-G72 alias", 8192)
     cmd.insert(2, "--no-download")
     if profile.name == "gufo-nano":
         cmd += ["--stream-experts=false"]
@@ -38,7 +38,7 @@ def parse_real_arguments(exe, base, profile, mode):
         if ((bad and (not result.returncode or b"invalid_integer" not in output))
                 or (not bad and (result.returncode or b"--speculative" not in output))):
             raise ValueError(f"Native CLI parsing failed {mode} {bad} {output[:600]!r}")
-    print("G71 parser PASS", profile.name, mode)
+    print("G72 parser PASS", profile.name, mode)
 
 
 def exercise(folder):
@@ -49,10 +49,10 @@ def exercise(folder):
     check = subprocess.run(probe+["--flash-plan", "--check-install"], capture_output=True, timeout=20)
     if check.returncode or check.stdout.strip() != b"Flash dialog OK":
         raise ValueError(f"Missing file dialog {check!r}")
-    valid = info.get("native_generation") == 71
+    valid = info.get("native_generation") == 72
     check = subprocess.run(probe+["--check-install"], capture_output=True, timeout=20)
-    if (check.returncode, check.stdout.strip()) != ((0, b"G71 install OK") if valid else
-                                                   (2, b"Abbruch matching_G71_required")):
+    if (check.returncode, check.stdout.strip()) != ((0, b"G72 install OK") if valid else
+                                                   (2, b"Abbruch matching_G72_required")):
         raise ValueError(f"Incorrect test launcher generation {check!r}")
     for flags in (["--plus"], ["--compare-6001"], ["--compare-6001", "--long-context"]):
         extra = subprocess.run(probe+flags+["--check-install"], capture_output=True, timeout=20, input=b"")
@@ -79,6 +79,7 @@ def exercise(folder):
                                      ("Nano-Plus.cmd", 2, b"Bitte Paket"),
                                      ("Nano-6001.cmd", 2, b"Bitte Paket"),
                                      ("Nano-131k.cmd", 2, b"Bitte Paket"),
+                                     ("Nano-Auswertung.cmd", 1, b"no_pair"),
                                      ("Flash-Plan.cmd", 0, b"Flash dialog OK")):
             shutil.copyfile(folder/"Adapter"/batch, shell/batch)
             res = subprocess.run(["cmd.exe", "/d", "/c", str(shell/batch)], input=b"x\r\n", cwd=base,
@@ -97,9 +98,15 @@ def exercise(folder):
             for flag in ("--version", "--list-devices"):
                 res = subprocess.run([shell/"llama-server.exe", flag], cwd=base,
                                      capture_output=True, timeout=20)
-                if res.returncode != 2 or b"Unmatched G71 HIP runtime" not in res.stderr:
+                if res.returncode != 2 or b"Unmatched G72 HIP runtime" not in res.stderr:
                     raise ValueError(f"Stale runtime not rejected {res!r}")
-            print("G71 stale runtime PASS")
+            print("G72 stale runtime PASS")
+            (shell/"runtime/native72.index").write_text("0", encoding="ascii")
+            res = subprocess.run([shell/"llama-server.exe", "--list-devices"], cwd=base,
+                                 capture_output=True, timeout=20)
+            if res.returncode != 2 or b"Invalid G72 engine index" not in res.stderr:
+                raise ValueError(f"Bad native index not rejected {res!r}")
+            print("G72 index PASS")
         for profile in g.PROFILES[:2]:
             nano = profile.name == "gufo-nano"
             for i in range(1,3 if nano else 5):
@@ -109,19 +116,19 @@ def exercise(folder):
             if not nano:
                 offline = subprocess.run(probe+["--flash-plan", "--model", base/profile.first],
                                          capture_output=True, timeout=20)
-                out = list((folder/"Adapter").glob("Flash-G71-*.json"))
+                out = list((folder/"Adapter").glob("Flash-G72-*.json"))
                 if offline.returncode or len(out) != 1:
                     raise ValueError("Offline runner broke")
                 data = json.loads(out[0].read_bytes())
                 if not data["flash_hold"] or data["verdict"] != "unknown" or data["gpu_est_bytes"] is not None:
                     raise ValueError("Invalid metadata became a known Flash estimate")
                 out[0].unlink()
-                print("G71 offline runner PASS")
+                print("G72 offline runner PASS")
             if valid and not nano:
                 bad = subprocess.run(probe+["--model", base/profile.first], capture_output=True, timeout=20)
                 if bad.returncode != 2 or bad.stdout.strip() != b"Abbruch nano_only":
                     raise ValueError("Field test did not block Flash")
-                print("G71 installed runner PASS")
+                print("G72 installed runner PASS")
             for name in ("llama-server.exe", "Gufo-Direct.exe"):
                 cmd = [folder / "Adapter" / name, "-m", base / profile.first, "--port", "5010", "-c", "131072"]
                 def invoke(*extra):
@@ -134,13 +141,17 @@ def exercise(folder):
                 if code or (not nano and b"flash_hold=1" not in output):
                     raise ValueError("Offline check failed")
                 if nano:
+                    if native and not all(s in output for s in (
+                            b"strict=1 verified_switch=0 offline=1 preview_native=1",
+                            b"checkpoint_bytes=2147483648 reserve_bytes=8589934592")):
+                        raise ValueError("Offline preview did not use native Nano defaults")
                     code, output = invoke("--memory-check")
                     if code not in (0,2) or b"event=memory_preflight" not in output:
                         raise ValueError("No Windows preflight in installed adapter")
                     if b"strict_allocator=" + str(int(native)).encode() not in output:
                         raise ValueError("Wrong strict allocator capability")
-                    wave69 = info.get("native_generation") in (69,70,71)
-                    if b"joint_nano_plan=" + str(int(info.get("native_generation") in (70, 71))).encode() not in output:
+                    wave69 = info.get("native_generation") in (69,70,71,72)
+                    if b"joint_nano_plan=" + str(int(info.get("native_generation") in (70, 71, 72))).encode() not in output:
                         raise ValueError("Wrong joint Nano generation")
                     for feature in (b"nano_wait_check=", b"qwen_need="):
                         if feature + str(int(wave69)).encode() not in output:

@@ -1,4 +1,5 @@
 """Fresh-work checks with a real adapter and a simulated tokenizer/engine on loopback."""
+import hashlib
 import http.server
 import json
 import os
@@ -16,7 +17,7 @@ import bridge
 import compare71 as compare
 import memory_watch
 import probe70 as probe
-from test_field70 import run71
+from test_field70 import run72
 from test_probe70 import free_port
 
 
@@ -35,16 +36,20 @@ def response(data, generated=140):
     assert len(output) == 8
     return dict(choices=[dict(finish_reason="stop", message=dict(role="assistant", content="\n".join(output)))],
                 usage=dict(completion_tokens=generated, prompt_tokens=6001, cached_tokens=0,
-                           draft_tokens=128, draft_tokens_accepted=60,
-                           gufo=dict(cache_hit=False, cache_disk_hit=False, prefill_tokens=6001,
-                                     prefill_ms=3000.5, decode_ms=2450.1, ttft_ms=3100.2)))
+                           draft_tokens=128, draft_tokens_accepted=60, total_tokens=6001+generated,
+                           prompt_tokens_details=dict(cached_tokens=0), prompt_tokens_per_second=2000,
+                           completion_tokens_per_second=generated/2.4501,
+                           gufo=dict(cache_hit=False, cache_disk_hit=False, prefill_tokens=6001, cache_disk_queued_bytes=0,
+                                     prefill_ms=3000.5, decode_ms=2450.1, ttft_ms=3100.2, draft_rounds=80,
+                                     cache_restore_ms=0, cache_snapshot_bytes=0, cache_restore_bytes=0,
+                                     prefill_chunks=2)))
 
 
 def serve(port, scenario):
     context = int(sys.argv[5])
     assert context in (8192, 131072)
     assert sys.argv[4:] == ["-c", str(context), "--cache-ram-mib", "0"]
-    for line in run71():
+    for line in run72():
         if context == 131072:
             line = line.replace("context=8192", "context=131072").replace("context_tokens=8192", "context_tokens=131072")
         if "event=adapter_input" in line:
@@ -108,11 +113,12 @@ def serve(port, scenario):
                     obj["usage"]["gufo"]["prefill_tokens"] = 5999
                 if scenario == "missing":
                     del obj["usage"]["gufo"]["prefill_tokens"]
+                print("event=nano_lookup hit=1" if scenario == "lookup_only" else "event=nano_mtp source=lanes")
                 sample("chat", 100750)
                 clock.ms = 101000
                 print("event=completed method=POST path=/v1/chat/completions status=200 outcome=completed "
                       "prompt_tokens=6001 prefill_tokens=6001 generated_tokens=140 finish=stop "
-                      "cache=miss cached_tokens=0 draft_rounds=80 draft_proposed=128 draft_accepted=60 "
+                      "cache=miss cached_tokens=0 cache_restore_ms=0.0 acceptance_pct=46.9 draft_rounds=80 draft_proposed=128 draft_accepted=60 "
                       "duration_ms=5655.2 ttft_ms=3100.2 prefill_tps=2000.0 decode_tps=57.1")
             data = json.dumps(obj).encode()
             self.send_response(200)
@@ -137,7 +143,7 @@ def serve(port, scenario):
         assert input() == "field-stop"
         adapter.drain_post()
         assert native.sent
-        print("G71 event=field_stopped")
+        print("G72 event=field_stopped")
         watch.flush_window()
         clock.ms = 166002
         watch.emit("idle", watch.extrema, summary=True)
@@ -156,6 +162,7 @@ class Calibration(unittest.TestCase):
             state = {}
             payload = compare.calibrate(count, state)
             self.assertEqual(payload, calls[-1])
+            self.assertEqual(state["fixture_digest"], hashlib.sha256(payload).hexdigest())
             self.assertEqual(state["counts"][-1], 6001)
             self.assertLessEqual(len(calls), 16)
             self.assertEqual(len(set(calls)), len(calls))
@@ -192,7 +199,8 @@ class Calibration(unittest.TestCase):
             with self.assertRaises(probe.Stop):
                 compare.verify(bad)
         for key, value in (("prefill_tokens", 6000), ("cache_hit", True), ("cache_disk_hit", True),
-                           ("decode_ms", 0), ("ttft_ms", float("nan")), ("prefill_ms", None)):
+                           ("decode_ms", 0), ("ttft_ms", float("nan")), ("prefill_ms", None),
+                           ("ttft_ms", 200), ("cache_restore_ms", 12), ("cache_restore_bytes", 1)):
             bad = deepcopy(valid)
             bad["usage"]["gufo"][key] = value
             with self.assertRaises(probe.Stop):
@@ -232,6 +240,14 @@ class Comparison(unittest.TestCase):
         self.assertGreater(r["prepare_samples"], 0)
         self.assertEqual(r["calibration_requests"], len(r["comparison"]["counts"]))
         self.assertEqual(r["count_completions"], r["calibration_requests"] + 1)
+
+    def test_lookup_only_preserves_measurements_without_mtp_qualification(self):
+        report = self.simulate("lookup_only")
+        self.assertEqual(report["verdict"], "incomplete", report)
+        self.assertEqual(report["reasons"], ["mtp_execution"])
+        self.assertTrue(report["lookup_hit"])
+        self.assertTrue(report["comparison"]["answer_verified"])
+        self.assertEqual(report["requests"][0]["prefill_tps"], 2000.0)
 
     def test_explicit_long_capacity_same_task(self):
         r = self.simulate("ok", 131072)

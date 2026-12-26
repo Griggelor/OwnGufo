@@ -49,8 +49,18 @@ jobs:
           persist-credentials: false
       - run: python3 -B integrations/stock-studio/checks/native71_test.py clean-g71
       - run: python3 -B integrations/stock-studio/checks/wait69_test.py clean-g71
-      - name: Apply exact G71 overlay and exercise text launch failures
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: gufo-org/gufo
+          ref: 9f6261379c770427c89c20dbbfa8837af3118571
+          path: clean-g72
+          persist-credentials: false
+      - run: python3 -B integrations/stock-studio/checks/native72_test.py clean-g72
+      - run: python3 -B integrations/stock-studio/checks/pins72_test.py clean-g72
+      - run: python3 -B integrations/stock-studio/checks/lookup72_test.py clean-g72 --sanitize
+      - run: python3 -B integrations/stock-studio/checks/wait69_test.py clean-g72
+      - name: Apply exact G72 overlay and exercise text launch failures
         run: |
-          python3 -B integrations/stock-studio/native71/apply.py clean-g71
-          cd clean-g71
+          python3 -B integrations/stock-studio/native72/apply.py clean-g72
+          cd clean-g72
           cargo test --locked -p gufo-text-launch

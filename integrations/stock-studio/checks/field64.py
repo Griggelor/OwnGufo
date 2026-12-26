@@ -102,13 +102,19 @@ def summarize(lines):
             if f.get("speculative") in ("mtp", "dflash2"):
                 row["speculative"] = f["speculative"]
             safety.append(dict(event=event, **row))
+        elif event == "nano_mtp" and f.get("source") in ("top", "lanes"):
+            safety.append(dict(event=event, source=f["source"]))
+        elif event == "nano_vision":
+            safety.append(dict(event=event, **counters(f, "encoded")))
+        elif event == "nano_lookup" and f.get("hit") == "1":
+            safety.append(dict(event=event, hit=1))
         elif event == "slot_contract":
             safety.append(dict(event=event, **counters(f, "speculative")))
         elif event in ("memory_preflight","qwen_plan","nano_plan","nano_upload","placement_request","strict_vram","capacity_plan",
                        "memory_guard","memory_stop","side_stream","backing_host_pages","backing_limited"):
             row = counters(f, "trunk_bytes mtp_bytes other_bytes staging_bytes total_bytes gpu_bytes host_bytes bytes status hip_free hip_dedicated_free local_free "
                            "usable host_free segment_bytes strict verified_switch offline stream "
-                           "weight_bytes buffer_bytes state_bytes growth_bytes error_bytes committed_bytes "
+                           "weight_bytes buffer_bytes state_bytes growth_bytes later_bytes error_bytes committed_bytes "
                            "dedicated_free_bytes dxgi_local_free_bytes ram_free_bytes commit_free_bytes "
                            "gpu_required_bytes host_required_bytes gpu_est_context_limit ram_floor_mib commit_floor_mib shared_stop_mib")
             for key, allowed in (
@@ -142,7 +148,11 @@ def summarize(lines):
                 "device_ple_copy_bytes host_upload_slots_bytes host_upload_pack_if_all_bytes prefill_narrow_rows "
                 "host_ple_pinned_narrow_bytes host_ple_prefetch_narrow_bytes device_gdn_shape_bytes "
                 "device_ple_history_shape_bytes device_scratch_narrow_floor_bytes device_scratch_wide_floor_bytes "
-                "kv_state_est_bytes workspace_est_bytes plan_complete"))
+                "inventory_complete target_geometry_complete target_layers_complete target_context_length "
+                "context_within_metadata draft_tensor_bytes vision_tensor_bytes target_expert_tensor_bytes "
+                "device_expert_heap_if_dedicated_bytes device_full_context_subset_bytes reference_device_subset_excess_bytes "
+                "reference_promotion_excess_bytes device_wide_with_narrow_floor_bytes device_index_rings_narrow_bytes "
+                "device_index_rings_wide_bytes kv_state_est_bytes workspace_est_bytes plan_complete"))
             if f.get("checkpoint_bytes") == "off":
                 plan["checkpoint_bytes"] = "off"
             if f.get("draft") in ("mtp","dflash2"):

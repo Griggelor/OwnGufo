@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import errno
 import os
 from pathlib import Path
 import socket
@@ -110,7 +111,7 @@ def child(argv, env=None, cwd=None, *, capture=False):
         yield process
     finally:
         # Closing the last job handle kills all members, including on abrupt wrapper exit.
-        kernel.CloseHandle(job)
+        closed = kernel.CloseHandle(job)
         if process is not None:
             if process.poll() is None:
                 # Assignment may have failed; that suspended process is not in the job.
@@ -119,7 +120,15 @@ def child(argv, env=None, cwd=None, *, capture=False):
                 except (ProcessLookupError, PermissionError):
                     # The job can terminate it between poll() and kill().
                     pass
-            process.wait()
+            # A requested termination is asynchronous. A stuck driver or
+            # denied kill must not block adapter shutdown indefinitely.
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                # TimeoutExpired includes the child command line.
+                raise TimeoutError(errno.ETIMEDOUT, "Windows child exit unconfirmed after job cleanup.") from None
+        if not closed:
+            raise OSError(errno.EIO, "Windows job closure unconfirmed.")
 
 
 def owns_listener(process, port):
@@ -207,10 +216,10 @@ def device_lines(home, *, pinned71=False):
                     from budget67 import inventory71
                     bounded = inventory71(size, room) if count.value == 1 else None
                     if bounded is None:
-                        print("G71 event=device_inventory source=hip_unverified", file=sys.stderr)
+                        print("G72 event=device_inventory source=hip_unverified", file=sys.stderr)
                     else:
                         size, room = bounded
-                        print(f"G71 event=device_inventory source=dedicated total_bytes={size} free_bytes={room}",
+                        print(f"G72 event=device_inventory source=dedicated total_bytes={size} free_bytes={room}",
                               file=sys.stderr)
                 lines.append(_format_device(i, name.value.decode('utf-8', errors='replace'), size, room))
             return lines

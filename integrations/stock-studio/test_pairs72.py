@@ -1,0 +1,112 @@
+"""Offline comparisons and crash markers. No inference or device access."""
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import compare71
+import field70
+import pairs72 as pairs
+from test_field70 import run72
+
+
+def make(index):
+    ctx = pairs.CAPS[index % 2]
+    ms = 100000 * (index+1)
+    info = dict(id=format(index, "024x"), engine="a"*64, model_stat="b"*64, unchanged=True,
+                scheme="balanced", scheme_end="balanced", started_ms=ms, ended_ms=ms+70000)
+    task = dict(answer_verified=True, fixture=1, target=6001, rows=220, tags=5, counts=[310,2900,5996,6001],
+                max_tokens=320, fixture_digest=hashlib.sha256(compare71.payload(compare71.records()[:220],5)).hexdigest())
+    report = field70.evaluate(run72())
+    report.update(context=ctx, requested_context=ctx, plus=False, run_info=info, comparison=task,
+                  temperature=0, reasoning_budget_tokens=0, calibration_requests=4, count_completions=5)
+    report["load"]["context_tokens"] = ctx
+    rate = (50, 60)[index % 2] + index//2
+    report["requests"][0].update(step="compare_6001", generated_tokens=120, client_ms=5800,
+        input_tokens=6001, prompt_tokens=6001, prefill_tokens=6001, prefill_ms=3000.5,
+        ttft_ms=3100, decode_ms=round(120000/rate, 3), cache_restore_bytes=0, prefill_tps=2000, decode_tps=rate)
+    return report
+
+
+class Offline(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def save(self, index, report):
+        kind = ("6001", "131k")[index%2]
+        path = self.root / f"Nano-G72-{kind}-20261227-0000{index:02d}-123456abcdef.json"
+        path.write_text(json.dumps(report), encoding="utf-8")
+        return path
+
+    def test_exact_paired_differences(self):
+        self.assertEqual(pairs.analyze(self.root)["status"], "no_pair")
+        for idx in range(6):
+            self.save(idx, make(idx))
+        result = pairs.analyze(self.root)
+        self.assertEqual((result["status"], result["pairs"], result["files"]), ("series",3,6))
+        self.assertEqual(result["metrics"]["decode_tps"], dict(median_8192=51, median_131072=61,
+            min_difference=10, max_difference=10, median_difference=10, median_change_pct=19.61))
+        self.assertFalse(result["clocks_verified"])
+        self.save(6, make(6))
+        self.assertEqual(pairs.analyze(self.root)["boundary"], "order")
+        self.assertEqual(pairs.analyze(self.root)["pairs"], 0)
+
+    def test_exploratory_and_reject_mismatch(self):
+        for i in range(3):
+            self.save(i, make(i))
+        self.save(3, make(3))
+        self.assertEqual(pairs.analyze(self.root)["status"], "exploratory")
+        for section, key, wrong in (
+            (None, "verdict", "incomplete"), (None, "mtp_sources", []), (None, "generation", 71),
+            (None, "max_gpu_shared_mib", 4096), ("run_info", "engine", "1"*64),
+            ("run_info", "model_stat", "d"*64), ("run_info", "scheme_end", "saver"),
+            ("run_info", "id", format(2,"024x")), ("run_info","started_ms",330000),
+            ("load", "context_tokens", 8192), ("load","draft_limit", 8),
+            ("comparison","tags",4), ("comparison","fixture_digest","f"*64),
+            ("comparison","answer_verified",1), ("row","cached_tokens",1), ("row","step","copy"),
+            ("row","cache_restore_bytes", 32), ("row","generated_tokens",125), ("row","client_ms",True),
+            ("row","decode_ms", 0), ("row","prefill_tps", 2000.1), ("row","ttft_ms",float("nan"))):
+            with self.subTest(section=section,key=key):
+                r = make(3)
+                target = r["requests"][0] if section=="row" else r[section] if section else r
+                target[key] = wrong
+                self.save(3,r)
+                self.assertEqual(pairs.analyze(self.root)["pairs"],0)
+
+    def test_bad_file_ends_series(self):
+        self.save(0, make(0))
+        path = self.save(1, make(1))
+        for value in ("", '{"x":1,"x":2}', '{'*5000, 'x'*(256*1024+1)):
+            path.write_text(value)
+            self.assertEqual(pairs.analyze(self.root)["pairs"],0)
+        self.save(2, make(2))
+        self.save(3, make(3))
+        result = pairs.analyze(self.root)
+        self.assertEqual((result["pairs"],result["unused_files"],result["boundary"]),(1,2,"size"))
+
+    def test_journal_preserves_previous_phase(self):
+        model = self.root / "private-00001-of-00002.gguf"
+        parts = SimpleNamespace(model=model,draft=self.root / "draft",mmproj=self.root / "vision")
+        for p in (model,model.with_name("private-00002-of-00002.gguf"),parts.draft,parts.mmproj):
+            p.touch()
+        path = self.root / "report.json"
+        journal = pairs.Journal(path,8192,"a"*64,parts)
+        self.assertIn(pairs.power(), (*pairs.SCHEMES.values(), "unknown"))
+        self.assertEqual(pairs.read(path)["last_stage"],"load")
+        journal.stage("vision")
+        with self.assertRaises(FileExistsError):
+            pairs.Journal(path,8192,"a"*64,parts)
+        with patch.object(pairs.os, "replace", side_effect=OSError), self.assertRaises(OSError):
+            journal.stage("receipt")
+        self.assertEqual(pairs.read(path)["last_stage"],"vision")
+        self.assertEqual(len(list(self.root.iterdir())), 5)
+        self.assertNotIn("private",path.read_text())
+        parts.draft.write_bytes(b"change")
+        journal.finish(dict(verdict="pass",reasons=[]))
+        final = pairs.read(path)
+        self.assertEqual((final["verdict"], final["reasons"]), ("fail", ["model_changed"]))

@@ -1,11 +1,14 @@
 """Gufo for stock Studio's local engine directory. One user, one slot."""
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 import hmac
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -22,7 +25,7 @@ from adapter_config import (EFFORTS, engine_home, identity, memory_options,
                             request_settings, safe_build, queue_policy, verify_version, FIXED_LABEL, EngineMismatch)
 from memory_watch import monitor
 from policy67 import configure
-from adapter_config import PINNED, NATIVES, COUNTED, NATIVE70, NATIVE71
+from adapter_config import PINNED, NATIVES, COUNTED, NATIVE70, CAPACITY
 from budget67 import plan67, require67
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
@@ -33,7 +36,7 @@ LIMIT = 128 * 1024 * 1024
 GETS = {"/props", "/slots", "/v1/slots", "/models", "/v1/models", "/ready"}
 POSTS = {CHAT, COUNT, "/apply-template", "/tokenize", "/completion",
          "/v1/completions", "/v1/responses", "/v1/responses/input_tokens"}
-HELP = """Gufo Studio adapter G71 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
+HELP = """Gufo Studio adapter G72 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
 -m, --model FILE             first split
 -c, --ctx-size N             total context (0 selects 262144)
 --port PORT                  Studio loopback port
@@ -63,11 +66,11 @@ HELP = """Gufo Studio adapter G71 for Nano, Flash-Next and Qwen4 GGUF (one GPU a
 --direct                     native Gufo control, port 8091 by default
 --version                    show adapter version
 """
-VERSION = "version: Gufo Studio G71, MTP, DFlash2 and vision"
+VERSION = "version: Gufo Studio G72, MTP, DFlash2 and vision"
 
 
 def note(message):
-    sys.stderr.write("G71 " + message + "\n")
+    sys.stderr.write("G72 " + message + "\n")
     sys.stderr.flush()
 
 
@@ -139,6 +142,7 @@ def chat_controls(payload):
     kw = payload.get("chat_template_kwargs", {})
     if not isinstance(kw, dict):
         raise ValueError("Expected chat_template_kwargs object")
+    kw = kw.copy()  # Keep the original request intact for byte-preserving forwarding.
     for key in ("enable_thinking", "thinking_mode", "preserve_thinking"):
         value = payload.pop(key, None)
         if value is not None:
@@ -155,12 +159,65 @@ def chat_controls(payload):
     return kw
 
 
+def finite_number(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("Non-finite JSON number")
+    return number
+
+
+def tool_subset(available, visible):
+    # JSON booleans and numbers must stay distinct even inside nested schemas.
+    # Compare independently of object key order, consume each declaration once.
+    if not isinstance(available, list) or not isinstance(visible, list) or len(visible) > len(available):
+        return False
+
+    def signature(tool):
+        return json.dumps(tool, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+    remaining = Counter(map(signature, visible))
+    if not remaining:
+        return True
+    for key in map(signature, available):
+        if key in remaining:
+            remaining[key] -= 1
+            if not remaining[key]:
+                del remaining[key]
+                if not remaining:
+                    return True
+    return False
+
+
 def translate(path, raw, defaults=None, budget=None, report=None):
     """Keep arguments, tool names, call ids, reasoning, images and sampling intact."""
-    if path in ("/v1/responses", "/v1/responses/input_tokens"):
-        payload = json.loads(raw, object_pairs_hook=unique)
-        if not isinstance(payload, dict):
-            raise ValueError("Invalid Responses body")
+    responses = path in ("/v1/responses", "/v1/responses/input_tokens")
+    if not responses and path not in (CHAT, COUNT, "/apply-template"):
+        return raw
+    # Avoid serializing a second copy of an unchanged UTF-8 image/history.
+    # Keep the previous transcoding and surrogate checks for other encodings
+    # and Unicode escapes. Reject non-finite numbers even without re-encoding.
+    utf8 = (isinstance(raw, bytes) and raw.startswith((b"{", b" ", b"\t", b"\n", b"\r"))
+            and b"\x00" not in raw[:4])
+    original = json.loads(raw.decode("utf-8") if utf8 else raw, object_pairs_hook=unique,
+                          parse_float=finite_number, parse_constant=finite_number)
+    if not isinstance(original, dict):
+        raise ValueError("Request body must be an object")
+    payload = original.copy()
+
+    def translated():
+        if utf8 and payload == original and b"\\u" not in raw:
+            return raw
+        # A single emoji otherwise widens the entire serialized base64 history
+        # to four bytes per character before the final UTF-8 conversion.
+        if utf8 and len(raw) >= 1 << 20 and not raw.isascii() and b";base64," in raw:
+            encoder = json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+            with io.BytesIO() as data:
+                for fragment in encoder.iterencode(payload):
+                    data.write(fragment.encode())
+                return data.getvalue()
+        return encode(payload)
+
+    if responses:
         reasoning = payload.get("reasoning")
         if reasoning is None:
             reasoning = {}
@@ -172,12 +229,7 @@ def translate(path, raw, defaults=None, budget=None, report=None):
             if effort is not None:
                 payload["reasoning"] = dict(reasoning, effort=effort)
         reasoning_budget(payload, budget)
-        return encode(payload)
-    if path not in (CHAT, COUNT, "/apply-template"):
-        return raw
-    payload = json.loads(raw, object_pairs_hook=unique)
-    if not isinstance(payload, dict):
-        raise ValueError("Chat body must be an object")
+        return translated()
     # Chat ignores reasoning.effort on older Gufo. Responses uses its own schema.
     nested = payload.get("reasoning")
     if isinstance(nested, dict) and nested.get("effort") is not None:
@@ -185,8 +237,11 @@ def translate(path, raw, defaults=None, budget=None, report=None):
         if effort not in EFFORTS or payload.get("reasoning_effort") not in (None, effort):
             raise ValueError("Conflicting or unsupported reasoning effort")
         payload["reasoning_effort"] = effort
+        nested = nested.copy()
         del nested["effort"]
-        if not nested:
+        if nested:
+            payload["reasoning"] = nested
+        else:
             del payload["reasoning"]
     reasoning_budget(payload, budget)
     if "repetition_penalty" in payload:
@@ -218,12 +273,12 @@ def translate(path, raw, defaults=None, budget=None, report=None):
         # more tools to the model than the template actually declares.
         visible = kw.pop("tools")
         available = payload.get("tools")
-        if not isinstance(visible, list) or not isinstance(available, list) or any(t not in available for t in visible):
+        if not tool_subset(available, visible):
             raise ValueError("Mismatched tool catalogues")
         payload["tools"] = visible
     if report:
         report(payload)
-    return encode(payload)
+    return translated()
 
 
 def connect(service, timeout):
@@ -332,7 +387,7 @@ def ready(service):
     status, state = request_json(service, "/ready")
     if status != 200 or state.get("status") != "ready":
         return False
-    pinned71 = getattr(service.args, "engine_label", None) == NATIVE71
+    pinned71 = getattr(service.args, "engine_label", None) in CAPACITY
     if pinned71 and state.get("model") != service.args.alias:
         raise EngineMismatch("Unexpected model at /ready. Check the engine and --alias.")
     status, models = request_json(service, "/v1/models")
@@ -402,7 +457,28 @@ CHAT_ENDINGS = tuple(b"data:" + space + b"[DONE]" + newline * 2
 
 
 SSE_BOUNDARY = re.compile(rb"\r?\n\r?\n")
-RESPONSE_END = re.compile(rb"event: response\.(completed|incomplete|failed)\r?\ndata: [^\r\n]+\r?\n\r?\n")
+RESPONSE_END = re.compile(rb"event: (response\.(?:completed|incomplete|failed))\r?\n")
+
+
+def response_end(event):
+    match = RESPONSE_END.match(event)
+    if not match:
+        return False
+    # Gufo emits one compact JSON data line. Never expose a malformed or
+    # contradictory terminal before the client can see the transport error.
+    try:
+        if not event.startswith(b"data: ", match.end()):
+            raise ValueError
+        line = event[match.end() + 6:].rstrip(b"\r\n")
+        if b"\n" in line or b"\r" in line:
+            raise ValueError
+        data = json.loads(line.decode("utf-8"), object_pairs_hook=unique,
+                          parse_constant=finite_number, parse_float=finite_number)
+        if not isinstance(data, dict) or data.get("type") != match[1].decode("ascii"):
+            raise ValueError
+    except (ValueError, RecursionError):
+        raise http.client.IncompleteRead(b"") from None
+    return True
 
 
 def relay_chunks(res, chat_stream, responses=False):
@@ -428,7 +504,7 @@ def relay_chunks(res, chat_stream, responses=False):
                 if event.rstrip(b"\r\n") != b": ping":
                     raise http.client.IncompleteRead(b"")
             elif ((chat_stream and event in CHAT_ENDINGS)
-                  or (responses and RESPONSE_END.fullmatch(event))):
+                  or (responses and response_end(event))):
                 terminal = event
             else:
                 yield event
@@ -443,7 +519,7 @@ def relay_chunks(res, chat_stream, responses=False):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG71"
+    server_version = "GufoStudioG72"
     protocol_version = "HTTP/1.1"
     pair = None
 
@@ -562,6 +638,7 @@ class Handler(BaseHTTPRequestHandler):
                                     (lambda body: note(request_settings(body, service.sampling))) if path == CHAT else None)
             except (ValueError, TypeError, RecursionError):
                 return self.fail(400, "unsupported_request", "Check reasoning, duplicate fields, tool catalogues, bias or continuation.")
+            del raw
             if not service.watch.admits():
                 return self.fail(503, "memory_guard", "Memory clearance expired while preparing input.")
             if path == "/apply-template" and not url.query:
@@ -608,6 +685,7 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=watch_cancel, args=(self.connection, conn.sock, stop), daemon=True).start()
             conn.request(self.command, self.path, payload,
                          {"Content-Type": "application/json", "Connection": "close"})
+            del payload  # The synchronous send has completed. Do not retain images during decode.
             res = conn.getresponse()
             mime = res.getheader("Content-Type", "").partition(";")[0].strip().lower()
             # Gufo chat streams end with a complete SSE event. Keep HTTP framing
@@ -763,7 +841,7 @@ def main(argv, home, direct=False):
     if "--list-devices" in argv and not {"--memory-plan", "--memory-check"}.intersection(argv):
         label, _ = identity(home)
         print("Available devices:")
-        for line in device_lines(home, pinned71=label == NATIVE71):
+        for line in device_lines(home, pinned71=label in CAPACITY):
             print(line)
         return 0
     args = parse(argv + (["--direct"] if direct else []), require_model=True)
@@ -789,8 +867,8 @@ def main(argv, home, direct=False):
     args.memory_guard = label in PINNED
     note(f"event=engine_capabilities strict_allocator={int(label in NATIVES)} "
          f"nano_wait_check={int(label in COUNTED)} qwen_need={int(label in COUNTED)} "
-         f"attention_update={int(label in PINNED)} joint_nano_plan={int(label in (NATIVE70, NATIVE71))} "
-         f"capacity_check={int(label == NATIVE71)} hip_runtime_verified={int(label == NATIVE71)}")
+         f"attention_update={int(label in PINNED)} joint_nano_plan={int(label in (NATIVE70, *CAPACITY))} "
+         f"capacity_check={int(label in CAPACITY)} hip_runtime_verified={int(label in CAPACITY)}")
     if args.memory_guard:
         note("event=memory_guard ram_floor_mib=8192 commit_floor_mib=8192 shared_stop_mib=4096")
     args.prepared_ids = label == "OwnGufo-G64"
@@ -811,7 +889,7 @@ def main(argv, home, direct=False):
         env["OWNGUFO_STRICT_VRAM"] = "1"
     note(queue_policy(label, parts.profile.name, parts.mode, args.nano_queues, env))
     if label == "Gufo-v0.45.0" and parts.profile.name == "gufo-nano" and args.nano_queues == "auto":
-        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G71 engine or 0.44.0.")
+        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G72 engine or 0.44.0.")
     def build(port):
         cmd = command(exe, parts, port, args.alias, args.ctx_size)
         if label in ("Gufo-v0.45.0", FIXED_LABEL, *PINNED):

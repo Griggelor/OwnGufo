@@ -80,7 +80,9 @@ def calibrate(count, state):
             raise Stop("count_invalid")
         attempts.append(value)
         if value == TARGET:
-            state.update(rows=n, tags=tags)
+            # This digest covers the fixed synthetic HTTP body only. Do not
+            # fingerprint user prompts or data returned by the model.
+            state.update(rows=n, tags=tags, fixture_digest=hashlib.sha256(data).hexdigest())
         return value, data
 
     try:
@@ -134,8 +136,12 @@ def verify(data):
                               (gufo, "prefill_tokens", TARGET)):
         if type(item.get(name)) is not int or item[name] != value:
             raise Stop("usage_fresh")
-    if gufo.get("cache_hit") is not False or gufo.get("cache_disk_hit") is not False:
+    if (gufo.get("cache_hit") is not False or gufo.get("cache_disk_hit") is not False
+            or type(gufo.get("cache_restore_bytes")) is not int or gufo["cache_restore_bytes"] != 0
+            or type(gufo.get("cache_restore_ms")) not in (int, float) or gufo["cache_restore_ms"] != 0):
         raise Stop("usage_fresh")
     for name in ("decode_ms", "prefill_ms", "ttft_ms"):
         if type(gufo.get(name)) not in (int, float) or not 0 < gufo[name] <= 1_000_000:
             raise Stop("usage_timing")
+    if gufo["prefill_ms"] > gufo["ttft_ms"] + .001:
+        raise Stop("usage_timing")

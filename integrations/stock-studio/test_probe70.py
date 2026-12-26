@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import probe70 as p
 import gufo_model as g
-from test_field70 import run71
+from test_field70 import run72
 import test_g66 as previous
 
 HERE = Path(__file__).parent.resolve()
@@ -45,12 +45,12 @@ class Host(unittest.TestCase):
 
 class Run(unittest.TestCase):
     def simulate(self, bad=False):
-        lines = run71()
+        lines = run72()
         i = next(i for i, line in enumerate(lines) if "event=adapter_input" in line)
         j = next(i for i, line in enumerate(lines) if "event=field_idle begin" in line)
         last = ("event=memory_window phase=idle samples=20 gpu_pairs=20 min_ram_free_mib=9500 "
                 "min_commit_free_mib=10000 max_gpu_dedicated_mib=65000 max_gpu_shared_mib=100 min_gpu_dedicated_mib=65000\n"
-                "G71 event=memory_summary unix_ms=166002 pid=112 adapter_pid="+str(os.getpid())+
+                "G72 event=memory_summary unix_ms=166002 pid=112 adapter_pid="+str(os.getpid())+
                 " phase=idle samples=264 min_ram_free_mib=9500 min_commit_free_mib=10000 "
                 "max_gpu_dedicated_mib=65000 max_gpu_shared_mib=480")
         script = """
@@ -76,7 +76,13 @@ class H(http.server.BaseHTTPRequestHandler):
         query = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert query["temperature"] == 0 and query["stream"] is False
         print(*active, sep="\\n")
-        self.respond({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":answer}}]})
+        self.respond({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":answer}}],
+            "usage": dict(prompt_tokens=42, completion_tokens=14, draft_tokens=20, draft_tokens_accepted=8,
+                          total_tokens=56, prompt_tokens_details=dict(cached_tokens=0), cached_tokens=0,
+                          prompt_tokens_per_second=42000/83.612, completion_tokens_per_second=14/0.25225,
+                          gufo=dict(prefill_tokens=42, prefill_chunks=1, draft_rounds=6, cache_disk_queued_bytes=0,
+                          cache_hit=False, cache_disk_hit=False, cache_restore_ms=0, cache_restore_bytes=0,
+                          cache_snapshot_bytes=0, prefill_ms=83.612, decode_ms=252.25, ttft_ms=135.2))})
 s = http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H)
 s.sent = False
 print(*initial, sep="\\n")
@@ -84,7 +90,7 @@ while not s.sent:
     s.handle_request()
 assert input() == 'field-stop'
 print(*idle, sep="\\n")
-print("G71 event=field_stopped")
+print("G72 event=field_stopped")
 print(last)
 """
         params = dict(initial=lines[:i], active=lines[i:j], idle=lines[j+1:-1],
@@ -126,7 +132,7 @@ print(last)
                     p.command(path, 5000)
 
     def test_clock_quantization_and_regression(self):
-        lines = ["G71 event=chat_end unix_ms=1000"]
+        lines = ["G72 event=chat_end unix_ms=1000"]
         with patch.object(p, "now_ms", side_effect=[985, 995, 1002]):
             self.assertEqual(p.idle_start(lines), 1002)
         with patch.object(p, "now_ms", return_value=980), self.assertRaisesRegex(p.Stop, "clock_order"):

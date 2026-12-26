@@ -60,6 +60,22 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(m._values(self.proc, h, None), (20480,) + (None,) * 5)
         self.assertEqual(m._values(self.proc, None, None), (None,) * 6)
 
+    def test_process_commit_can_tighten_but_not_raise_global_limit(self):
+        h = object.__new__(m._Host)
+        def system(out, size):
+            out._obj.page_size, out._obj.limit, out._obj.committed = 4096, 8 << 20, 4 << 20
+            return 1
+        h.performance = system
+        for free in (0, (8 << 30)-1, 8 << 30, 20 << 30):
+            def status(out):
+                out._obj.page, out._obj.page_free = 64 << 30, free
+                return 1
+            h.memory = status
+            with self.subTest(free=free):
+                self.assertEqual(h.commit(), min(16 << 30, free))
+        h.performance = None
+        self.assertIsNone(h.commit())
+
     def test_pdh_exact_pid_multiple_adapters_partial_failure_and_resize(self):
         gpu = object.__new__(m._Gpu)
         gpu.prefix = "pid_4321_"

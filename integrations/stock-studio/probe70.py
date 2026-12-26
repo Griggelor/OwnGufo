@@ -15,6 +15,7 @@ import time
 import adapter_config as config
 import smoke71
 import compare71
+import pairs72
 from smoke71 import Stop
 from field70 import evaluate, CHAT, COUNT
 from gufo_model import first_split, resolve
@@ -48,10 +49,10 @@ def select_model(*, flash=False, check=False):
     api.GetOpenFileNameW.restype = w.BOOL
     name = c.create_unicode_buffer(32768)
     d = Dialog(size=c.sizeof(Dialog), file=c.cast(name, w.LPWSTR), limit=len(name),
-               title="G71 - Nano 95B UD-Q4_K_XL (Teil 1 von 2)",
+               title="G72 - Nano 95B UD-Q4_K_XL (Teil 1 von 2)",
                filter="Nano 95B\0*Nano*00001-of-00002.gguf\0\0", index=1, flags=0x81808)
     if flash:
-        d.title = "G71 - Flash Next Offline-Plan (Teil 1 von 4)"
+        d.title = "G72 - Flash Next Offline-Plan (Teil 1 von 4)"
         d.filter = "Flash Next\0*Flash-Next*00001-of-00004.gguf\0\0"
     if check:
         return
@@ -138,8 +139,8 @@ def now_ms():
 def idle_start(lines):
     # CPython <3.13 on Windows can lag the embedded 3.14 clock by
     # one timer tick. Wait for a measured timestamp, never backdate it.
-    anchor = next((re.fullmatch(r"G71 event=chat_end unix_ms=([0-9]{1,20})", s)
-                   for s in reversed(lines) if s.startswith("G71 event=chat_end ")), None)
+    anchor = next((re.fullmatch(r"G72 event=chat_end unix_ms=([0-9]{1,20})", s)
+                   for s in reversed(lines) if s.startswith("G72 event=chat_end ")), None)
     if anchor:
         for _ in range(10):
             t = now_ms()
@@ -167,25 +168,71 @@ def chat(proc, port, key, state, step, body):
     row = dict(step=step, client_ms=round(1000 * (time.monotonic() - started), 1))
     # HTTP usage.gufo times are not present in the native completion log.
     # Never retain the server's whole object, IDs, strings or unbounded numbers.
-    if data is not None and "usage" in data:
+    if data is not None:
+        if (not isinstance(data, dict) or not isinstance(data.get("usage"), dict)
+                or not isinstance(data["usage"].get("gufo"), dict)):
+            # Keep the native log, idle window and orderly stop available
+            # even if a backend omitted the entire HTTP usage channel.
+            row["usage_missing"] = True
+            state.setdefault("observations", []).append(row)
+            return data
         usage = data["usage"]
-        metrics = usage.get("gufo", {})
-        for name in ("prefill_ms", "decode_ms", "mean_inter_token_ms", "max_inter_token_ms", "prefill_chunks"):
+        metrics = usage["gufo"]
+        for name in ("mean_inter_token_ms", "max_inter_token_ms", "cache_snapshot_ms"):
             value = metrics.get(name)
             if type(value) in (int, float) and 0 <= value <= 1_000_000:
                 row[name] = round(value, 3)
-        for source, name in ((usage, "cached_tokens"), (metrics, "prefill_tokens")):
-            if name in source:
-                value = source[name]
-                if type(value) is not int or not 0 <= value <= 1_000_000:
-                    raise Stop("usage_invalid")
-                row[name] = value
-        for key_name, name in (("prompt_tokens", "prompt_tokens"), ("completion_tokens", "generated_tokens"),
-                               ("draft_tokens", "draft_proposed"), ("draft_tokens_accepted", "draft_accepted")):
-            value = usage.get(key_name)
-            if type(value) is not int or not 0 <= value <= 1_000_000:
-                raise Stop("usage_invalid")
+        for name in ("prefill_ms", "decode_ms", "ttft_ms", "cache_restore_ms"):
+            value = metrics.get(name)
+            if type(value) not in (int, float) or not 0 <= value <= 1_000_000:
+                raise Stop("usage_timing")
             row[name] = value
+        for source, key_name, name in (
+                (usage, "prompt_tokens", "prompt_tokens"), (usage, "completion_tokens", "generated_tokens"),
+                (usage, "draft_tokens", "draft_proposed"), (usage, "draft_tokens_accepted", "draft_accepted"),
+                (usage, "cached_tokens", "cached_tokens"), (metrics, "prefill_tokens", "prefill_tokens"),
+                (metrics, "draft_rounds", "draft_rounds"), (metrics, "prefill_chunks", "prefill_chunks")):
+            value = source.get(key_name)
+            if type(value) is not int or not 0 <= value <= 1_000_000:
+                raise Stop("usage_fresh" if name in ("cached_tokens", "prefill_tokens") else "usage_invalid")
+            row[name] = value
+        # metrics.rs writes both the total and the OpenAI prompt breakdown.
+        # Preserve the log and primary counters on disagreement, never the bad value.
+        details = usage.get("prompt_tokens_details")
+        if (type(usage.get("total_tokens")) is not int
+                or usage["total_tokens"] != row["prompt_tokens"] + row["generated_tokens"]
+                or not isinstance(details, dict) or type(details.get("cached_tokens")) is not int
+                or details["cached_tokens"] != row["cached_tokens"]):
+            row["usage_mismatch"] = True
+        for name in ("cache_restore_bytes", "cache_snapshot_bytes", "cache_disk_queued_bytes"):
+            value = metrics.get(name)
+            if type(value) is not int or not 0 <= value < 2**64:
+                raise Stop("usage_cache")
+            row[name] = value
+        hit, disk = metrics.get("cache_hit"), metrics.get("cache_disk_hit")
+        if type(hit) is not bool or type(disk) is not bool or (disk and not hit):
+            raise Stop("usage_cache")
+        row["cache"] = "disk" if disk else "memory" if hit else "miss"
+        if not hit and (row["cache_restore_bytes"] or row["cache_restore_ms"]):
+            raise Stop("usage_cache")
+        if row["prefill_tokens"] and not row["prefill_chunks"]:
+            raise Stop("usage_prefill")
+        # result.rs logs work/time to one decimal place. Calculate from the
+        # unrounded JSON times before rounding diagnostic fields for storage.
+        for phase, tokens, rate in (("prefill", "prefill_tokens", "prompt_tokens_per_second"),
+                                    ("decode", "generated_tokens", "completion_tokens_per_second")):
+            ms = row[phase + "_ms"]
+            if 0 < ms < .000001:
+                raise Stop("usage_timing")
+            expected = row[tokens] * 1000 / ms if ms else 0
+            # HTTP emits full precision. Allow floating point operation order
+            # (decode divides by seconds), not the separate one-decimal log tolerance.
+            value = usage.get(rate)
+            if (type(value) not in (int, float) or not 0 <= value <= 1e15
+                    or abs(value - expected) > 1e-12 * expected):
+                row["usage_mismatch"] = True
+            row[phase + "_tps"] = expected
+            row[phase + "_ms"] = round(ms, 3)
     state.setdefault("observations", []).append(row)
     return data
 
@@ -194,15 +241,28 @@ def evidence(lines, state, *, live=False):
     calibration = len(state["comparison"].get("counts", ())) if "comparison" in state else None
     report = evaluate(lines.copy(), context=state.get("requested_context", 8192), live=live,
                       cancel_index=state.get("cancel_index"), calibration=calibration)
-    for row, observed in zip(report["requests"], state.get("observations", ())):
+    reasons = set(report["reasons"])
+    observations = state.get("observations", ())
+    if len(report["requests"]) != len(observations):
+        reasons.add("usage_count")
+    for row, observed in zip(report["requests"], observations):
+        if observed["step"] == "vision" and row.get("vision_encoded") != 1:
+            reasons.add("vision_execution")
         for name, value in observed.items():
-            if name in ("prompt_tokens", "generated_tokens", "draft_proposed", "draft_accepted",
-                        "cached_tokens", "prefill_tokens"):
+            if name in ("usage_missing", "usage_mismatch"):
+                reasons.add(name)
+            elif name in ("prompt_tokens", "generated_tokens", "draft_proposed", "draft_accepted",
+                          "draft_rounds", "cached_tokens", "prefill_tokens", "cache",
+                          "cache_snapshot_bytes", "cache_disk_queued_bytes"):
                 if row.get(name) != value:
-                    report["verdict"] = "fail"
-                    report["reasons"] = sorted(set(report["reasons"]) | {"usage_mismatch"})
+                    reasons.add("usage_mismatch")
+            elif name in ("ttft_ms", "cache_restore_ms", "prefill_tps", "decode_tps"):
+                if name not in row or abs(row[name] - value) > .050001:
+                    reasons.add("usage_timing_mismatch")
             else:
                 row[name] = value
+    if reasons != set(report["reasons"]):
+        report.update(verdict="fail", reasons=sorted(reasons))
     if report["requests"]:
         # Keep the original short-test metrics stable, never use a later chat.
         row = report["requests"][0]
@@ -213,7 +273,7 @@ def evidence(lines, state, *, live=False):
 
 
 def check_plus(report, errors, expected):
-    if (errors or report["verdict"] != "pass" or report.get("generation") != 71
+    if (errors or report["verdict"] != "pass" or report.get("generation") != 72
             or report["chats"] != expected):
         raise Stop("plus_gate")
     # The watcher's reporting threshold is 512 MiB. Treat this much shared
@@ -229,7 +289,7 @@ def wait_idle(proc, lines, start):
     deadline = time.monotonic() + 6
     while time.monotonic() < deadline and proc.poll() is None:
         batch = lines[start:]
-        if (any(line.startswith("G71 event=chat_end ") for line in batch)
+        if (any(line.startswith("G72 event=chat_end ") for line in batch)
                 and any("event=completed " in line and "path="+CHAT+" " in line for line in batch)
                 and any("event=memory " in line and " phase=idle " in line for line in batch)):
             return
@@ -255,6 +315,7 @@ def plus_checks(proc, port, key, lines, idle, state, errors):
             raise Stop("step_order")
         print("Nano Plus", step, flush=True)
         state["active"] = step
+        stage(state, step)
         start = len(lines)
         data = chat(proc, port, key, state, step, body)
         if step == "cancel":
@@ -266,7 +327,13 @@ def plus_checks(proc, port, key, lines, idle, state, errors):
 
     smoke71.exercise(send, state)
     state.pop("active")
+    stage(state, 'plus_idle')
     idle_period(proc, lines, idle)
+
+
+def stage(state, phase):
+    if (journal := state.get("_journal")) is not None:
+        journal.stage(phase)
 
 
 def exercise(proc, port, key, lines, ended, idle, state, errors):
@@ -288,30 +355,35 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
             return data.get("input_tokens")
 
         print("Nano bereit. Kalibriere auf 6001 Positionen ohne Generierung.", flush=True)
+        stage(state, "calibration")
         body = compare71.calibrate(count, state["comparison"])
         print("6001 gezaehlt. Pruefe genau eine Antwort.", flush=True)
+        stage(state, "compare_6001")
         compare71.verify(chat(proc, port, key, state, "compare_6001", body))
         state["comparison"]["answer_verified"] = True
     else:
         print("Nano bereit. Pruefe eine Textantwort.", flush=True)
+        stage(state, "copy")
         answer = smoke71.reply(chat(proc, port, key, state, "copy", BODY))["content"]
         if not isinstance(answer, str) or " ".join(answer.split()) != WORDS:
             raise Stop("answer")
     if not ended.wait(5):
         raise Stop("missing_end")
+    stage(state, "idle")
     idle_period(proc, lines, idle)
     if state["plus"]:
         plus_checks(proc, port, key, lines, idle, state, errors)
+    stage(state, "shutdown")
     proc.stdin.write(b"field-stop\n")
     proc.stdin.close()
     if proc.wait(timeout=10) != 0:
         raise Stop("stop_error")
 
 
-def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192):
+def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192, journal=None):
     if context != 8192 and (context != 131072 or not compare):
         raise Stop("context")
-    state = dict(plus=plus, requested_context=context, temperature=0, reasoning_budget_tokens=0)
+    state = dict(_journal=journal, plus=plus, requested_context=context, temperature=0, reasoning_budget_tokens=0)
     if compare:
         if plus:
             raise Stop("exclusive_mode")
@@ -337,7 +409,7 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192)
                         continue
                     line = data.decode("utf-8", "replace").strip()
                     lines.append(line)
-                    if line.startswith("G71 event=chat_end "):
+                    if line.startswith("G72 event=chat_end "):
                         ended.set()
         except OSError:
             errors.add("log_read")
@@ -364,6 +436,7 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192)
                 errors.add("log_drain")
 
     report = evidence(lines, state)
+    state.pop("_journal", None)
     state.pop("observations", None)
     report.update(state)
     if plus:
@@ -374,8 +447,8 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192)
                 check_plus(report, errors, len(smoke71.STEPS))
             except Stop as exc:
                 errors.add(str(exc))
-    if (report.get("generation") != 71 or report["chats"] != (len(smoke71.STEPS) if plus else 1) or
-            lines.count("G71 event=field_stopped") != 1 or
+    if (report.get("generation") != 72 or report["chats"] != (len(smoke71.STEPS) if plus else 1) or
+            lines.count("G72 event=field_stopped") != 1 or
             sum("event=memory_summary " in line for line in lines) != 1):
         errors.add("incomplete_run")
     if errors:
@@ -406,9 +479,9 @@ def flash_plan(model):
 
 
 def confirm_long_context():
-    print("G71: 131072 Kontextplaetze, weiterhin nur 6001 frische Eingabepositionen.")
+    print("G72: 131072 Kontextplaetze, weiterhin nur 6001 frische Eingabepositionen.")
     try:
-        answer = input("Nano-Plus und Nano-6001 mit G71 auf demselben Geraet bestanden "
+        answer = input("Nano-Plus und Nano-6001 mit G72 auf demselben Geraet bestanden "
                        "und jetzt den groesseren Kontext starten? [ja/Nein] ")
     except EOFError:
         return False
@@ -437,16 +510,19 @@ def main():
         if not model:
             return 0
         data = flash_plan(model)
-        name = time.strftime("Flash-G71-%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
+        name = time.strftime("Flash-G72-%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
         with (ADAPTER / name).open("x", encoding="utf-8") as output:
             json.dump(data, output, indent=2, allow_nan=False)
         print("Nur Offline-Plan. Kein GPU-Start.", data["verdict"], name)
         return 0
-    if os.name != "nt" or not (ADAPTER / "llama-server.exe").is_file() or config.identity(config.engine_home(ADAPTER))[0] != config.NATIVE71:
-        raise Stop("matching_G71_required")
+    if os.name != "nt" or not (ADAPTER / "llama-server.exe").is_file():
+        raise Stop("matching_G72_required")
+    label, digest = config.identity(config.engine_home(ADAPTER))
+    if label != config.NATIVE72:
+        raise Stop("matching_G72_required")
     if args.check_install:
         select_model(check=True)
-        print("G71 install OK")
+        print("G72 install OK")
         return 0
     if args.long_context and not confirm_long_context():
         print("Abgebrochen. Kein Modellstart.")
@@ -459,16 +535,16 @@ def main():
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
     argv = command(model, port, context=context)
-    prefix = "Nano-G71-Plus-" if args.plus else "Nano-G71-"
+    prefix = "Nano-G72-Plus-" if args.plus else "Nano-G72-"
     if args.compare_6001:
-        prefix = "Nano-G71-131k-" if args.long_context else "Nano-G71-6001-"
-    name = prefix + time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
-    with (ADAPTER / name).open("x", encoding="utf-8") as output:
-        print(f"Starte G71 mit {context} Positionen und MTP. Bitte 65 Sekunden Leerlauf abwarten.", flush=True)
-        if args.plus:
-            print("Plus nach bestandener Kurzpruefung, danach nochmals 65 Sekunden Leerlauf.", flush=True)
-        report = run(argv, ADAPTER, port, plus=args.plus, compare=args.compare_6001, context=context)
-        json.dump(report, output, indent=2, allow_nan=False)
+        prefix = "Nano-G72-131k-" if args.long_context else "Nano-G72-6001-"
+    name = prefix + time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json"
+    journal = pairs72.Journal(ADAPTER / name, context, digest, resolve(str(argv[2]), studio=True))
+    print(f"Starte G72 mit {context} Positionen und MTP. Bitte 65 Sekunden Leerlauf abwarten.", flush=True)
+    if args.plus:
+        print("Plus nach bestandener Kurzpruefung, danach nochmals 65 Sekunden Leerlauf.", flush=True)
+    report = run(argv, ADAPTER, port, plus=args.plus, compare=args.compare_6001, context=context, journal=journal)
+    journal.finish(report)
     print(report["verdict"].upper(), name, *report.get("preflight", ()), *report["reasons"])
     if "stop_details" in report:
         print("Stopp", report["stop_details"])

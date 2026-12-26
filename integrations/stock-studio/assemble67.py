@@ -6,7 +6,7 @@ import shutil
 import sys
 from zipfile import ZipFile
 
-from adapter_config import STOCK_SHA, NATIVE_MARKERS, WAVE69, WAVE70, WAVE71
+from adapter_config import STOCK_SHA, NATIVE_MARKERS, WAVE69, WAVE70, WAVE71, WAVE72, marker_offsets
 from build65 import HOSTS, MODULES, LAUNCHERS, PY_SHA, digest, hashes, write_checked
 from pack_gufo import package_gufo
 
@@ -14,6 +14,7 @@ UPSTREAM = "db9b741ccb37098e477e6093410e9ef6f51df41e"
 UPSTREAM69 = "fbb2a8cbff2c55736bdd16848766d9540a48b1d0"
 UPSTREAM70 = "cb2674bb1f97d36104388cda9d2dc96724650e48"
 UPSTREAM71 = "3eeeacf6a1f974599e2a107c0fa2f1bc203a47d3"
+UPSTREAM72 = "9f6261379c770427c89c20dbbfa8837af3118571"
 STOCK_ZIP = "491e950b19f28b01ac636b0fcf92fe73115e76fdda30e3d99463e71fd022abd9"
 
 
@@ -33,7 +34,8 @@ def stage_engine(archive, root, engine_sha, native):
                 "Native allocator or upload marker missing")
         require(all((x in binary) == (native >= 69) for x in WAVE69) and
                 all((x in binary) == (native >= 70) for x in WAVE70) and
-                all((x in binary) == (native == 71) for x in WAVE71),
+                all((x in binary) == (native >= 71) for x in WAVE71) and
+                all((x in binary) == (native == 72) for x in WAVE72),
                 "Wrong generation of native overlay")
     else:
         require(engine_sha == STOCK_ZIP and digest(exe) == STOCK_SHA, "Unexpected upstream engine")
@@ -66,7 +68,7 @@ def stage_engine(archive, root, engine_sha, native):
 def assemble(adapter, engine, root, target, source, engine_sha, native_source):
     native = 0
     if native_source != "stock":
-        require(re.fullmatch(r"(?:(?:69|70|71):)?[0-9a-f]{40}", native_source), "Bad overlay revision")
+        require(re.fullmatch(r"(?:(?:69|70|71|72):)?[0-9a-f]{40}", native_source), "Bad overlay revision")
         native = int(native_source[:2]) if ":" in native_source else 68
         native_source = native_source.split(":")[-1]
     root.mkdir(exist_ok=False, parents=True)
@@ -75,7 +77,7 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
         z.extractall(root)
     manifest = root / "manifest.json"
     info = json.loads(manifest.read_bytes())
-    require(info["adapter"] == "G71" and info["source"] == source and
+    require(info["adapter"] == "G72" and info["source"] == source and
             info["runtime_sha256"] == PY_SHA and info["engine"] is None and
             info["sha256"] == hashes(root), "Bad adapter manifest")
     a = root / "Adapter"
@@ -92,16 +94,19 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
     exe_sha = digest(root / "gufo/gufo.exe")
     if native:
         (a / "runtime/native68.sha256").write_text(exe_sha, encoding="ascii")
-    if native == 71:
+    if native == 72:
+        (a / "runtime/native72.index").write_text(
+            marker_offsets((root / "gufo/gufo.exe").read_bytes()), encoding="ascii")
+    if native >= 71:
         hip = digest(root / "gufo/amdhip64_7.dll")
         pin = json.loads(Path(__file__).with_name("engine67.json").read_bytes())
         require(pin.get("hip_sha256") == hip and pin["sha256"] == engine_sha and
-                pin["source"] == native_source and pin["generation"] == 71,
-                "Unverified G71 HIP runtime or source")
+                pin["source"] == native_source and pin["generation"] == native,
+                "Unverified G72 HIP runtime or source")
         (a / "runtime/hip71.sha256").write_text(hip, encoding="ascii")
         info.update(hip_runtime_sha256=hip, hip_runtime_source="AMD ROCm 10.2.0 wheel",
                     compiler_sdk="TheRock 10.1.0")
-    info.update(adapter_zip_sha256=digest(adapter), engine="gufo-org/gufo CI " + {69: UPSTREAM69, 70: UPSTREAM70, 71: UPSTREAM71}.get(native, UPSTREAM),
+    info.update(adapter_zip_sha256=digest(adapter), engine="gufo-org/gufo CI " + {69: UPSTREAM69, 70: UPSTREAM70, 71: UPSTREAM71, 72: UPSTREAM72}.get(native, UPSTREAM),
                 native_generation=native or None,
                 native_overlay=native_source if native else None, engine_zip_sha256=engine_sha,
                 engine_exe_sha256=exe_sha, sha256=hashes(root))

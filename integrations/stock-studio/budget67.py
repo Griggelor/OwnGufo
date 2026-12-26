@@ -10,7 +10,7 @@ import ctypes as c
 from copy import copy
 from uuid import UUID
 
-from adapter_config import NATIVE71, plan
+from adapter_config import CAPACITY, plan
 from flash70 import offline_flash
 from memory_watch import _Host, _try, _bind, _Value
 
@@ -104,6 +104,8 @@ def _flash_shapes(context, mode, table):
     # NgramTable::OpenRows/LoadResident. Payload only: tags, gather jobs,
     # vector capacity and OS cache are additional. Promotion reads the full
     # table before relinquishing the old row cache.
+    if type(context) is not int or not 1 <= context <= 0x7fffffff or mode not in ("mtp", "dflash2"):
+        raise ValueError("Invalid Flash context or drafter")
     row = table["ngram_row_bytes"]
     cache_rows = 1 << ((128*MIB // row).bit_length() - 1)
     resident = table["ngram_encoded_bytes"]
@@ -111,6 +113,13 @@ def _flash_shapes(context, mode, table):
                   ngram_host_cache_rows=cache_rows,
                   ngram_host_cache_payload_bytes=cache_rows * row,
                   ngram_host_promotion_payload_bytes=resident + cache_rows * row)
+    # NgramTable::CacheEntry on x64 (atomic flag, uint32 row, bool).
+    # ReadAllRows rejects padded tables beyond uint32 even if their head
+    # indices fit. SSD/probe/available RAM and commit remain unobserved.
+    tags = cache_rows * 12
+    fields.update(ngram_cache_tags_x64_bytes=tags,
+                  ngram_promotion_x64_floor_bytes=resident + cache_rows * row + tags,
+                  ngram_promotion_row_range_ok=int(table["ngram_rows"] <= 0xffffffff))
     # DeviceModel::UploadShards -> runtime/hip/weight_upload.cpp, large
     # staging for one target uploader. Pack buffers are allocated on demand.
     fields.update(host_upload_slots_bytes=16 * (16*MIB + 4096),
@@ -143,6 +152,15 @@ def _flash_shapes(context, mode, table):
         fields[f"prefill_{label}_rows"] = rows
         fields[f"host_ple_pinned_{label}_bytes"] = rows * ple
         fields[f"host_ple_prefetch_{label}_bytes"] = rows * ple
+        # Executor::Create -> ReserveGather, Job and Copy on x64, plus
+        # first_rows_ (size_t) and Executor::host_rows_ (uint32).
+        jobs = rows * 16
+        slots = 1 << (2 * jobs - 1).bit_length()
+        fields[f"host_gather_{label}_x64_bytes"] = jobs * (24 + 16 + 4) + slots * 8
+        # DeclareSessionState: 12 trunk rings plus one speculative ring.
+        # IndexerCapacity uses the maximum pass size, even before prefill.
+        ring = 1 << (min(context, 2048 + rows) - 1).bit_length()
+        fields[f"device_index_rings_{label}_bytes"] = 13 * ring * 128 * 4
         # CarveRowScratch: res, xn, mixed, block_out and the linear part
         # of max(linear, attention, expert, ...), never all stages summed.
         # Extra wide set requires demand mapping and a successful reservation.
@@ -150,6 +168,12 @@ def _flash_shapes(context, mode, table):
         linear += (rows + 4) * channels
         fields[f"device_scratch_{label}_floor_bytes"] = (
             rows * (2 * hc + 2 * 2560) + linear) * 4
+    # Executor::Create keeps the regular row buffers while AcquireWidePasses
+    # maps ONE extra set. A virtual reservation is not a physical allocation.
+    if fields["prefill_wide_rows"] > fields["prefill_narrow_rows"]:
+        fields["device_wide_with_narrow_floor_bytes"] = (
+            fields["device_scratch_narrow_floor_bytes"] + fields["device_scratch_wide_floor_bytes"])
+        fields["wide_pass_spare_bytes"] = 1 << 30
     return fields
 
 
@@ -163,8 +187,21 @@ def offline_fields(parts, context):
         payload = table["target_tensor_bytes"]
         if payload is not None and payload + table["target_non_tensor_bytes"] != fields["weights_bytes"]:
             table = dict.fromkeys(table)
+        from flash70 import sidecar
+        fields.update(sidecar(parts.draft, parts.mode, fields["draft_bytes"], table))
+        table.pop("_mtp_constants", None)
         fields.update(table)
+        fields.update(sidecar(parts.mmproj, "vision", fields["vision_bytes"], table))
         ngram = table["ngram_encoded_bytes"]
+        fields["inventory_complete"] = int(all(fields.get(key) for key in (
+            "target_geometry_complete", "target_layers_complete", "target_tensor_bytes",
+            "draft_tensor_bytes", "vision_tensor_bytes")))
+        # Fixed comparison only. Neither limit is live free memory. A zero
+        # excess for these partial components makes no admission claim.
+        device_limit = (96 << 30) - GPU_RESERVE
+        host_limit = (32 << 30) - HOST_RESERVE
+        fields.update(reference_device_after_reserve_bytes=device_limit,
+                      reference_host_after_reserve_bytes=host_limit)
         # Missing metadata cannot establish placement or even a table length.
         # The engine's #2597 error bound concerns a native count at ready.
         # Never apply it to these illustrative shapes or to process peaks.
@@ -176,6 +213,29 @@ def offline_fields(parts, context):
         if ngram:
             fields["weights_excluding_ngram_bytes"] = fields["weights_bytes"] - ngram
             fields.update(_flash_shapes(context, parts.mode, table))
+            fields["reference_promotion_excess_bytes"] = max(
+                0, fields["ngram_promotion_x64_floor_bytes"] - host_limit)
+            count = table.get("target_context_length")
+            fields["context_within_metadata"] = int(context <= count) if count else None
+            # Single-rank all-device hypothesis. For the full logical
+            # context include expert allocations, session regions and the
+            # guaranteed narrow row buffers once. Never add alternative
+            # maxima, transient upload staging or file bytes to this sum.
+            expert = table.get("device_expert_heap_if_dedicated_bytes")
+            if expert and fields["inventory_complete"] and fields["context_within_metadata"]:
+                subset = expert + sum(fields[key] for key in (
+                    "device_vocab_base_heap_bytes", "device_target_kv_shape_bytes", "device_target_pool_shape_bytes",
+                    "device_spec_kv_pool_shape_bytes", "device_gdn_shape_bytes",
+                    "device_ple_history_shape_bytes", "device_index_rings_narrow_bytes",
+                    "device_scratch_narrow_floor_bytes", "device_ple_copy_bytes"))
+                if parts.mode == "mtp":
+                    subset += fields["device_q6_head_mtp_extra_heap_bytes"]
+                else:
+                    subset += sum(fields[key] for key in (
+                        "device_dflash2_state_shape_bytes", "device_dflash2_weight_heap_bytes",
+                        "device_dflash2_head_q2k_bytes", "device_dflash2_logits_bytes"))
+                fields["device_full_context_subset_bytes"] = subset
+                fields["reference_device_subset_excess_bytes"] = max(0, subset-device_limit)
     return fields
 
 
@@ -311,7 +371,7 @@ def require67(args, parts, note):
     checkpoint = args.cache_ram_mib * MIB
     floor = max(HOST_RESERVE, (args.cache_reserve_mib or 0) * MIB)
     host_need = checkpoint + floor
-    if getattr(args, "engine_label", None) == NATIVE71:
+    if getattr(args, "engine_label", None) in CAPACITY:
         # Native capacity.hpp always leaves room for 2 GiB of checkpoints.
         host_need = max(host_need, HOST_RESERVE + 2048 * MIB)
     # Invert only the same monotone estimate. Never change the actual request.

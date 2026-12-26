@@ -80,6 +80,18 @@ def run71():
     return lines
 
 
+def run72():
+    lines = []
+    for line in run71():
+        if "event=capacity_plan" in line:
+            line += " later_bytes=0"
+        if "event=completed" in line:
+            lines.append("event=nano_mtp source=top")
+        lines.append(line.replace("G71", "G72").replace("3eeeacf6", "9f626137").replace(
+            "temperature=1@props", "temperature=0@request enable_thinking=0 reasoning_budget_tokens=0@request"))
+    return lines
+
+
 class Field71(unittest.TestCase):
     def test_optional_cache_refusal_is_distinct_from_failed_model_load(self):
         limits = ["event=backing_limited reason=commit_reserve segment_bytes=123 path=PRIVATE",

@@ -16,6 +16,8 @@ _MIB = 1 << 20
 _FIELDS = ("ram_free_mib", "commit_free_mib", "private_mib", "adapter_private_mib",
            "gpu_dedicated_mib", "gpu_shared_mib")
 _PERIOD = 1.0
+_FRESH_SECONDS = 1.0
+_TIMEOUT_SECONDS = 5.0
 
 
 class _Memory(c.Structure):
@@ -72,11 +74,16 @@ class _Host:
             return info.available
 
     def commit(self):
-        # ullAvailPageFile may be process-limited. Use system-wide page counts.
+        # Global capacity is mandatory. The adapter can also be inside a
+        # tighter job. The engine rechecks its own per-process limit natively.
         info = _Performance(c.sizeof(_Performance))
         if (self.performance and self.performance(c.byref(info), info.cb)
                 and info.page_size and info.limit and info.limit >= info.committed):
-            return (info.limit - info.committed) * info.page_size
+            system = (info.limit - info.committed) * info.page_size
+            local = _Memory(c.sizeof(_Memory))
+            if self.memory(c.byref(local)) and local.page and local.page_free <= local.page:
+                return min(system, local.page_free)
+            return system
 
     def private(self, handle):
         info = _Process(c.sizeof(_Process))
@@ -115,6 +122,10 @@ class _Gpu:
             self.query = None
 
     def total(self, counter):
+        sample = self._counter(counter)
+        return sample[0] if sample else None
+
+    def _counter(self, counter):
         if not counter:
             return None
         fmt = 0x400 | 0x1000 | 0x8000  # PDH_FMT_LARGE | NOSCALE | NOCAP100
@@ -128,38 +139,66 @@ class _Gpu:
             status = self.array(counter, fmt, c.byref(size), c.byref(count), buf)
             if status == more:
                 continue
-            if status or count.value * c.sizeof(_Item) > len(buf):
+            if status or not count.value * c.sizeof(_Item) <= size.value <= len(buf):
                 return None
-            total = None
+            total, instances = 0, []
             start = c.addressof(buf)
             width = c.sizeof(c.c_wchar)
+            names_start = start + count.value * c.sizeof(_Item)
+            end = start + size.value
             for row in (_Item * count.value).from_buffer(buf):
-                # PDH stores instance names inside this same buffer. Read only
-                # enough characters to match the exact PID including separator.
-                if (not row.name or not start <= row.name < start + len(buf)
+                # Names follow the item array. Read full names only for our PID.
+                if (not row.name or not names_start <= row.name < end
                         or row.name % width):
                     return None
-                length = min(len(self.prefix), (start + len(buf) - row.name) // width)
-                if c.wstring_at(row.name, length).lower() != self.prefix:
+                room = (end - row.name) // width
+                if c.wstring_at(row.name, min(len(self.prefix), room)).lower() != self.prefix:
                     continue
                 if row.value.status not in (0, 1) or row.value.large < 0:
                     return None  # Never report a partial per-process sum.
-                total = (total or 0) + row.value.large
-            return total
+                name = (c.c_wchar * room).from_buffer(buf, row.name - start).value
+                if len(name) == room or len(name) == len(self.prefix):
+                    return None
+                instances.append(name.lower())
+                total += row.value.large
+            return (total, sorted(instances)) if instances else None
 
     def read(self):
         if not any(self.counters) or self.collect(self.query):
             return None, None
-        return tuple(_try(self.total, counter) for counter in self.counters)
+        dedicated, shared = (_try(self._counter, counter) for counter in self.counters)
+        # A disappearing adapter instance must not create a false pair. Keep
+        # shared independently so the hard stop still fires on a known spike.
+        if dedicated and shared and dedicated[1] != shared[1]:
+            dedicated = None
+        return dedicated[0] if dedicated else None, shared[0] if shared else None
 
 
-def _values(proc, host, gpu):
-    base = (None,) * 4
+def _mib(*values):
+    return tuple(None if n is None else n // _MIB for n in values)
+
+
+def _host_values(host):
+    return _mib(_try(host.ram), _try(host.commit)) if host else (None, None)
+
+
+def _host_stop(ram, commit, strict):
+    if ram is not None and ram < 8192:
+        return "ram"
+    if commit is not None and commit < 8192:
+        return "commit"
+    if strict and (ram is None or commit is None):
+        return "host_unknown"
+
+
+def _values(proc, host, gpu, host_values=None):
+    if host_values is None:
+        host_values = _host_values(host)
+    private = (None, None)
     if host:
-        base = (_try(host.ram), _try(host.commit),
-                _try(lambda: host.private(int(proc._handle))), _try(host.private, -1))
+        private = (_try(lambda: host.private(int(proc._handle))), _try(host.private, -1))
     device = (_try(gpu.read) if gpu else None) or (None, None)
-    return tuple(None if n is None else n // _MIB for n in base + device)
+    return host_values + _mib(*private, *device)
 
 
 class _Watch:
@@ -175,6 +214,8 @@ class _Watch:
         self.current = "load"
         self.stop = threading.Event()
         self.wake = threading.Event()
+        self._publish = threading.Lock()
+        self.overlaps = 0
         self.last = None
         self.last_time = 0
         self.extrema = [None] * len(_FIELDS)
@@ -186,9 +227,23 @@ class _Watch:
         self.device_low = None
 
     def phase(self, name):
-        if name in ("load", "ready", "prepare", "chat", "idle", "direct") and name != self.current:
-            self.current = name
-            self.wake.set()
+        if name not in ("load", "ready", "prepare", "chat", "idle", "direct"):
+            return
+        # Order the previous log write before the caller's next request marker.
+        # Never hold this lock across the host or PDH probes. A stalled output
+        # pipe must not hold the supervisor indefinitely during readiness.
+        if not self._publish.acquire(timeout=_TIMEOUT_SECONDS):
+            if self.guard:
+                self.failed.set()
+                self.verified.clear()
+            return
+        try:
+            if name != self.current:
+                self.current = name
+                self.last = None
+                self.wake.set()
+        finally:
+            self._publish.release()
 
     def emit(self, phase, values, summary=False):
         fields = []
@@ -199,6 +254,8 @@ class _Watch:
         line = (f"event={'memory_summary' if summary else 'memory'} "
                 f"unix_ms={time.time_ns() // 1_000_000} pid={self.proc.pid} "
                 f"adapter_pid={os.getpid()} phase={phase} samples={self.count} " + " ".join(fields))
+        if summary and self.overlaps:
+            line += f" phase_overlaps={self.overlaps}"
         try:
             self.note(line)
         except Exception:
@@ -224,23 +281,25 @@ class _Watch:
         self.window = [None] * len(_FIELDS)
         self.device_low = None
 
+    @staticmethod
+    def _accumulate(target, values):
+        for i, value in enumerate(values):
+            old = target[i]
+            if value is not None:
+                target[i] = value if old is None else (min if i < 2 else max)(old, value)
+
     def record(self, phase, values, now):
         if self.guard:
-            if phase != self.window_phase or now - self.window_start >= 15:
+            if phase != self.window_phase or now - self.window_start >= 15 or self.window_count >= 60:
                 self.flush_window()
                 self.window_phase, self.window_start = phase, now
             self.window_count += 1
             if values[4] is not None:
                 self.device_low = values[4] if self.device_low is None else min(self.device_low, values[4])
             self.window_pairs += int(values[4] is not None and values[5] is not None)
+            self._accumulate(self.window, values)
         self.count += 1
-        for i, value in enumerate(values):
-            old = self.extrema[i]
-            if value is not None:
-                self.extrema[i] = value if old is None else (min if i < 2 else max)(old, value)
-                if self.guard:
-                    old = self.window[i]
-                    self.window[i] = value if old is None else (min if i < 2 else max)(old, value)
+        self._accumulate(self.extrema, values)
         # Compare with the last logged sample so slow drift is visible too.
         low = any(v is not None and v < 6144 for v in values[:2])
         if (not self.last or phase != self.last[0] or low or now - self.last_time >= 15
@@ -263,54 +322,84 @@ class _Watch:
         except OSError:
             action = "job_cleanup"
         finally:
-            self.note(f"event=memory_stop phase={self.current} reason={reason} action={action}")
+            with contextlib.suppress(Exception):
+                self.note(f"event=memory_stop phase={self.current} reason={reason} action={action}")
 
-    def check(self, values):
-        if not self.guard:
+    def check(self, values, sampled_at=None):
+        if not self.guard or self.failed.is_set():
             return
-        self.last_check = time.monotonic()
+        now = time.monotonic()
+        if sampled_at is None:
+            sampled_at = now
         ram, commit, _, _, dedicated, shared = values
         # A sampled cutoff limits damage, not a reservation or residency proof.
-        if ram is not None and ram < 8192:
-            return self.halt("ram")
-        if commit is not None and commit < 8192:
-            return self.halt("commit")
+        if reason := _host_stop(ram, commit, self.strict):
+            return self.halt(reason)
         if shared is not None and shared >= 4096:
             return self.halt("shared")
-        if self.strict and (ram is None or commit is None):
-            return self.halt("host_unknown")
+        # A blocked sampler may return just before the supervisor polls.
+        if now - self.last_check > _TIMEOUT_SECONDS:
+            return self.halt("monitor")
         if dedicated is not None and dedicated > 0 and shared is not None:
             self.seen_gpu = True
-            self.verified.set()
             self.lost = 0
-        elif self.strict:
+            self.last_check = sampled_at
+            self.verified.set()
+            return
+        if self.strict:
             # PDH GPU instances appear after HIP startup.
             self.verified.clear()
             self.lost += 1
             if self.lost >= (4 if self.seen_gpu else 60):
                 return self.halt("gpu_unknown")
+        # Publish only after invalidating an earlier clearance on counter loss.
+        self.last_check = sampled_at
 
     def admits(self):
         # A stale positive reading cannot authorize a new request.
+        sampled_at = self.last_check
         return not self.unhealthy() and (not self.strict or
-                (self.verified.is_set() and time.monotonic() - self.last_check <= 1.0))
+                (self.verified.is_set() and time.monotonic() - sampled_at <= _FRESH_SECONDS))
 
     def unhealthy(self):
-        return self.failed.is_set() or (self.guard and os.name == "nt" and time.monotonic() - self.last_check > 5)
+        return self.failed.is_set() or (self.guard and os.name == "nt" and
+                                        time.monotonic() - self.last_check > _TIMEOUT_SECONDS)
 
     def run(self):
         gpu = None
         try:
             host = _try(_Host)
-            gpu = _try(_Gpu, self.proc.pid)
+            initialized = False
             while not self.stop.is_set():
-                self.wake.clear()
-                phase = self.current
-                values = _values(self.proc, host, gpu)
+                with self._publish:
+                    self.wake.clear()
+                    phase = self.current
+                sampled_at = time.monotonic()
+                host_values = _host_values(host)
+                if self.guard and _host_stop(*host_values, self.strict):
+                    # Stop before any optional private or PDH query can block.
+                    values = host_values + (None,) * 4
+                else:
+                    if not initialized:
+                        gpu = _try(_Gpu, self.proc.pid)
+                        initialized = True
+                    values = _values(self.proc, host, gpu, host_values)
                 if self.stop.is_set():
                     break
-                self.check(values)
-                self.record(phase, values, time.monotonic())
+                if self.strict and time.monotonic() - sampled_at > _FRESH_SECONDS:
+                    # No current host/device pair; preserve the shared stop.
+                    values = (*values[:4], None, values[5])
+                self.check(values, sampled_at)
+                with self._publish:
+                    if self.wake.is_set():
+                        # Even A -> B -> A during a query is not a phase sample.
+                        # Retain global peaks and trips, then poll immediately.
+                        self.overlaps += 1
+                        self._accumulate(self.extrema, values)
+                        if self.failed.is_set():
+                            break
+                        continue
+                    self.record(phase, values, time.monotonic())
                 if self.failed.is_set():
                     break
                 self.wake.wait(0.25 if self.guard else _PERIOD)

@@ -16,7 +16,7 @@ import zlib
 import memory_watch
 import probe70 as probe
 import smoke71
-from test_field70 import run71
+from test_field70 import run72
 from test_probe70 import free_port
 
 HERE = Path(__file__).resolve().parent
@@ -34,7 +34,7 @@ def tool_message():
 
 
 def serve(port, scenario):
-    lines = run71()
+    lines = run72()
     print(*lines[:next(i for i,s in enumerate(lines) if "event=memory " in s)], sep="\n")
     for line in lines:
         if line.startswith("event=strict_vram ") or any("event="+m+" " in line for m in
@@ -72,17 +72,23 @@ def serve(port, scenario):
             n = self.server.count
             self.server.count += 1
             start = 100500 if n == 0 else 165500 + 1000*n
-            print(f"G71 event=adapter_input unix_ms={start} route=v1_chat_completions bytes=123")
-            print("G71 event=chat_options temperature=0@request")
-            print(f"G71 event=chat_forward unix_ms={start+5}")
+            print(f"G72 event=adapter_input unix_ms={start} route=v1_chat_completions bytes=123")
+            print("G72 event=chat_options temperature=0@request enable_thinking=0 reasoning_budget_tokens=0@request")
+            print("G72 input_tokens=42 context=8192 count_ms=1.2")
+            print(f"G72 event=chat_forward unix_ms={start+5}")
             sample("chat", start+10)
             sample("chat", start+260)
             history = body["messages"]
             assert body.get("stream", False) is (n == 5)
             if n == 0:
+                if scenario != "lookup_only":
+                    print("event=nano_mtp source=top")
+                print("event=nano_lookup hit=1")
                 reply = answer(probe.WORDS)
             elif n == 1:
                 assert history[0]["content"][0]["image_url"]["url"].startswith("data:image/png;base64,")
+                if scenario != "no_encoder":
+                    print("event=nano_vision encoded=1")
                 self.server.first = history
                 reply = answer("Red")
             elif n == 2:
@@ -110,23 +116,47 @@ def serve(port, scenario):
                     assert self.connection.recv(1) == b""
                 except ConnectionResetError:
                     pass  # Windows may signal a reset when the client cuts a stream.
-                print("G71 event=adapter_incomplete")
+                print("G72 event=adapter_incomplete")
             else:
                 assert n == 6 and len(history) == 1
                 reply = answer("42")
             row = completed
             if n:
-                row = row.replace("decode_tps=55.5", "decode_tps=44.4")
+                row = row.replace("decode_tps=55.5", "decode_tps=44.4").replace("duration_ms=391.6", "duration_ms=490.5")
+            if n == 2:
+                # The live prompt has two extra positions after alignment,
+                # 40 restored and four freshly processed.
+                row = (row.replace("prompt_tokens=42 prefill_tokens=42", "prompt_tokens=44 prefill_tokens=4")
+                       .replace("cache=miss cached_tokens=0 cache_restore_ms=0.0",
+                                "cache=memory cached_tokens=40 cache_restore_ms=1.2")
+                       .replace("prefill_tps=502.3", "prefill_tps=47.8"))
             if n == 5 and scenario != "unconfirmed":
                 row = row.replace("outcome=completed", "outcome=disconnected").replace("finish=stop", "finish=cancelled")
-            print(f"G71 event=chat_end unix_ms={start+500}")
+            if n in (0, 5) or (n == 3 and scenario == "snapshot_mismatch"):
+                row += " cache_snapshot_bytes=8192"
+            print(f"G72 event=chat_end unix_ms={start+500}")
             print(row)
             for i in range(260 if n in (0, 6) else 1):
                 sample("idle", start+510+i*250, 612 if scenario == "rise" and i == 30 else 100)
             if n != 5:
                 reply["usage"] = dict(prompt_tokens=42, completion_tokens=14, draft_tokens=20,
                                       draft_tokens_accepted=7 if scenario == "usage" else 8,
-                                      gufo=dict(prefill_ms=101.2, decode_ms=252.25, extra="secret"))
+                                      total_tokens=56, prompt_tokens_details=dict(cached_tokens=0),
+                                      prompt_tokens_per_second=42000/83.612,
+                                      completion_tokens_per_second=14/(0.3153 if n else 0.25225),
+                                      cached_tokens=0, gufo=dict(prefill_ms=83.612, decode_ms=315.3 if n else 252.25,
+                                      cache_disk_queued_bytes=0,
+                                      cache_hit=False, cache_disk_hit=False, cache_restore_bytes=0,
+                                      cache_snapshot_bytes=8192 if n == 0 else 0,
+                                      cache_restore_ms=0, draft_rounds=6, prefill_tokens=42, prefill_chunks=1,
+                                      ttft_ms=135.2, extra="secret"))
+                if n == 2:
+                    reply["usage"].update(prompt_tokens=44, cached_tokens=40, total_tokens=58,
+                                          prompt_tokens_details=dict(cached_tokens=40), prompt_tokens_per_second=4000/83.612)
+                    reply["usage"]["gufo"].update(prefill_tokens=4, cache_hit=True,
+                                                  cache_restore_ms=1.2, cache_restore_bytes=4096)
+                if scenario == "missing_usage":
+                    del reply["usage"]
                 self.respond(reply)
 
     with http.server.HTTPServer(("127.0.0.1", port), Handler) as server:
@@ -134,7 +164,7 @@ def serve(port, scenario):
         while server.count < 7:
             server.handle_request()
         assert input() == "field-stop"
-        print("G71 event=field_stopped")
+        print("G72 event=field_stopped")
         watch.flush_window()
         with patch.object(memory_watch.time, "time_ns", return_value=237002000000):
             watch.emit("idle", watch.extrema, summary=True)
@@ -159,9 +189,30 @@ class Loopback(unittest.TestCase):
         self.assertEqual([x["finish"] for x in r["requests"]], ["stop"]*5 + ["cancelled","stop"])
         self.assertEqual(r["decode_tps"], 55.5)
         self.assertEqual(r["requests"][-1]["decode_tps"], 44.4)
-        self.assertEqual(r["requests"][2]["decode_ms"], 252.25)
-        self.assertEqual(r["requests"][2]["step"], "followup")
+        self.assertEqual(r["requests"][2]["decode_ms"], 315.3)
+        self.assertEqual(r["requests"][1]["vision_encoded"], 1)
+        self.assertTrue(r["lookup_hit"])
+        self.assertEqual(r["mtp_sources"], ["top"])
+        followup = r["requests"][2]
+        self.assertEqual(followup["step"], "followup")
+        self.assertEqual((followup["count_delta"], followup["cached_tokens"], followup["prefill_tokens"]), (2, 40, 4))
+        self.assertEqual((followup["cache"], followup["cache_restore_bytes"]), ("memory", 4096))
         self.assertNotIn("decode_ms", r["requests"][5])
+        self.assertEqual(r["requests"][0]["cache_snapshot_bytes"], 8192)
+        # A controlled disconnect has only the native counters.
+        self.assertEqual(r["requests"][5]["cache_snapshot_bytes"], 8192)
+
+    def test_missing_execution_or_usage_blocks_later_work(self):
+        for scenario, reason, chats in (("no_encoder", "vision_execution", 2),
+                                        ("lookup_only", "mtp_execution", 1),
+                                        ("snapshot_mismatch", "usage_mismatch", 4),
+                                        ("missing_usage", "usage_missing", 1)):
+            with self.subTest(scenario=scenario):
+                report = self.simulate(scenario)
+                self.assertEqual(report["verdict"], "fail")
+                self.assertIn(reason, report["reasons"])
+                self.assertEqual(report["chats"], chats)
+                self.assertNotIn("readback", report)
 
     def test_usage_mismatch_stops_after_copy(self):
         r = self.simulate("usage")
