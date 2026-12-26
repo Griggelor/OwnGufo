@@ -2,7 +2,29 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
-## G72 · Aktueller Arbeitsstand
+## G73 · Aktueller Arbeitsstand
+
+[Technik und Originalquellen](G73.md) · [Prüfergebnisse](STATUS.md) · [Download und Rückweg](PORTABLE.md)
+
+Die Themen G73 bis G78 werden zusammen qualifiziert. Die Nummern bezeichnen Arbeitspakete. Sie sind keine sechs getrennt getesteten Releases. Am wichtigsten ist die erste echte 130k-Bildanfrage mit korrektem Ergebnis unter Windows. Ein Vergleich wird nur bei unveränderten Rahmenbedingungen gewertet.
+
+| Arbeitsgebiet | In G73 umgesetzt | Nächster entscheidender Nachweis |
+|---|---|---|
+| G73 · Gufo und Windows-Speicher | Upstream 4da5cd87 mit #2619, getrennte Rechnung für PLE und Expertencache. Strict hält Hauptmodell und MTP auf dem Gerät. Die Offline-Prüfung deckt mehr Flash-Speicher ab. | Für Nano beide Pläne, WDDM-Minima, HIP, Wachstum und Ruhephasen in `Nano-Serie.cmd` prüfen. Bei Flash ausschließlich `Flash-Plan.cmd` und echte Metadaten auswerten. Kein automatischer Wechsel auf Streaming. |
+| G74 · Warten und Puffer | Zwei begrenzte Windows-Yields vor dem Schlafen, Messung des finalen Events, Prüfung des breiten Puffers vor Allokation. Vorhandener Wächter und Prozessgruppe bleiben aktiv. | `prefill_finish`, CPU, TTFT und Intertoken-Abstände vergleichen. Testabbruch bei tatsächlichem Allokationsfehler. Für noch ältere Treiber und Gerätefehler eigene Fehlerpfade ergänzen. |
+| G75 · Prefill und Indexer | Projektion mit zeitversetzt wiederverwendeter Aktivierung, getrennte Zähler für Blockbreite, dichte und gefilterte Zeilen sowie erneute dichte Bearbeitung. | Echte Spitzen statt Nutzdatenrechnung messen. Bei dominanter dichter Nacharbeit Filtergrenze und danach Gather untersuchen. Für WMMA zuerst FP32-Vergleich samt stark schiefer Längen und Restblöcken. |
+| G76 · Präfix und RAM | Direkte Übernahme der Historie, kompakter Studio-Zähler, zwei Folgefragen je Langtest. Herkunft, Positionsanteile, verlorene Grenzen und Restore-Bytes getrennt. Optionaler Dialogwechsel A–B–A mit `Nano-Wechsel.cmd`. | Nach erfolgreicher Serie `prefix_analysis` mit der Rückkehr in `switch_analysis` vergleichen. Bei Verlusten Belegung und Verdrängung direkt im Engine-Ledger abgleichen. Danach ggf. Crucible #471 und #474 testen. |
+| G77 · Wörterbuch | Exakte SSE2-Suche mit skalarem Rückweg. Nur nach zweimaliger vollständiger Annahme mehr Vorschläge im zulässigen Greedy-Fall. Bei jeder Unterbrechung neu qualifizieren. | `draft_sources.lookup` nach Zeit, Annahmen und tatsächlich erweiterten Runden bewerten. Eine schnellere Suche ist nur ein Teil der Gesamtlatenz. Nachdraften nur für gemessene, günstige Sequenzen gegen unveränderte Zielverifikation abgleichen. |
+| G78 · Verifikation und Decode | Wiederverwendete Arbeitsvektoren, Sortierung einzelner Einträge entfällt. Erste Kopfwahl und Quellen der konkreten Verifikationsrunden sind sichtbar. | Die Rate der ersten Bildantwort und längere Folgen je Quelle vergleichen. Vor W2-Layout, zusätzlicher Vorauswahl oder weiterem Parallelisieren Identität der Auswahl bei Grenzwerten, Gleichständen, Vision und Sampling separat sichern. |
+
+### Reihenfolge nach dem Paket
+
+1. Einen frischen Nano-Serienlauf auf der 8060S auswerten. Bei funktionalem Fehler, Erschöpfung der Reserven oder einem Zeitlimit zuerst die fehlerhafte Stufe isolieren. Das alte G64-Protokoll enthält keinen direkt vergleichbaren langen Bildlauf.
+2. Nur bei bestandener Serie den Vergleich mit unverändertem Modell, Kontext, Netzteil, Energieprofil und freiem Speicher wiederholen. Drei Kapazitätspaare ermöglichen eine erste Streuungsprüfung. Ein einzelner kurzer Durchsatz oder ein gemeinsamer Mittelwert aus verschiedenen Turns löst keine Optimierungsentscheidung aus.
+3. Im selben Prozess nach langem Text weitere und größere Bilder prüfen. Der breite Puffer kann unter Windows bis zum Prozessende bestehen bleiben. Neun Bilder und 262.144 erst nach nachgewiesenen Reserven angehen. Vor einer Erhöhung das Prognosemodell für spätere Bildarbeit mit realen Spitzen abgleichen.
+4. Qwen4-Greedy und DFlash2, Q8 bei 8.192, Muse und Flash bleiben getrennte Profile. Qwen4 vor dem nächsten Basiswechsel mit Gufo #2603 vergleichen. Flash Next bleibt nach dem G64-Stillstand gesperrt. Der frühere Rulith-EXL3-Weg bleibt separat erhalten. Keine ungeprüfte Übernahme und kein Upstream-PR ohne Freigabe.
+
+## G72 · Vorheriger Arbeitsstand
 
 [Technik, Messreihen und Quellen](G72.md) · [Prüfergebnisse](STATUS.md) · [Download und Rückweg](PORTABLE.md)
 
@@ -15,7 +37,7 @@
 | 5. Flash Next | Sperre vor beiden Adapterstarts bleibt. `Flash-Plan.cmd` prüft vier Teile, Ziel, Projektor, Drafter, Tabelle und mehrere Speicherpfade offline | Erster fehlender Nachweis ist eine reale vollständige Inventur der vorhandenen Gewichte. Danach tatsächliche Auswahl, gleichzeitige Host- und Gerätespitzen, mögliche Promotion und Fehler vor der kritischen Belegung nachweisen. Bei der nächsten Basis [Gufo #2619](https://github.com/gufo-org/gufo/pull/2619) gegen den verbliebenen Shared-Spielraum und die zusätzliche Geräteprüfung testen. Für Flash außerdem die PLE-Tabelle separat prüfen. Die Ursache des G64-Stillstands ist offen. |
 | 6. Qwen4 und Upstream | Q4 MTP oder DFlash2, Q8 DFlash2 bei 8.192 im strikten Testprofil. G71-Launcherpatch durch Gufo #2615 abgelöst | Eigene Abnahme pro Profil. Vor einem PR prüfen, welche zusätzliche Reservierung oder fehlerhafte Gutschrift auf aktuellem Gufo tatsächlich reproduzierbar ist. Windows-Direktpuffer und Lookup sind getrennte Kandidaten. Kein Upstream-PR ohne Freigabe. |
 
-Die älteren Abschnitte halten die Entscheidungen der jeweiligen Version fest. Für Installation und Abnahme gilt G72. G71 separat als Rückweg behalten.
+Die älteren Abschnitte halten die Entscheidungen der jeweiligen Version fest. Für die heutige Installation und Abnahme gilt G73. G72 separat als Rückweg behalten.
 
 ## G71 · Abnahme und nächste Entwicklung
 

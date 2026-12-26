@@ -2,11 +2,49 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G73 · Bau und unabhängige Prüfung
+
+[Aufrufer](../../.github/workflows/studio-g73.yml) · [Windows-Build](../../.github/workflows/windows-g73.yml) · [Verträge und native Hosttests](../../.github/workflows/studio-checks.yml) · [Paket](../../.github/workflows/studio-adapter.yml)
+
+Der Windows-Build nimmt [Gufo 4da5cd87](https://github.com/gufo-org/gufo/commit/4da5cd873eee8af0baa9ff267770fa9ea1119518) und den [G73-Overlay](native73/apply.py) aus OwnGufo. Die vollständige Liste der erwarteten Eingaben steht in [blobs.json](native73/blobs.json). Frühere Schritte werden von G73 aufgerufen. Keine zusätzliche manuelle Anwendung. Für lokale Hosttests mit Linux eine frische, unveränderte Arbeitskopie des genannten Gufo-Commits verwenden. Der letzte Schritt verändert seine Kopie und darf dort nur einmal laufen.
+
+```bash
+cd integrations/stock-studio
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I checks/mcp61.py
+upstream=/path/to/clean-4da5cd87
+python3 -B checks/native73_test.py "$upstream"
+python3 -B checks/count73_bench.py
+python3 -B checks/feedback73_test.py "$upstream"
+python3 -B checks/prefill73_test.py "$upstream"
+python3 -B checks/host73_test.py "$upstream"
+python3 -B checks/lookup73_test.py "$upstream" --sanitize
+python3 -B checks/lookup73_test.py "$upstream" --bench
+python3 -B checks/wait69_test.py "$upstream"
+python3 -B checks/mutations73.py "$upstream"
+python3 -B native73/apply.py "$upstream"
+cd "$upstream"
+cargo test --locked -p gufo-text-launch
+```
+
+Der Windows-Workflow kompiliert für gfx1151. Das SDK ist TheRock 10.1.0, die mitgelieferte HIP-Laufzeit kommt aus dem ROCm-10.2.0-Wheel. Die Hardwaretests im Eingangsarchiv sind Programme für die Zielhardware. Ihr Bau bedeutet keinen lokalen GPU-Lauf. Nach erfolgreicher Bundle-Prüfung in [engine67.json](engine67.json) die Artefakt-ID, Laufkennung, Quellrevision, Archiv- und HIP-Prüfsummen mit `native=true` und `generation=73` setzen. Der Adapter prüft die tatsächliche Herkunft über den GitHub-Workflow. Mit älteren Generationen ist ein Kompatibilitätstest möglich. Der Upload eines Windows-Vollpakets erfolgt ausschließlich mit der G73-Kennung.
+
+Die Windows-Paketierung testet beide Adapterstarts und den nativen Parser aus einem neu entpackten Verzeichnis, darunter den Abbruch vor Modellwahl in den neuen CMD-Startern. Die [unabhängige ZIP-Prüfung](checks/archive73.py) braucht den Quellstand des Adapter-Commits, das innere unveränderte Paket und die ursprüngliche ZIP des nativen Windows-Laufs. Die GitHub-Hülle des Adapterlaufs enthält ein zweites Archiv. Dieses zuerst entnehmen. Der optionale Zeitvergleich liest die Dateien bei warmem Systemcache, ohne die Windows-Programme auszuführen.
+
+```bash
+cd integrations/stock-studio
+python3 -B checks/archive73.py /path/to/OwnGufo-Windows-x64.zip /path/to/windows-gufo-1.zip "$ADAPTER_COMMIT"
+python3 -m zipfile -e /path/to/OwnGufo-Windows-x64.zip /path/to/unused-folder
+python3 -B checks/identity73_bench.py /path/to/unused-folder --runs 5
+```
+
+GitHub-Artefakte haben eine begrenzte Lebensdauer. Bei Ablauf einen frischen Build mit identischen Eingaben erzeugen und erneut alle Zuordnungen und Prüfsummen ermitteln. Die Prüfung erwartet exakt die im jeweiligen Lauf gebauten Bytes. Gleiches Verhalten verschiedener Builds setzt keine Byteidentität der PE-Dateien voraus.
+
 ## G72 · Reproduzierbare Prüfung und Paketierung
 
 [Windows-Aufrufer](../../.github/workflows/studio-g72.yml) · [Native Pipeline](../../.github/workflows/windows-g72.yml) · [Adapter](../../.github/workflows/studio-adapter.yml) · [Prüfungen](../../.github/workflows/studio-checks.yml)
 
-Der Fork enthält historische Quellen. Aktuell maßgeblich sind [Gufo 9f626137](https://github.com/gufo-org/gufo/commit/9f6261379c770427c89c20dbbfa8837af3118571), [native72](native72/apply.py) und die von dort eingebundenen früheren Transformationen. Alle 33 in [blobs.json](native72/blobs.json) gebundenen Eingaben vor dem Schreiben prüfen. Für jeden Lauf von `apply.py` eine unveränderte Arbeitskopie verwenden. GitHub Actions prüft zusätzlich frühere Generationen auf ihrem jeweils eigenen Pin.
+Der Fork enthält historische Quellen. Für G72 maßgeblich sind [Gufo 9f626137](https://github.com/gufo-org/gufo/commit/9f6261379c770427c89c20dbbfa8837af3118571), [native72](native72/apply.py) und die von dort eingebundenen früheren Transformationen. Alle 33 in [blobs.json](native72/blobs.json) gebundenen Eingaben vor dem Schreiben prüfen. Für jeden Lauf von `apply.py` eine unveränderte Arbeitskopie verwenden. GitHub Actions prüft zusätzlich frühere Generationen auf ihrem jeweils eigenen Pin.
 
 ```bash
 cd integrations/stock-studio

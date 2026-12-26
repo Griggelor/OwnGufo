@@ -1,6 +1,24 @@
-# OwnGufo · Stand 26.12.2026
+# OwnGufo · Stand 27.12.2026
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
+
+## G73 · Nano auf Windows x64, Stand der Abnahme
+
+[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52023191706/artifacts/17941527464) · [Nativer Build](https://github.com/Griggelor/OwnGufo/actions/runs/52015982327) · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52023191706) · [Technik und Übernahmegrenzen](G73.md) · [Prüfsummen](PORTABLE.md)
+
+| Ebene | Geprüftes Ergebnis |
+|---|---|
+| Quellen | [Gufo 4da5cd87](https://github.com/gufo-org/gufo/commit/4da5cd873eee8af0baa9ff267770fa9ea1119518) einschließlich #2619. 35 an den Git-Stand gebundene Eingaben. Die allererste Overlay-Pipeline wurde nach einem Gegenbeispiel zur optionalen Speicherprobe und Korrekturen am Wartepfad ersetzt. Der ausgelieferte [native Stand](https://github.com/Griggelor/OwnGufo/commit/f0f7dda3de377dc5ddc80e4ca53f3ccf650d4035) enthält diese Korrekturen. |
+| Windows-Engine | Anwendung, Prüfbinaries und benötigte NPU-Designs gebaut. GitHub hat das entpackte Bundle geprüft. Eigenständiger Download, SHA-256 und CRC aller 412 Einträge, 24 binäre Merkmale und HIP-DLL geprüft. |
+| Windows-Adapter | Zwei ältere Kompatibilitätsläufe mit der vorherigen Engine [291](https://github.com/Griggelor/OwnGufo/actions/runs/52016608463) und [314 Tests](https://github.com/Griggelor/OwnGufo/actions/runs/52019272019). Der gebundene G73-Lauf besteht 315 Tests und fünf isolierte MCP-Szenarien mit unterdrückten Antworten, Neustart und Rücklesen. Python lokal unter Linux 312 bestanden, drei Windows-Tests ausgelassen. |
+| Native Verfahren | Mit ASan und UBSan je 45.483 Wörterbuchfälle für SSE2 und skalaren Rückweg, jeweils 23.957 Treffer. Auswahl gegen G72 und Referenz, Grenzen, Präfixwechsel, Greedy und Sampling, Rückmeldung und Pufferlebensdauer mit Testdaten. 960 simulierte Wartefälle, fünf Wiederherstellungsfälle und fünf Rust-Tests. Elf absichtlich fehlerhafte Quellvarianten in getrennten Testkopien erkannt. |
+| Speicher und Protokoll | Ein reproduzierter Übergang mit 800 MiB zusätzlicher Shared-Belegung wurde zuvor bei der Entscheidung über den nächsten Test übersehen. Neuer phasenübergreifender Spitzenwert und konservativer Rückweg. Der lokale HTTP-Verbund prüft den Abbruch vor erneutem langem Prefill bei 512 MiB Anstieg. Windows prüft über HTTP zusätzlich die Zählantwort für 130.000 und 262.144 Positionen. |
+| Mehrere Dialoge | Echte lokale HTTP- und Dateivorgänge mit simulierten Modellantworten und Messwerten. Bildantwort, vollständige Codefolge, genau eine Notiz und Quittung, fehlende Bildausführung, Fehler bei einem Prefill-Token, getrennte Dialoge bei RAM-Treffer und vollständigem Miss. Kein LLM-Qualitätsnachweis. |
+| Installation | Beide EXE-Starter melden `OwnGufo-G73-4da5cd87`. Zehn CMDs, fünf Abbrüche vor Modellwahl im unveränderten Paket, falscher Index, veraltete HIP-DLL, Flash-Sperre, isolierte Diagnose, Gufo-CLI und Argumentprüfung für Nano MTP sowie Qwen4 Q4 MTP, Q4 DFlash2 und Q8 DFlash2 bestanden. |
+| Archive | Zwei Windows-Eingangsarchive und finales Paket heruntergeladen und verifiziert. 450 Einträge im inneren ZIP. Alle 449 Prüfsummen nach Entpacken bestätigt. 374 Engine-Dateien, 71 Nutzdateien des Adapters, drei neue Bindungsdateien und das ursprüngliche Engine-Manifest. Die 37 Dateien der Python-Laufzeit stimmen mit dem Kontrollbuild überein. Alle 449 Nutzdateien eines zweiten Zusammenbaus unter Linux sind byteidentisch. Nur das JSON-Manifest unterscheidet sich in Zeilenenden und Reihenfolge der Prüfsummenschlüssel. Die eingelesenen JSON-Werte sind identisch. |
+| Identitätsprüfung | Fünf abwechselnde Messpaare auf demselben entpackten Paket im warmen Linux-Dateicache. Median mit vollständiger Merkmalssuche 242,728 ms, per Positionsindex 52,167 ms. Beide Wege berechnen die Datei-Prüfsummen neu. Das ist der Vergleich innerhalb von G73. G72 verwendete ebenfalls bereits einen Positionsindex. |
+
+**Nächster Versuch.** [Eine Serie](README.md) mit einem frischen Verzeichnis. Den Bericht auf beide Speicherpläne, Anstieg nach Betriebsbereitschaft, Zählerabgleich, MTP- und Bildausführung, Antwort und Werkzeugwirkung prüfen. Die Mindestziele sind 2.000 frische Eingabetokens/s und 50 Ausgabetokens/s, zusammen in der ersten erfolgreichen Bildanfrage. Erst danach weitere Durchläufe und bei Bedarf den optionalen A–B–A-Wechsel planen. Physische Residenz, Geschwindigkeit, Bildqualität, die längere Stabilität der Treiber und die Ursache des Flash-Stillstands sind auf dem Zielgerät offen.
 
 ## G72 · Prüfung der gebundenen Engine
 

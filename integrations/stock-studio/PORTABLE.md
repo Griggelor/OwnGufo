@@ -2,6 +2,23 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G73 · 26./27.12.2026 · Nano für Strix Halo
+
+**[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52023191706/artifacts/17941527464)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52023191706) · [Nativer Build](https://github.com/Griggelor/OwnGufo/actions/runs/52015982327) · [Engine-Commit](https://github.com/Griggelor/OwnGufo/commit/f0f7dda3de377dc5ddc80e4ca53f3ccf650d4035) · [Adapter-Commit](https://github.com/Griggelor/OwnGufo/commit/3e399f72a2292ccfa7e81d2c52973501ab49aa23)
+
+GitHub liefert eine Hülle mit `OwnGufo-Windows-x64.zip`. Die separat bereitgestellte Datei `OwnGufo-G73-StrictVRAM-Windows-x64.zip` ist das unveränderte innere Archiv mit 146.540.585 Bytes. Es enthält `Adapter`, `gufo`, das Paketmanifest und das Manifest des ursprünglichen Engine-Builds. Die beiden Ordner bleiben nebeneinander. Studio über den benutzerdefinierten llama.cpp-Ordner auf `Adapter` verweisen. Den isolierten Test zuerst ohne Studio durchführen.
+
+| Bestandteil | SHA-256 |
+|---|---|
+| Vollpaket, inneres ZIP | `a6346828f414becba69ecce28be00c9edc6b1be79c68da0e925e729b1acac1d7` |
+| GitHub-Hülle 17941527464 | `c05addd2807cf518cdc499184a19d7c2a52d75b0b52e8bf970c67c1fe061e8fa` |
+| Native Eingabe 17941411286 | `04907d28feae26d9a92b3127a192f6efb404d1eb28356a28382dddd6df3bae2e` |
+| Adapter vor Bindung, inneres ZIP | `738a8ffdf5722ed0efc3e2d5bb7b587b90d3fc873e342a57024890b27c4a7c9d` |
+| `gufo.exe` | `ce99bd7f5198539806bffa74384e5ea0ee65e69d63eef2ba05f1e2601abae3bb` |
+| `amdhip64_7.dll` | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+
+**Test und Rückweg.** Andere Modelle entladen, frisches beschreibbares Verzeichnis verwenden. `Adapter/Nano-Serie.cmd` mit `ja` bestätigen und den ersten Teil des Nano-GGUF wählen. Der [Ablauf](G73.md) prüft in fünf Stufen nacheinander. Nur der optionale Dialogwechsel hat einen eigenen nachgelagerten Starter. Kein Flash-Start. Bei Problemen die Server schließen, den unveränderten G72-Ordner auswählen und den G73-Sammelbericht samt letztem Einzelbericht sichern. Keine einzelnen DLLs oder Ordner aus verschiedenen Versionen kombinieren. Die Archive enthalten keine Gewichte.
+
 ## G72 · 26.12.2026 · Nano und Studio
 
 **[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52008645437/artifacts/17936190825)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52008645437) · [Native Engine](https://github.com/Griggelor/OwnGufo/actions/runs/52000564868) · [Anleitung](README.md) · [Technik](G72.md)
