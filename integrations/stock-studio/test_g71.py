@@ -1,5 +1,7 @@
 """Strict DFlash2, runtime binding and local diagnostic privacy."""
 import hashlib
+import io
+from contextlib import redirect_stdout
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +12,8 @@ import adapter_config as cfg
 import budget67 as b
 from checks.field64 import summarize
 import gufo_model as g
+import bridge
+import win_guard
 import test_g66 as previous
 from vision_fixture import write_projector
 
@@ -20,6 +24,64 @@ OK = ((96*G, G, 93*G, 0), 17*G, 22*G)
 class Wave71(unittest.TestCase):
     setUp = previous.Launch.setUp
     launch = previous.Launch.launch
+
+    def test_device_query_honors_pin_before_loading_hip(self):
+        with patch.object(bridge, "identity", side_effect=ValueError("Unmatched G71 HIP")), \
+                patch.object(bridge, "device_lines") as devices, redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(ValueError, "Unmatched G71 HIP"):
+                bridge.main(["--list-devices"], self.root)
+            devices.assert_not_called()
+        for label in (cfg.NATIVE71, cfg.NATIVE70, "external"):
+            with patch.object(bridge, "identity", return_value=(label,"a"*64)), \
+                    patch.object(bridge, "device_lines", return_value=[]) as devices, redirect_stdout(io.StringIO()):
+                self.assertEqual(bridge.main(["--list-devices"], self.root), 0)
+                devices.assert_called_once_with(self.root, pinned71=label == cfg.NATIVE71)
+
+    def test_inventory_removes_shared_and_takes_the_tightest_budget(self):
+        # 112 GiB HIP - 96 GiB dedicated = 16 GiB shared. Each independent
+        # limit must be capable of being the limiting one.
+        with patch.object(b, "_gpu", return_value=(96*G, 4*G, 95*G, G)):
+            self.assertEqual(b.inventory71(112*G, 100*G), (96*G, 84*G))
+            self.assertEqual(b.inventory71(112*G, 110*G), (96*G, 92*G))
+            self.assertEqual(b.inventory71(112*G, 8*G), (96*G, 0))
+            self.assertEqual(b.inventory71(80*G, 79*G), (80*G, 79*G))
+            self.assertIsNone(b.inventory71(112*G, 113*G))
+        with patch.object(b, "_gpu", return_value=(96*G, 4*G, 86*G, 3*G)):
+            self.assertEqual(b.inventory71(112*G, 110*G), (96*G, 83*G))
+        with patch.object(b, "_gpu", return_value=(96*G, None, 86*G, 3*G)):
+            self.assertEqual(b.inventory71(112*G, 110*G), (96*G, 0))
+        with patch.object(b, "_gpu", return_value=None):
+            self.assertIsNone(b.inventory71(112*G, 110*G))
+
+    def test_inventory_through_hip_exports_ignores_stale_unversioned_dll(self):
+        from contextlib import nullcontext, redirect_stderr
+        from unittest.mock import Mock
+        (self.root / "amdhip64.dll").write_bytes(b"old")
+        runtime = self.root / "amdhip64_7.dll"
+        runtime.write_bytes(b"tested")
+        hip = Mock()
+        def count(pointer):
+            pointer._obj.value = 1
+            return 0
+        def memory(free, total):
+            free._obj.value, total._obj.value = 110*G, 112*G
+            return 0
+        def device(name, length, i):
+            name.value = b"Radeon"
+            return 0
+        hip.hipGetDeviceCount.side_effect = count
+        hip.hipDeviceGetName.side_effect = device
+        hip.hipSetDevice.return_value = 0
+        hip.hipMemGetInfo.side_effect = memory
+        platform = SimpleNamespace(name="nt", add_dll_directory=lambda name: nullcontext())
+        with patch.object(win_guard, "os", platform), patch.object(win_guard.ctypes, "CDLL", return_value=hip) as loader, \
+                patch.object(b, "_gpu", return_value=(96*G, 7*G, 93*G, 2*G)), redirect_stderr(io.StringIO()):
+            lines = win_guard.device_lines(self.root, pinned71=True)
+            self.assertEqual(lines, ["  ROCm0: Radeon (98304 MiB, 91136 MiB free)"])
+            loader.assert_called_once_with(str(runtime.resolve()))
+            runtime.unlink()
+            self.assertEqual(win_guard.device_lines(self.root, pinned71=True), [])
+            loader.assert_called_once()
 
     def test_identity_binds_exe_markers_and_runtime_independently(self):
         manifest = self.root / "native68.sha256"

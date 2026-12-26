@@ -92,6 +92,8 @@ def summarize(lines):
                 minimize = key in memory_fields[:2]
                 tag = ("min_" if minimize else "max_") + key
                 bucket[tag] = (min if minimize else max)(v, bucket.get(tag,v))
+        elif event == "device_inventory" and f.get("source") in ("dedicated", "hip_unverified"):
+            safety.append(dict(event=event, source=f["source"], **counters(f, "total_bytes free_bytes")))
         elif event == "engine_capabilities":
             safety.append(dict(event=event, **counters(f, "strict_allocator nano_wait_check qwen_need attention_update joint_nano_plan capacity_check hip_runtime_verified")))
         elif event == "load_completed" and f.get("kind") in ("text", "llm"):

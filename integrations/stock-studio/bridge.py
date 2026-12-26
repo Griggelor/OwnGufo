@@ -761,8 +761,9 @@ def main(argv, home, direct=False):
         print(HELP)
         return 0
     if "--list-devices" in argv and not {"--memory-plan", "--memory-check"}.intersection(argv):
+        label, _ = identity(home)
         print("Available devices:")
-        for line in device_lines(home):
+        for line in device_lines(home, pinned71=label == NATIVE71):
             print(line)
         return 0
     args = parse(argv + (["--direct"] if direct else []), require_model=True)

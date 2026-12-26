@@ -168,13 +168,13 @@ def _format_device(index, name, total, free):
     return f"  ROCm{index}: {name} ({total // (1024 * 1024)} MiB, {free // (1024 * 1024)} MiB free)"
 
 
-def device_lines(home):
+def device_lines(home, *, pinned71=False):
     """Return HIP devices discovered from the release's runtime, or [] on failure."""
     if os.name != "nt":
         print("HIP device discovery requires Windows", file=sys.stderr)
         return []
-    dll = next((Path(home) / name for name in
-                ("amdhip64.dll", "amdhip64_7.dll", "amdhip64_6.dll")
+    names = ("amdhip64_7.dll",) if pinned71 else ("amdhip64.dll", "amdhip64_7.dll", "amdhip64_6.dll")
+    dll = next((Path(home) / name for name in names
                 if (Path(home) / name).is_file()), None)
     if dll is None:
         print(f"HIP runtime not found in release directory: {home}", file=sys.stderr)
@@ -202,7 +202,17 @@ def device_lines(home):
                         or hip.hipSetDevice(i) != 0
                         or hip.hipMemGetInfo(ctypes.byref(free), ctypes.byref(total)) != 0):
                     raise RuntimeError(f"HIP device {i} query failed")
-                lines.append(_format_device(i, name.value.decode('utf-8', errors='replace'), total.value, free.value))
+                size, room = total.value, free.value
+                if pinned71:
+                    from budget67 import inventory71
+                    bounded = inventory71(size, room) if count.value == 1 else None
+                    if bounded is None:
+                        print("G71 event=device_inventory source=hip_unverified", file=sys.stderr)
+                    else:
+                        size, room = bounded
+                        print(f"G71 event=device_inventory source=dedicated total_bytes={size} free_bytes={room}",
+                              file=sys.stderr)
+                lines.append(_format_device(i, name.value.decode('utf-8', errors='replace'), size, room))
             return lines
     except (OSError, AttributeError, RuntimeError) as exc:
         print(f"HIP device discovery failed: {exc}", file=sys.stderr)

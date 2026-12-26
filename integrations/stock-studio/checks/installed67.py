@@ -86,6 +86,20 @@ def exercise(folder):
             if res.returncode != code or message not in res.stdout:
                 raise ValueError(f"Broken batch launcher {res!r}")
             print("Batch PASS", batch)
+        if valid:
+            # The copied adapter has the exact pins. A stale local HIP DLL
+            # must fail even on the device-list route, before loading HIP.
+            wrong = shell / "gufo"
+            wrong.mkdir()
+            shutil.copyfile(folder/"gufo/gufo.exe", wrong/"gufo.exe")
+            for name in ("amdhip64_7.dll", "amdhip64.dll"):
+                (wrong/name).write_bytes(b"stale copy")
+            for flag in ("--version", "--list-devices"):
+                res = subprocess.run([shell/"llama-server.exe", flag], cwd=base,
+                                     capture_output=True, timeout=20)
+                if res.returncode != 2 or b"Unmatched G71 HIP runtime" not in res.stderr:
+                    raise ValueError(f"Stale runtime not rejected {res!r}")
+            print("G71 stale runtime PASS")
         for profile in g.PROFILES[:2]:
             nano = profile.name == "gufo-nano"
             for i in range(1,3 if nano else 5):

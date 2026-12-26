@@ -83,6 +83,8 @@ Der Ordnerweg prüft den Studio-Schlüssel. Der interne Port und der Direktstart
 
 ## Speicher und Auswertung
 
+Bei `--list-devices` prüft der G71-Adapter zuerst EXE und HIP-DLL. Bei einer eindeutig zugeordneten AMD-GPU begrenzt er die HIP-Angaben auf den dedizierten Speicher. Der freie Betrag berücksichtigt zusätzlich den globalen Verbrauch und das verbleibende DXGI-Budget. Die 4 GiB Startreserve werden erst bei der Freigabe abgezogen. `source=hip_unverified` bezeichnet Rohwerte ohne eindeutige Windows-Zuordnung. Bei fehlendem Verbrauchszähler meldet G71 für die erkannte GPU vorsorglich 0 frei. Die Startprüfung läuft unabhängig davon.
+
 In PowerShell aus dem entpackten Hauptordner lässt sich die Konfiguration ohne GPU-Start prüfen. Den Beispielpfad an die erste lokale GGUF-Datei anpassen.
 
 ```powershell

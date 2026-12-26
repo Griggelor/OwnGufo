@@ -271,6 +271,25 @@ def _gpu():
         _invoke(factory, 2)
 
 
+def inventory71(total, free):
+    """Conservative Studio inventory on one unambiguous AMD adapter.
+
+    Follow Gufo DedicatedFreeBytes even if the HIP total includes host
+    memory. This number is before the independent admission reserves.
+    """
+    info = _try(_gpu)
+    if not info or total <= 0 or not 0 <= free <= total:
+        return None
+    size, used, budget, current = info
+    if not size:
+        return None
+    dedicated = min(size, total)
+    if (used is None or not 0 <= used <= size or current is None or
+            not budget or current < 0):
+        return dedicated, 0
+    return dedicated, max(0, min(free - (total - dedicated), size - used, budget - current))
+
+
 def _snapshot():
     host = _try(_Host)
     return (_try(_gpu) or (None,) * 4,
