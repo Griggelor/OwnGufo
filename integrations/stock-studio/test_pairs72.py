@@ -105,6 +105,7 @@ class Offline(unittest.TestCase):
             report = Comparison().simulate("ok",context)
             self.assertEqual(report["verdict"],"pass")
             report["run_info"] = make(index)["run_info"]
+            self.assertGreater(report["requests"][0]["client_ms"],0)
             self.save(index, report)
         result = pairs.analyze(self.root)
         self.assertEqual(result["pairs"],1,result)

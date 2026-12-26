@@ -17,6 +17,7 @@ import socket
 import sys
 import threading
 import time
+from time import perf_counter_ns
 from urllib.parse import urlsplit
 
 from gufo_model import command, resolve
@@ -663,14 +664,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, matched)
                 note("event=studio_tokenize source=native")
             if path == CHAT:
-                start = time.monotonic()
+                start = perf_counter_ns()
                 status, result = request_json(service, COUNT, payload, 180, client=self.connection)
                 if status != 200:
                     return self.reply(status, result)
                 count = result.get("input_tokens")
                 if type(count) is not int or count <= 0:
                     return self.fail(502, "invalid_count", "Missing Gufo token count")
-                note(f"input_tokens={count} context={service.args.ctx_size} count_ms={(time.monotonic()-start)*1000:.1f}")
+                note(f"input_tokens={count} context={service.args.ctx_size} count_ms={(perf_counter_ns()-start)/1_000_000:.3f}")
                 if count >= service.args.ctx_size:
                     return self.fail(400, "context_length_exceeded",
                                      f"Input has {count} positions, context is {service.args.ctx_size}. No output fits.")

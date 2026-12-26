@@ -113,6 +113,14 @@ class Field72(unittest.TestCase):
                 self.assertEqual(report["requests"][0]["cache"], "miss")
 
 
+    def test_short_windows_request_with_coarse_monotonic_clock(self):
+        state = {}
+        with patch.object(probe70, "request", return_value={"usage":self.usage()}), \
+                patch.object(probe70.time, "monotonic", return_value=12345), \
+                patch.object(probe70.time, "perf_counter_ns", side_effect=[9876543210,9876944210]):
+            probe70.chat(None,None,None,state,"copy",b"")
+        self.assertEqual(state["observations"][0]["client_ms"],.401)
+
     def test_prefill_component_cache_and_scheduling(self):
         usage = self.usage()
         usage["gufo"].update(component_cache=dict(

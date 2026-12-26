@@ -209,9 +209,11 @@ def breakdown(metrics, row):
 
 
 def chat(proc, port, key, state, step, body):
-    started = time.monotonic()
+    # CPython 3.12 on Windows may read the same coarse monotonic tick
+    # before and after the entire loopback exchange. Keep timeouts separate.
+    started = time.perf_counter_ns()
     data = request(proc, port, key, body=body, cancel=step == "cancel")
-    row = dict(step=step, client_ms=round(1000 * (time.monotonic() - started), 1))
+    row = dict(step=step, client_ms=round((time.perf_counter_ns() - started)/1_000_000, 3))
     # HTTP usage.gufo times are not present in the native completion log.
     # Never retain the server's whole object, IDs, strings or unbounded numbers.
     if data is not None:
