@@ -1,6 +1,6 @@
 """Read only GGUF v3 LE directories. No engine, device, logs or payload reads.
 
-gufo-org/gufo cb2674bb1f97d36104388cda9d2dc96724650e48
+gufo-org/gufo 3eeeacf6a1f974599e2a107c0fa2f1bc203a47d3
 src/families/qwen/qwen4exp_model/{config.hpp,config.cpp,weights.cpp,ngram.cpp}
 kFlashNextGeometry, Config::FromGguf, ModelWeights::Bind and NgramTable::Open.
 GGML IDs from src/formats/gguf/cpp/gguf_reader.hpp. The converter may pad rows.
@@ -20,7 +20,7 @@ _FIELDS = ("ngram_encoded_bytes", "ngram_rows", "ngram_row_dim", "ngram_row_byte
 _SCALARS = {0:"B", 1:"b", 2:"H", 3:"h", 4:"I", 5:"i", 6:"f", 7:"?", 10:"Q", 11:"q", 12:"d"}
 # GGML elements and encoded bytes per block, also for neighbouring tensors.
 _BLOCKS = {0:(1,4), 1:(1,2), 2:(32,18), 3:(32,20), 6:(32,22), 7:(32,24),
-           8:(32,34), 10:(256,84), 11:(256,110), 12:(256,144), 13:(256,176),
+           8:(32,34), 9:(32,36), 10:(256,84), 11:(256,110), 12:(256,144), 13:(256,176),
            14:(256,210), 15:(256,292), 16:(256,66), 17:(256,74), 18:(256,98),
            19:(256,50), 20:(32,18), 21:(256,110), 22:(256,82), 23:(256,136),
            26:(1,4), 29:(256,56), 30:(1,2), 39:(32,17)}
@@ -110,7 +110,7 @@ class _Header:
             length = math.prod(shape) // block * width
             spans.append((offset, offset + length))
             if name == "per_layer_token_embd.weight":
-                _require(kind in (8, 20, 30) and rank == 2 and shape[0] == 160)
+                _require(kind in (6, 8, 20, 30) and rank == 2 and shape[0] == 160)
                 table = (length, shape[1], kind)
         end = 0
         for start, stop in sorted(spans):
@@ -118,19 +118,25 @@ class _Header:
             end = stop
         if spans:
             _require((self.pos + align - 1) // align * align + end <= self.size)
-        return meta, table
+        return meta, table, sum(stop - start for start, stop in spans)
 
 
-def offline_flash(paths: list[Path]) -> dict:
+def offline_flash(paths: list[Path], *, inventory=False) -> dict:
     """Return a complete table description or uniformly unknown fields."""
+    keys = _FIELDS + (("target_tensor_bytes", "target_other_tensor_bytes",
+                       "target_non_tensor_bytes") if inventory else ())
     try:
+        tensors = total = 0
         _require(len(paths) == 4)
         names = set()
         table = None
         for index, path in enumerate(paths):
             _require(path.is_file())
             with path.open("rb", buffering=0) as stream:
-                meta, found = _Header(stream).directory(index, names)
+                reader = _Header(stream)
+                meta, found, payload = reader.directory(index, names)
+                tensors += payload
+                total += reader.size
             if index == 0:
                 first = meta
             for key, value in meta.items():
@@ -145,12 +151,25 @@ def offline_flash(paths: list[Path]) -> dict:
                  and first["qwen4exp.embedding_length"] == 2560
                  and first[_PLE+"ngram_size"] == 3 and first[_PLE+"heads_per_ngram"] == 8
                  and first[_PLE+"conv_kernel"] == 4 and 0 <= first[_PLE+"layers"][0] < 48
-                 and len(first[_PLE+"layer_multipliers"]) == 3)
+                 and (first[_PLE+"layers"][0]+1) % 4 != 0
+                 and min(first[_PLE+"layer_multipliers"]) >= 0)
+        # Reject explicit contradictions even in partial metadata fixtures.
+        for key, expected in (("attention.head_count_kv", 2), ("attention.key_length", 256),
+                              ("attention.value_length", 256), ("full_attention_interval", 4),
+                              ("attention.indexer.key_length", 128), ("hyper_connection.count", 4),
+                              ("ssm.conv_kernel", 4), ("ssm.state_size", 128),
+                              ("ssm.group_count", 16), ("ssm.time_step_rank", 48)):
+            _require(first.get("qwen4exp."+key, expected) == expected)
+        nextn = first.get("qwen4exp.nextn_predict_layers", 0)
+        _require(nextn in (0, 1) and first.get("qwen4exp.block_count", 48+nextn) == 48+nextn)
         offsets, sizes = first[_PLE+"head_offsets"], first[_PLE+"head_vocab_sizes"]
         _require(min(offsets) >= 0 and min(sizes) > 0)
         required = max(a+b for a, b in zip(offsets, sizes))
         length, rows, kind = table
         _require(required <= min(rows, 0xffffffff))
-        return dict(zip(_FIELDS, (length, rows, 160, length // rows, kind, required)))
+        values = (length, rows, 160, length // rows, kind, required)
+        if inventory:
+            values += (tensors, tensors - length, total - tensors)
+        return dict(zip(keys, values, strict=True))
     except (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError):
-        return dict.fromkeys(_FIELDS)
+        return dict.fromkeys(keys)

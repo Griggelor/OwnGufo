@@ -10,13 +10,22 @@ import ctypes as c
 from copy import copy
 from uuid import UUID
 
-from adapter_config import plan
+from adapter_config import NATIVE71, plan
 from flash70 import offline_flash
 from memory_watch import _Host, _try, _bind, _Value
 
 MIB = 1 << 20
 GPU_RESERVE = 4096 * MIB
 HOST_RESERVE = 8192 * MIB
+
+# gufo 3eeeacf6, src/models/qwen4_35b_a3b/models.lock.json.
+# Match every component separately. The following limits apply only to
+# strict admission. Size is not a claim about the identity of the contents.
+QWEN = {
+    ("gufo-qwen4-q4", "mtp"): (131072, [24719106144, 11520258240, 2006805984, 902822144]),
+    ("gufo-qwen4-q4", "dflash2"): (131072, [24719106144, 11520258240, 240356608, 902822144]),
+    ("gufo-qwen4-q8", "dflash2"): (8192, [40530169952, 21760487616, 240356608, 902822144]),
+}
 
 
 def _splits(parts):
@@ -62,12 +71,10 @@ def _estimate(parts, context):
                           field64_kv_adjusted_bytes=94581*MIB - delta,
                           field64_target_kv_delta_bytes=abs(delta),
                           field64_delta_is_saving=int(delta > 0))
-    elif (parts.profile.name == "gufo-qwen4-q4" and parts.mode == "mtp"
-          and 8192 <= context <= 131072
-          and sizes == [24719106144, 11520258240, 2006805984, 902822144]):
-        # #2560, Q4 MTP with vision only. Sizes from the pinned models.lock.
+    elif ((spec := QWEN.get((parts.profile.name, parts.mode))) is not None
+          and 8192 <= context <= spec[0] and sizes == spec[1]):
         # This is an early rejection screen, not an estimate of resident bytes.
-        # Allow all files plus our 16 GiB staging margin. Native G69 separately
+        # Allow all files plus our 16 GiB staging margin. The engine separately
         # checks the counted tensors, scratch, context growth and pinned host.
         fields.update(qwen_size_match=1, workspace_est_bytes=16384*MIB,
                       gpu_est_bytes=sum(sizes) + 16384*MIB)
@@ -86,18 +93,89 @@ def plan67(args, parts):
     return plan(offline, parts) + " " + _format(fields)
 
 
+def _flash_shapes(context, mode, table):
+    """Single-slot GGUF scenarios at the flash70.py pin, without allocation.
+
+    DEVICE denotes logical device requests before page rounding, managed
+    fallback or eviction. HOST includes device-mapped pinned storage once.
+    Shape assumptions are those of a compatible Flash Next profile, not a
+    validation of the draft/vision sidecars. Do not sum alternative phases.
+    """
+    # NgramTable::OpenRows/LoadResident. Payload only: tags, gather jobs,
+    # vector capacity and OS cache are additional. Promotion reads the full
+    # table before relinquishing the old row cache.
+    row = table["ngram_row_bytes"]
+    cache_rows = 1 << ((128*MIB // row).bit_length() - 1)
+    resident = table["ngram_encoded_bytes"]
+    fields = dict(ngram_host_if_resident_bytes=resident,
+                  ngram_host_cache_rows=cache_rows,
+                  ngram_host_cache_payload_bytes=cache_rows * row,
+                  ngram_host_promotion_payload_bytes=resident + cache_rows * row)
+    # DeviceModel::UploadShards -> runtime/hip/weight_upload.cpp, large
+    # staging for one target uploader. Pack buffers are allocated on demand.
+    fields.update(host_upload_slots_bytes=16 * (16*MIB + 4096),
+                  host_upload_pack_if_all_bytes=16 * 16*MIB,
+                  device_runtime_allowance_bytes=430*MIB)  # Model::Announce
+    # Executor::DeclareSessionState. Full capacity, not pages held at load.
+    # Attention in 12 of 48 layers. Speculative mode declares one more
+    # region even with DFlash2 (DeviceModel::draft_heads uses trunk heads).
+    kv = 2 * 2 * 256 * 2 * context
+    pool = 128 * 2 * (context//4 + 1)
+    channels = (2 * 16 + 48) * 128
+    hc = 4 * 2560
+    fields.update(device_target_kv_shape_bytes=12 * kv,
+                  device_target_pool_shape_bytes=12 * pool,
+                  device_spec_kv_pool_shape_bytes=kv + pool,
+                  device_gdn_shape_bytes=36 * (3 * channels + 48 * 128**2) * 4,
+                  device_ple_history_shape_bytes=3 * 3 * hc * 4)
+    if mode == "dflash2":
+        # Dflash2::StateBytes, dflash2_shape.hpp. Separate from draft
+        # weights and workspace. MTP has no DFlash2 ring.
+        fields["device_dflash2_state_shape_bytes"] = (
+            5 * 2 * 2112 * (8 * 128) * 2 + (2112 + 2048) * 2560 * 2 + 1024 * 4)
+    # SetWidths/TakeBuffers: one mapped pinned buffer at the chosen maximum
+    # width. PrefetchPle may keep another vector for the next chunk.
+    # The separate device copy only holds kRouteRows, regardless of T.
+    ple = 16 * 160 * 4
+    fields["device_ple_copy_bytes"] = 64 * ple
+    for label, width in (("narrow", 4096 + 128), ("wide", 14208 + 128)):
+        rows = min(context, width)
+        fields[f"prefill_{label}_rows"] = rows
+        fields[f"host_ple_pinned_{label}_bytes"] = rows * ple
+        fields[f"host_ple_prefetch_{label}_bytes"] = rows * ple
+        # CarveRowScratch: res, xn, mixed, block_out and the linear part
+        # of max(linear, attention, expert, ...), never all stages summed.
+        # Extra wide set requires demand mapping and a successful reservation.
+        linear = rows * (channels + 48*128 + 2*48 + 2*16*128 + 2*48*128)
+        linear += (rows + 4) * channels
+        fields[f"device_scratch_{label}_floor_bytes"] = (
+            rows * (2 * hc + 2 * 2560) + linear) * 4
+    return fields
+
+
 def offline_fields(parts, context):
     fields = _estimate(parts, context)
     if fields.get("offline_only"):
         paths = _splits(parts)
-        table = offline_flash(paths)
+        table = offline_flash(paths, inventory=True)
+        # Do not combine a stale file-size snapshot with a new directory.
+        # Equal sizes cannot prove identity or exclude concurrent writes.
+        payload = table["target_tensor_bytes"]
+        if payload is not None and payload + table["target_non_tensor_bytes"] != fields["weights_bytes"]:
+            table = dict.fromkeys(table)
         fields.update(table)
         ngram = table["ngram_encoded_bytes"]
-        # The table is already inside the splits. Show two separate
-        # accounting scenarios, neither admits an engine launch.
+        # Missing metadata cannot establish placement or even a table length.
+        # The engine's #2597 error bound concerns a native count at ready.
+        # Never apply it to these illustrative shapes or to process peaks.
+        fields.update(host_load_peak_bytes=None, device_load_peak_bytes=None,
+                      host_prefill_peak_bytes=None, device_prefill_peak_bytes=None,
+                      host_prompt_cache_bytes=None, ngram_resident=None,
+                      device_weights_resident_bytes=None, managed_bytes=None,
+                      native_count_error_bytes=None, plan_complete=0)
         if ngram:
             fields["weights_excluding_ngram_bytes"] = fields["weights_bytes"] - ngram
-            fields["ngram_host_if_resident_bytes"] = ngram
+            fields.update(_flash_shapes(context, parts.mode, table))
     return fields
 
 
@@ -211,7 +289,12 @@ def require67(args, parts, note):
     dedicated = size - used if size and used is not None and 0 <= used <= size else None
     local = max(0, budget - current) if budget and current is not None else None
     gpu_need = estimate + GPU_RESERVE
-    host_need = args.cache_ram_mib*MIB + max(HOST_RESERVE, (args.cache_reserve_mib or 0)*MIB)
+    checkpoint = args.cache_ram_mib * MIB
+    floor = max(HOST_RESERVE, (args.cache_reserve_mib or 0) * MIB)
+    host_need = checkpoint + floor
+    if getattr(args, "engine_label", None) == NATIVE71:
+        # Native capacity.hpp always leaves room for 2 GiB of checkpoints.
+        host_need = max(host_need, HOST_RESERVE + 2048 * MIB)
     # Invert only the same monotone estimate. Never change the actual request.
     max_ctx = None
     if parts.profile.name == "gufo-nano" and local is not None and dedicated is not None:

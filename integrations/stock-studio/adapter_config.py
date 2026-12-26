@@ -8,12 +8,15 @@ STOCK67 = "Gufo-ci-db9b741c"
 NATIVE68 = "OwnGufo-G68-db9b741c"
 NATIVE69 = "OwnGufo-G69-fbb2a8cb"
 NATIVE70 = "OwnGufo-G70-cb2674bb"
-COUNTED = (NATIVE69, NATIVE70)
+NATIVE71 = "OwnGufo-G71-3eeeacf6"
+COUNTED = (NATIVE69, NATIVE70, NATIVE71)
 NATIVES = (NATIVE68, *COUNTED)
 PINNED = (STOCK67, *NATIVES)
 NATIVE_MARKERS = (b"OWNGUFO_STRICT_VRAM", b"event=nano_upload", b"event=strict_vram")
 WAVE69 = (b"event=gpu_wait_gave_up:", b"event=qwen_plan")
 WAVE70 = (b"event=nano_plan", b"Strict VRAM refused combined Nano MTP plan")
+WAVE71 = (b"event=capacity_plan", b"Strict Nano requires the serving memory plan", b"pin_host", b"pin_direct",
+          b"commit_reserve", b"out of host memory while loading the model")
 STOCK_SHA = "6043a0498399fb8598be19f737b3fa43b45bbbe6f7170c997ef44885ae0e4910"
 # Native assembly writes the verified native hash beside the adapter, never in the exchangeable engine folder.
 def native_hash():
@@ -46,6 +49,19 @@ def engine_home(folder):
     return found[0]
 
 
+def verify_hip71(home):
+    # The PR changes only the host runtime. Do not silently mix a G71
+    # executable with an older runtime left over in the same folder.
+    try:
+        expected = Path(__file__).with_name("hip71.sha256").read_text(encoding="ascii").strip()
+        with (home / "amdhip64_7.dll").open("rb") as f:
+            actual = hashlib.file_digest(f, "sha256").hexdigest()
+    except (OSError, UnicodeError):
+        raise ValueError("Missing G71 HIP runtime or pin. Restore the complete G71 package.") from None
+    if expected != actual:
+        raise ValueError("Unmatched G71 HIP runtime. Restore the complete G71 package.")
+
+
 def identity(home):
     with (home / "gufo.exe").open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
@@ -56,7 +72,7 @@ def identity(home):
                 with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as binary:
                     marker = binary.find(b"OWNGUFO_STRICT_VRAM") >= 0
                     if marker and digest != native_hash():
-                        raise ValueError("Unmatched G68/G69/G70 engine. Restore the matching adapter and gufo folders.")
+                        raise ValueError("Unmatched G68/G69/G70/G71 engine. Restore the matching adapter and gufo folders.")
                     if marker:
                         if not all(binary.find(x) >= 0 for x in NATIVE_MARKERS):
                             raise ValueError("Incomplete strict allocator markers")
@@ -66,7 +82,12 @@ def identity(home):
                         joint = sum(binary.find(x) >= 0 for x in WAVE70)
                         if joint and (not extra or joint != len(WAVE70)):
                             raise ValueError("Incomplete G70 engine markers")
-                        label = NATIVE70 if joint else NATIVE69 if extra else NATIVE68
+                        counted = sum(binary.find(x) >= 0 for x in WAVE71)
+                        if counted and (not joint or counted != len(WAVE71)):
+                            raise ValueError("Incomplete G71 engine markers")
+                        label = NATIVE71 if counted else NATIVE70 if joint else NATIVE69 if extra else NATIVE68
+    if label == NATIVE71:
+        verify_hip71(home)
     return label, digest
 
 

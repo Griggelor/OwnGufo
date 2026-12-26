@@ -1,4 +1,5 @@
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
+import json
 import hashlib
 import unittest
 from unittest.mock import patch
@@ -67,17 +68,43 @@ class Wave70(unittest.TestCase):
             self.assertEqual(data["ngram_encoded_bytes"], 1620)
             self.assertTrue(data["flash_hold"])
             paths[2].write_bytes(shard(2, kind=6)[0])
+            with patch.object(probe70, "ADAPTER", self.root), redirect_stdout(self.logs), \
+                 patch("sys.argv", ["probe70.py", "--flash-plan", "--model", str(paths[0])]):
+                self.assertEqual(probe70.main(), 0)
+            report, = self.root.glob("Flash-*.json")
+            payload = report.read_text(encoding="utf-8")
+            self.assertNotIn(profile.first, payload)
+            result = json.loads(payload)
+            self.assertEqual(result["verdict"], "offline")
+            self.assertTrue(result["flash_hold"])
+            self.assertEqual(result["ngram_encoded_bytes"], 1980)
+            self.assertEqual(result["ngram_host_cache_payload_bytes"], 115343360)
+            self.assertEqual(result["ngram_host_promotion_payload_bytes"], 115345340)
+            self.assertEqual(result["device_dflash2_state_shape_bytes"], 64557056)
+            self.assertEqual(result["plan_complete"], 0)
+            for key in ("host_load_peak_bytes", "device_load_peak_bytes",
+                        "host_prefill_peak_bytes", "device_prefill_peak_bytes",
+                        "gpu_est_bytes", "ngram_resident", "native_count_error_bytes"):
+                self.assertIsNone(result[key])
+            self.assertEqual(bridge.main(args + ["--memory-plan"], None), 0)
+            paths[2].write_bytes(shard(2, kind=6)[0][:-1])
             self.assertEqual(probe70.flash_plan(paths[0])["verdict"], "unknown")
             self.assertEqual(bridge.main(args + ["--memory-plan"], None), 0)
             proc.assert_not_called()
             live.assert_not_called()
         info = summarize(self.logs.getvalue().splitlines())["memory_plans"]
-        self.assertEqual(len(info), 3)
+        self.assertEqual(len(info), 4)
         for plan in info[:2]:
             self.assertEqual(plan["ngram_encoded_bytes"], 1620)
             self.assertEqual(plan["weights_excluding_ngram_bytes"] + plan["ngram_encoded_bytes"], plan["weights_bytes"])
             self.assertEqual(plan["ngram_host_if_resident_bytes"], 1620)
             self.assertEqual(plan["flash_hold"], 1)
             self.assertEqual(plan["draft"], "dflash2")
-        self.assertNotIn("ngram_encoded_bytes", info[2])
-        self.assertNotIn("weights_excluding_ngram_bytes", info[2])
+        self.assertEqual(info[2]["ngram_ggml_type"], 6)
+        self.assertEqual(info[2]["ngram_encoded_bytes"], 1980)
+        self.assertEqual(info[2]["device_dflash2_state_shape_bytes"], 64557056)
+        self.assertEqual(info[2]["device_target_kv_shape_bytes"], 3221225472)
+        self.assertEqual(info[2]["plan_complete"], 0)
+        self.assertEqual(info[2]["flash_hold"], 1)
+        self.assertNotIn("ngram_encoded_bytes", info[3])
+        self.assertNotIn("weights_excluding_ngram_bytes", info[3])

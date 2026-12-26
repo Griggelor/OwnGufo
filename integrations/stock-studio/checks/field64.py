@@ -23,9 +23,9 @@ def counters(fields, keys):
 
 
 def model_need(fields):
-    # Gufo #2560 reports whole MiB. error_mib is an optional historical
-    # measurement for this setup, never a bound or a placement guarantee.
-    row = {"kind": "llm"}
+    # #2560 reports a historical difference. #2597 can report a bound.
+    # Preserve the kind and value without inferring placement from either.
+    row = {"kind": fields["kind"]}
     for key in ("announced_mib", "held_mib", "weights_mib", "managed_mib", "buffers_mib",
                 "state_mib", "host_mib", "growth_mib", "flexible_mib", "error_mib", "difference_mib"):
         value = fields.get(key, "")
@@ -61,7 +61,7 @@ def summarize(lines):
                 placement_evidence.add("stream")
         if "event=" not in line:
             continue
-        pairs = re.findall(r"(?:^|\s)([a-z_]+)=(\S*)", line)
+        pairs = re.findall(r"(?:^|\s)([a-z_][a-z_0-9]*)=(\S*)", line)
         f = dict(pairs)
         event = f.get("event")
         if event in ("adapter_incomplete", "adapter_drain_timeout"):
@@ -70,7 +70,7 @@ def summarize(lines):
             # Nano emits no request identifier. A step may affect several
             # requests. Never attach the fault to an adjacent HTTP line.
             gpu_wait_gave_up += 1
-        elif event == "model_need" and f.get("kind") == "llm":
+        elif event == "model_need" and f.get("kind") in ("llm", "text"):
             model_needs.append(model_need(f))
         elif event in ("memory_window", "memory_summary") and f.get("phase") in phases:
             row = {k:int(f[k]) for k in ("samples","gpu_pairs","min_gpu_dedicated_mib",*extrema)
@@ -93,19 +93,30 @@ def summarize(lines):
                 tag = ("min_" if minimize else "max_") + key
                 bucket[tag] = (min if minimize else max)(v, bucket.get(tag,v))
         elif event == "engine_capabilities":
-            safety.append(dict(event=event, **counters(f, "strict_allocator nano_wait_check qwen_need attention_update joint_nano_plan")))
-        elif event in ("memory_preflight","qwen_plan","nano_plan","nano_upload","placement_request","strict_vram",
-                       "memory_guard","memory_stop","side_stream","backing_host_pages"):
+            safety.append(dict(event=event, **counters(f, "strict_allocator nano_wait_check qwen_need attention_update joint_nano_plan capacity_check hip_runtime_verified")))
+        elif event == "load_completed" and f.get("kind") in ("text", "llm"):
+            row = counters(f, "elapsed_ms draft_limit sessions context_tokens gpu_device_used_mib gpu_device_total_mib "
+                           "state_reserved_mib state_mapped_mib state_pooled_mib state_outstanding_mib")
+            if f.get("speculative") in ("mtp", "dflash2"):
+                row["speculative"] = f["speculative"]
+            safety.append(dict(event=event, **row))
+        elif event == "slot_contract":
+            safety.append(dict(event=event, **counters(f, "speculative")))
+        elif event in ("memory_preflight","qwen_plan","nano_plan","nano_upload","placement_request","strict_vram","capacity_plan",
+                       "memory_guard","memory_stop","side_stream","backing_host_pages","backing_limited"):
             row = counters(f, "trunk_bytes mtp_bytes other_bytes staging_bytes total_bytes gpu_bytes host_bytes bytes status hip_free hip_dedicated_free local_free "
                            "usable host_free segment_bytes strict verified_switch offline stream "
+                           "weight_bytes buffer_bytes state_bytes growth_bytes error_bytes committed_bytes "
                            "dedicated_free_bytes dxgi_local_free_bytes ram_free_bytes commit_free_bytes "
                            "gpu_required_bytes host_required_bytes gpu_est_context_limit ram_floor_mib commit_floor_mib shared_stop_mib")
             for key, allowed in (
                 ("allocator", ("device",)), ("result", ("pass","blocked","device","allow","deny","failed")),
-                ("phase", ("qwen_plan","nano_plan","load","ready","prepare","chat","idle","direct","weight_plan","weights","pages",
+                ("profile", ("nano", "qwen")),
+                ("phase", ("qwen_plan","nano_plan","capacity_plan","host_plan","pin_host","pin_direct","load","ready","prepare","chat","idle","direct","weight_plan","weights","pages",
                            "snapshot","device","AllocateManaged","AllocateDevice","AllocateDeviceOrManaged")),
                 ("mode", ("auto","stream","resident")),
                 ("reason", ("host_unknown","gpu_unknown","device","ram","commit","shared","monitor",
+                            "host_reserve","commit_reserve","own_share","device_heap_reserve","host_free_floor",
                             "host","drafter_size","overflow","incomplete","invalid_plan","unknown","within_estimate","unknown_plan"))):
                 if f.get(key) in allowed:
                     row[key] = f[key]
@@ -121,6 +132,15 @@ def summarize(lines):
             safety.append(dict(event=event, **row))
         elif event == "memory_plan":
             plan = counters(f, "context slots checkpoint_bytes reserve_bytes target_kv_index_gib speculative_region_gib flash_hold weights_bytes draft_bytes vision_bytes files_bytes gpu_est_bytes gpu_reserve_bytes qwen_size_match offline_only ngram_encoded_bytes ngram_rows ngram_row_dim ngram_row_bytes ngram_ggml_type ngram_required_rows weights_excluding_ngram_bytes ngram_host_if_resident_bytes field64_size_match field64_load_mib field64_kv_adjusted_bytes field64_target_kv_delta_bytes field64_delta_is_saving")
+            plan.update(counters(f,
+                "target_tensor_bytes target_other_tensor_bytes target_non_tensor_bytes ngram_host_cache_rows "
+                "ngram_host_cache_payload_bytes ngram_host_promotion_payload_bytes device_target_kv_shape_bytes "
+                "device_target_pool_shape_bytes device_spec_kv_pool_shape_bytes device_dflash2_state_shape_bytes "
+                "device_runtime_allowance_bytes prefill_wide_rows host_ple_pinned_wide_bytes host_ple_prefetch_wide_bytes "
+                "device_ple_copy_bytes host_upload_slots_bytes host_upload_pack_if_all_bytes prefill_narrow_rows "
+                "host_ple_pinned_narrow_bytes host_ple_prefetch_narrow_bytes device_gdn_shape_bytes "
+                "device_ple_history_shape_bytes device_scratch_narrow_floor_bytes device_scratch_wide_floor_bytes "
+                "kv_state_est_bytes workspace_est_bytes plan_complete"))
             if f.get("checkpoint_bytes") == "off":
                 plan["checkpoint_bytes"] = "off"
             if f.get("draft") in ("mtp","dflash2"):
@@ -140,7 +160,7 @@ def summarize(lines):
             options.append(dict(row, **counters(f, "enable_thinking preserve_thinking")))
         elif event == "studio_tokenize" and f.get("source") == "studio_count_only":
             count_only += 1
-        elif event == "queue_budget" and f.get("kind") == "llm":
+        elif event == "queue_budget" and f.get("kind") in ("llm", "text"):
             row = counters(f, "observed budget expected_max")
             cap = f.get("cap", "")
             if re.fullmatch(r"(?:runtime|operator(?::[0-9]{1,16})?|[0-9]{1,16})", cap):

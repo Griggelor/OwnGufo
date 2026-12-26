@@ -1,0 +1,241 @@
+"""Fresh-work checks with a real adapter and a simulated tokenizer/engine on loopback."""
+import http.server
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import threading
+import time
+from copy import deepcopy
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import bridge
+import compare71 as compare
+import memory_watch
+import probe70 as probe
+from test_field70 import run71
+from test_probe70 import free_port
+
+
+def count_tokens(data, digits=2):
+    text = json.loads(data)["messages"][0]["content"]
+    return 17 + len(re.findall(r"\d{1,%d}|[A-Za-z]+|[^\w\s]|\n" % digits, text))
+
+
+def response(data, generated=140):
+    lines = json.loads(data)["messages"][0]["content"].splitlines()
+    output = []
+    for line in lines:
+        if line.startswith("RUSH "):
+            status, order, lot, route, crate = line.split()
+            output.append(f"{crate} {route} {lot} {order}")
+    assert len(output) == 8
+    return dict(choices=[dict(finish_reason="stop", message=dict(role="assistant", content="\n".join(output)))],
+                usage=dict(completion_tokens=generated, prompt_tokens=6001, cached_tokens=0,
+                           draft_tokens=128, draft_tokens_accepted=60,
+                           gufo=dict(cache_hit=False, cache_disk_hit=False, prefill_tokens=6001,
+                                     prefill_ms=3000.5, decode_ms=2450.1, ttft_ms=3100.2)))
+
+
+def serve(port, scenario):
+    assert sys.argv[4:] == ["--cache-ram-mib", "0"]
+    for line in run71():
+        if "event=adapter_input" in line:
+            break
+        if "event=memory " not in line and "event=memory_window" not in line:
+            if "event=memory_plan" in line:
+                line += " checkpoint_bytes=off"
+            if "event=load_completed" in line:
+                line += " disk_cache=off"
+            print(line)
+    process = SimpleNamespace(pid=os.getpid(), poll=lambda: None)
+    watch = memory_watch._Watch(process, bridge.note, strict=True)
+    clock = SimpleNamespace(ms=100000, monotonic=time.monotonic, process_time=time.process_time)
+    clock.time_ns = lambda: clock.ms*1000000
+    bridge.time = clock
+    memory_watch.time = clock
+
+    def sample(phase, t):
+        clock.ms = t
+        watch.record(phase, (9500, 10000, 50, 20, 65000, 100), t/1000)
+
+    def phase(name):
+        if name == "prepare":
+            sample("prepare", clock.ms + 4)
+        elif name == "chat":
+            sample("chat", 100500)
+        elif clock.ms < 100500:
+            sample("idle", clock.ms + 4)
+        else:
+            for i in range(260):
+                sample("idle", 101010 + 250*i)
+
+    class Native(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            assert not self.headers.get("Authorization")
+            raw = self.rfile.read(int(self.headers["Content-Length"]))
+            body = json.loads(raw)
+            assert body["stream"] is False and body["temperature"] == 0 and body["max_tokens"] == 320
+            assert body["chat_template_kwargs"]["enable_thinking"] is False
+            if self.path == bridge.COUNT:
+                assert not self.server.sent
+                self.server.counted.append(raw)
+                value = 5900 if scenario == "stuck" else count_tokens(raw)
+                obj = dict(input_tokens=value)
+                print("event=completed method=POST path=/v1/chat/completions/input_tokens status=200 outcome=completed")
+            else:
+                assert self.path == bridge.CHAT and not self.server.sent
+                # Last calibration, the adapter's own count, actual inference.
+                assert self.server.counted[-2:] == [raw, raw] and count_tokens(raw) == 6001
+                self.server.sent = True
+                obj = response(raw)
+                if scenario == "corrupt":
+                    obj["choices"][0]["message"]["content"] = "private"
+                sample("chat", 100750)
+                clock.ms = 101000
+                print("event=completed method=POST path=/v1/chat/completions status=200 outcome=completed "
+                      "prompt_tokens=6001 prefill_tokens=6001 generated_tokens=140 finish=stop "
+                      "cache=miss cached_tokens=0 draft_rounds=80 draft_proposed=128 draft_accepted=60 "
+                      "duration_ms=5655.2 ttft_ms=3100.2 prefill_tps=2000.0 decode_tps=57.1")
+            data = json.dumps(obj).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    sample("load", 100000)
+    sample("ready", 100250)
+    args = SimpleNamespace(port=port, ctx_size=8192, chat_template_kwargs={"enable_thinking": False},
+                           reasoning_budget=None)
+    with http.server.HTTPServer(("127.0.0.1", 0), Native) as native, \
+            bridge.StudioServer(args, os.environ["LLAMA_API_KEY"]) as adapter:
+        native.counted = []
+        native.sent = False
+        adapter.inner = native.server_port
+        adapter.proc = process
+        adapter.watch = SimpleNamespace(admits=lambda: True, phase=phase)
+        adapter.live.set()
+        for host in (native, adapter):
+            threading.Thread(target=host.serve_forever, args=(.02,), daemon=True).start()
+        assert input() == "field-stop"
+        adapter.drain_post()
+        assert native.sent
+        print("G71 event=field_stopped")
+        watch.flush_window()
+        clock.ms = 166002
+        watch.emit("idle", watch.extrema, summary=True)
+        adapter.shutdown()
+        native.shutdown()
+
+
+class Calibration(unittest.TestCase):
+    def test_six_tokenizer_shapes_and_determinism(self):
+        for digits in range(1,7):
+            calls = []
+            def count(raw, remaining):
+                self.assertGreater(remaining, 0)
+                calls.append(raw)
+                return count_tokens(raw, digits)
+            state = {}
+            payload = compare.calibrate(count, state)
+            self.assertEqual(payload, calls[-1])
+            self.assertEqual(state["counts"][-1], 6001)
+            self.assertLessEqual(len(calls), 16)
+            self.assertEqual(len(set(calls)), len(calls))
+            self.assertEqual(payload, compare.calibrate(count, {}))
+            prompt = json.loads(payload)["messages"][0]["content"].splitlines()
+            self.assertEqual(prompt[4], "RUSH 719406 512189 483302 244571")
+            self.assertEqual(prompt[-3], "RUSH 473618 527451 937402 182935")
+            self.assertEqual(len(prompt[4:-2]), len(set(prompt[4:-2])))
+            data = response(payload)
+            self.assertTrue(data["choices"][0]["message"]["content"].startswith("244571 483302 512189 719406\n"))
+            compare.verify(data)
+
+    def test_impossible_count_timeout_and_bad_values(self):
+        for invalid in (True, 0, -1, "6001", 6001.0, None, 1000001):
+            with self.assertRaisesRegex(probe.Stop, "count_invalid"):
+                compare.calibrate(lambda *_: invalid, {})
+        state = {}
+        with self.assertRaisesRegex(probe.Stop, "count_unreachable"):
+            compare.calibrate(lambda raw, _: count_tokens(raw)//2*2, state)
+        self.assertLessEqual(len(state["counts"]), 16)
+        with patch.object(compare.time, "monotonic", side_effect=[0,0,31,31]), \
+                self.assertRaisesRegex(probe.Stop, "count_timeout"):
+            compare.calibrate(lambda *_: 6001, {})
+
+    def test_reply_semantics_and_fresh_usage(self):
+        valid = response(compare.payload(compare.records()[:160], 0))
+        for n in (65, 140, 320):
+            valid["usage"]["completion_tokens"] = n
+            compare.verify(valid)
+        for key, value in (("cached_tokens", 1), ("cached_tokens", False), ("prompt_tokens", 6000),
+                           ("completion_tokens", 64), ("completion_tokens", 321), ("completion_tokens", True)):
+            bad = deepcopy(valid)
+            bad["usage"][key] = value
+            with self.assertRaises(probe.Stop):
+                compare.verify(bad)
+        for key, value in (("prefill_tokens", 6000), ("cache_hit", True), ("cache_disk_hit", True),
+                           ("decode_ms", 0), ("ttft_ms", float("nan")), ("prefill_ms", None)):
+            bad = deepcopy(valid)
+            bad["usage"]["gufo"][key] = value
+            with self.assertRaises(probe.Stop):
+                compare.verify(bad)
+        for line in (0, 3, 7):
+            bad = deepcopy(valid)
+            msg = bad["choices"][0]["message"]
+            lines = msg["content"].splitlines()
+            lines[line] = lines[line][::-1]
+            msg["content"] = "\n".join(lines)
+            with self.assertRaisesRegex(probe.Stop, "answer"):
+                compare.verify(bad)
+
+    def test_modes_exclusive_before_launch(self):
+        with patch.object(probe, "child") as proc, self.assertRaisesRegex(probe.Stop, "exclusive_mode"):
+            probe.run([], None, 1, plus=True, compare=True)
+        proc.assert_not_called()
+
+
+class Comparison(unittest.TestCase):
+    def simulate(self, scenario):
+        port = free_port()
+        cmd = [sys.executable, "-B", "-u", Path(__file__).resolve(), "--serve", str(port), scenario]
+        with patch.object(probe, "now_ms", side_effect=[101001,166001]):
+            result = probe.run(cmd, Path(__file__).resolve().parent, port, idle=.1, compare=True)
+        for private in ("secret", "private", "pid", "719406", "RUSH", "manifest", "Authorization"):
+            self.assertNotIn(private, json.dumps(result, allow_nan=False))
+        return result
+
+    def test_one_generation_after_counts(self):
+        r = self.simulate("ok")
+        self.assertEqual(r["verdict"], "pass", r)
+        self.assertTrue(r["comparison"]["answer_verified"])
+        self.assertEqual(r["chats"], 1)
+        self.assertEqual(r["generated_tokens"], 140)
+        self.assertEqual(r["requests"][0]["prefill_tokens"], 6001)
+        self.assertGreater(r["prepare_samples"], 0)
+        self.assertEqual(r["calibration_requests"], len(r["comparison"]["counts"]))
+        self.assertEqual(r["count_completions"], r["calibration_requests"] + 1)
+
+    def test_no_generation_on_stalled_count(self):
+        r = self.simulate("stuck")
+        self.assertIn("count_invalid", r["reasons"])
+        self.assertEqual(r["chats"], 0)
+
+    def test_answer_failure_no_retry(self):
+        r = self.simulate("corrupt")
+        self.assertIn("answer", r["reasons"])
+        self.assertEqual(r["chats"], 1)
+        self.assertNotIn("answer_verified", r["comparison"])
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--serve"]:
+        serve(int(sys.argv[2]), sys.argv[3])
+    else:
+        unittest.main()

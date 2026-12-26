@@ -129,6 +129,58 @@ class Budget(unittest.TestCase):
             self.check(((limit,0,limit,0), 18000*MIB, 18000*MIB))
             self.assertIn("gpu_est_context_limit=131072", self.notes[-1])
 
+    def test_flash_shape_scenarios_do_not_change_admission(self):
+        from test_flash70 import shard
+        flash = self.files(1)
+        for i, path in enumerate(b._splits(flash)):
+            path.write_bytes(shard(i, kind=6)[0])
+        base = b.offline_fields(flash, 131072)
+        self.assertEqual(base["device_target_kv_shape_bytes"], 3072*MIB)
+        self.assertEqual(base["device_target_pool_shape_bytes"], 96*MIB + 3072)
+        self.assertEqual(base["device_spec_kv_pool_shape_bytes"], 264*MIB + 256)
+        self.assertEqual(base["device_gdn_shape_bytes"], 117669888)
+        self.assertEqual(base["device_ple_history_shape_bytes"], 360*1024)
+        self.assertEqual(base["host_upload_slots_bytes"], 256*MIB + 65536)
+        self.assertEqual(base["host_upload_pack_if_all_bytes"], 256*MIB)
+        self.assertEqual(base["device_runtime_allowance_bytes"], 430*MIB)
+        self.assertEqual(base["device_ple_copy_bytes"], 640*1024)
+        self.assertEqual(base["host_ple_pinned_narrow_bytes"], 42240*1024)
+        self.assertEqual(base["host_ple_pinned_wide_bytes"], 140*MIB)
+        self.assertEqual(base["host_ple_prefetch_wide_bytes"], 140*MIB)
+        self.assertEqual(base["device_scratch_narrow_floor_bytes"], 1160986624)
+        self.assertEqual(base["device_scratch_wide_floor_bytes"], 3939926016)
+        for n in (4223, 4224, 4225, 14335, 14336, 14337):
+            plan = b.offline_fields(flash, n)
+            self.assertEqual(plan["prefill_narrow_rows"], min(n, 4224))
+            self.assertEqual(plan["prefill_wide_rows"], min(n, 14336))
+            self.assertEqual(plan["device_ple_copy_bytes"], 655360)
+            self.assertEqual(plan["device_target_pool_shape_bytes"],
+                             3072 * (1 + n//4))
+        mtp = Components(flash.model, flash.draft, flash.mmproj, flash.profile, "mtp")
+        self.assertEqual(base.pop("device_dflash2_state_shape_bytes"), 64557056)
+        self.assertEqual(b.offline_fields(mtp, 131072), base)
+        self.assertIsNone(base["gpu_est_bytes"])
+        self.assertNotIn("device_target_kv_shape_bytes", b.offline_fields(self.nano, 131072))
+        with patch.object(b, "_snapshot", side_effect=AssertionError):
+            for parts in (mtp, flash):
+                with self.assertRaisesRegex(ValueError, "unavailable"):
+                    b.require67(self.args, parts, self.notes.append)
+
+    def test_flash_changed_after_size_snapshot(self):
+        from test_flash70 import shard
+        flash = self.files(1)
+        def changed(paths, *, inventory):
+            for i, path in enumerate(paths):
+                path.write_bytes(shard(i, kind=6)[0])
+            return reader(paths, inventory=inventory)
+        reader = b.offline_flash
+        with patch.object(b, "offline_flash", changed):
+            result = b.offline_fields(flash, 131072)
+        self.assertNotIn("weights_excluding_ngram_bytes", result)
+        self.assertIsNone(result["ngram_encoded_bytes"])
+        self.assertIsNone(result["target_tensor_bytes"])
+        self.assertEqual(result["offline_only"], 1)
+
     def test_flash_sensitivity_is_never_an_admission(self):
         flash = self.files(1)
         sizes = [10946618,49720539552,32803030176,28800138432,362124704,907542944]

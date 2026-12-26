@@ -290,6 +290,40 @@ class BridgeTests(unittest.TestCase):
             res.read1.side_effect = [event, b""]
             self.assertEqual(list(b.relay_chunks(res, False)), [event])
 
+    def test_sse_terminal_and_heartbeat(self):
+        ping = b": ping\n\n"
+        for responses in (True, False):
+            for name in (b"completed", b"incomplete", b"failed") if responses else (b"",):
+                if responses:
+                    end = b'event: response.' + name + b'\ndata: {"type":"response.' + name + b'"}\n\n'
+                else:
+                    end = b"data: [DONE]\n\n"
+                for tail in (b"", ping):
+                    wire = ping + end + tail
+                    for cut in range(1, len(wire)):
+                        res = Mock(length=None)
+                        res.read1.side_effect = [wire[:cut], wire[cut:], b""]
+                        self.assertEqual(list(b.relay_chunks(res, not responses, responses)), [ping, end])
+                for tail in (end, end + b"unexpected", end + end):
+                    res = Mock(length=None)
+                    res.read1.side_effect = [ping + tail, http.client.IncompleteRead(b"")]
+                    delivered = []
+                    with self.assertRaises(http.client.IncompleteRead):
+                        delivered.extend(b.relay_chunks(res, not responses, responses))
+                    self.assertNotIn(end, b"".join(delivered))
+
+    def test_other_streams_hold_final_event(self):
+        with launch() as port:
+            for path, body, end in (
+                ("/v1/responses", {"input": "hello", "reasoning": {"effort": "max"}},
+                 b'event: response.completed\ndata: {"type":"response.completed"}\n\n'),
+                ("/v1/completions", {"prompt": "hello"}, b"data: [DONE]\n\n"),
+            ):
+                self.assertEqual(fetch(port, path, dict(body, stream=True)), (200, b": ping\n\n" + end))
+                with self.assertRaises(http.client.IncompleteRead) as broken:
+                    fetch(port, path, dict(body, stream=True, seed=85))
+                self.assertEqual(broken.exception.partial, b": ping\n\n")
+
     def test_post_drain_timeout(self):
         with b.StudioServer(type("Args", (), {"port": 0}), TOKEN) as server:
             server.busy.acquire()
@@ -314,6 +348,18 @@ class BridgeTests(unittest.TestCase):
             # without a new token or an attempted write to the Studio client.
             self.assertEqual(json.loads(fetch(port, "/slots")[1]), {"cancelled": True})
             self.assertEqual(json.loads(fetch(port, b.CHAT, BODY)[1]), BODY)
+
+    def test_cancel_while_counting_and_resume(self):
+        with launch() as port:
+            conn = http.client.HTTPConnection(b.HOST, port, timeout=5)
+            try:
+                conn.request("POST", b.CHAT, b.encode(dict(BODY, seed=81)), AUTH)
+                self.assertEqual(json.loads(fetch(port, "/v1/slots")[1]), {"counting": True})
+            finally:
+                conn.close()
+            self.assertEqual(json.loads(fetch(port, "/slots")[1]), {"cancelled": True})
+            self.assertEqual(json.loads(fetch(port, b.CHAT, BODY)[1]), BODY)
+            self.assertEqual(fetch(port, b.CHAT, dict(BODY, seed=82))[0], 502)
 
     def test_cancel_during_prefill(self):
         for result in (b"", ConnectionResetError()):

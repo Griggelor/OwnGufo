@@ -184,8 +184,11 @@ def command(exe, parts: Components, port: int, alias: str, context: int) -> list
         raise ValueError("A nonempty served model alias is required.")
     if not str(exe).strip():
         raise ValueError("A Gufo executable is required.")
+    # Clap reads a separate leading dash as an option, even after the
+    # adapter parsed --alias=... correctly. Keep such names attached.
+    served = ["--served-model-name=" + alias] if alias.startswith("-") else ["--served-model-name", alias]
     return [str(exe), "serve", "--host", "127.0.0.1", "--port", str(port),
-            "llm", "--model", str(parts.model), "--served-model-name", alias,
+            "llm", "--model", str(parts.model), *served,
             "--sessions", "1", "--context", str(context), "--speculative", parts.mode,
             "--dflash-model" if parts.mode == "dflash2" else "--mtp-model",
             str(parts.draft), "--mmproj", str(parts.mmproj)]

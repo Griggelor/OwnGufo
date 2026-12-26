@@ -1,10 +1,11 @@
-"""Local G69/G70 Nano field check. Only bounded counters and fixed reason codes leave here."""
+"""Local G69–G71 Nano field check. Only bounded counters and fixed reason codes leave here."""
 import re
 
 # The G69 watcher logs on phase changes and every 15 s, sampling at 250 ms.
 # Allow two seconds of scheduler jitter, including at the edges of a phase.
 MAX_GAP_MS = 17000
 CHAT = "/v1/chat/completions"
+COUNT = CHAT + "/input_tokens"
 
 
 def _number(fields, key):
@@ -12,6 +13,79 @@ def _number(fields, key):
     if re.fullmatch(r"[0-9]{1,20}", raw) and int(raw) < 2**64:
         return int(raw)
     return None
+
+
+def _counters(f, names, times=()):
+    row = {}
+    for key in names:
+        if (value := _number(f, key)) is not None:
+            row[key] = value
+    for key in times:
+        if re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,9})?", f.get(key, "")):
+            row[key] = float(f[key])
+    return row
+
+
+def _capacity(f, plan, counts, failed):
+    keys = ("weight_bytes", "buffer_bytes", "state_bytes", "growth_bytes",
+            "host_bytes", "error_bytes", "gpu_bytes")
+    row = _counters(f, keys)
+    counts["capacity_plan"] = row
+    if f.get("result") == "deny":
+        stop = dict(event="capacity_plan", result="deny")
+        if f.get("reason") in ("overflow", "invalid_plan", "host", "device"):
+            stop["reason"] = f["reason"]
+        counts.setdefault("stop_details", stop)
+    if (f.get("profile") != "nano" or f.get("result") != "allow" or len(row) != len(keys)
+            or not plan or not all(plan) or row["weight_bytes"] < sum(plan)
+            or not row["buffer_bytes"] or not (row["state_bytes"] or row["growth_bytes"])
+            or row["error_bytes"] != 1 << 30
+            or row["host_bytes"] + (2 << 30) >= 1 << 64
+            or sum(row[k] for k in keys if k not in ("host_bytes", "gpu_bytes")) != row["gpu_bytes"]):
+        failed.add("capacity_plan")
+
+
+def _gate(key, total, counts, failed, missing):
+    # Recheck native68/gate.inc's two separate snapshots against each plan.
+    # Only the ready-state plan includes growth. Upload scratch is transient.
+    row = counts.get(key, {})
+    if not all(name in row for name in ("bytes", "usable", "hip_dedicated_free", "local_free", "host_free")):
+        missing.add(key)
+    elif (row["bytes"] != total or row["usable"] < row["bytes"] + (4 << 30)
+          or row["usable"] > min(row["hip_dedicated_free"], row["local_free"])
+          or row["host_free"] < 8 << 30):
+        failed.add(key)
+
+
+def _request(f, chat, counts, generation, missing, failed):
+    # Gufo 3eeeacf6, text/backend/src/result.rs and runtime/logging/logging.cpp.
+    row = _counters(f, ("generated_tokens", "prompt_tokens", "prefill_tokens", "cached_tokens",
+                        "draft_rounds", "draft_proposed", "draft_accepted", "lookup_proposed",
+                        "lookup_accepted", "batch_width", "queue_depth"),
+                    ("ttft_ms", "prefill_tps", "decode_tps", "duration_ms", "queue_ms",
+                     "cache_restore_ms", "shared_prefix_wait_ms", "acceptance_pct"))
+    row.update(chat.get("count", {}))
+    if f.get("cache") in ("memory", "disk", "miss"):
+        row["cache"] = f["cache"]
+    if f.get("finish") in ("stop", "stop_sequence", "length", "cancelled"):
+        row["finish"] = f["finish"]
+    if "input_tokens" in row and "prompt_tokens" in row:
+        row["count_delta"] = row["prompt_tokens"] - row["input_tokens"]
+    if generation == 71:
+        if "draft_accepted" not in row:
+            missing.add("draft_accepted")
+        elif (row["draft_accepted"] > row.get("draft_proposed", 0)
+              or row.get("draft_rounds", 0) > row.get("draft_proposed", 0)
+              or row.get("acceptance_pct", 0) > 100):
+            failed.add("draft_range")
+    for key in ("generated_tokens", "draft_rounds", "draft_proposed"):
+        # The copy task proves draft activity. One-word follow-ups may have no drafts.
+        if key not in row or not row[key] and (key == "generated_tokens" or chat["index"] == 0):
+            missing.add(key)
+        else:
+            counts[key] += row[key]
+    counts["requests"].append(row)
+    counts["chats"] += 1
 
 
 def _metrics(f, counts, failed, missing):
@@ -32,7 +106,7 @@ def _metrics(f, counts, failed, missing):
             missing.add("dedicated")
 
 
-def _coverage(chats, memory, idle_begin, idle_end, idle_windows, idle_seconds, counts, failed, missing):
+def _coverage(chats, memory, idle_begin, idle_end, idle_windows, idle_seconds, counts, failed, missing, live):
     if not chats:
         missing.add("chat")
     previous = 0
@@ -46,6 +120,8 @@ def _coverage(chats, memory, idle_begin, idle_end, idle_windows, idle_seconds, c
                 or any(b - a > MAX_GAP_MS for a, b in zip([start] + points, points + [end]))):
             missing.add("chat_coverage")
         previous = end
+    if live:
+        return
     if idle_begin is None or idle_end is None:
         missing.add("idle_markers")
     else:
@@ -65,12 +141,35 @@ def _coverage(chats, memory, idle_begin, idle_end, idle_windows, idle_seconds, c
             missing.add("idle_coverage")
 
 
-def evaluate(lines, *, context=8192, idle_seconds=60):
+def _compare(counts, calibration, failed, missing):
+    import compare71
+    if (counts.get("generation") != 71 or counts["chats"] != 1
+            or not 1 <= calibration <= compare71.MAX_COUNTS
+            or counts["calibration_requests"] != calibration
+            or counts["count_completions"] != calibration + 1):
+        failed.add("calibration")
+    if len(counts["requests"]) != 1:
+        return
+    row = counts["requests"][0]
+    for key, expected in (("input_tokens", compare71.TARGET), ("prompt_tokens", compare71.TARGET),
+                          ("prefill_tokens", compare71.TARGET), ("cached_tokens", 0), ("cache", "miss")):
+        if key not in row:
+            missing.add(key)
+        elif row[key] != expected:
+            failed.add("not_fresh")
+    if not 64 < row.get("generated_tokens", 0) <= compare71.LIMIT:
+        failed.add("output_length")
+    for key in ("prefill_tps", "decode_tps", "ttft_ms", "duration_ms"):
+        if not row.get(key):
+            missing.add(key)
+
+
+def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=False, calibration=None):
     """Check one continuous, serial chat run, including the runner's idle markers."""
     if type(context) is not int or context <= 0 or type(idle_seconds) is not int or idle_seconds <= 0:
         raise ValueError("Positive integer context and idle_seconds required")
     failed, missing = set(), set()
-    counts = dict(chats=0, generated_tokens=0, draft_rounds=0, draft_proposed=0, idle_ms=0,
+    counts = dict(chats=0, requests=[], generated_tokens=0, draft_rounds=0, draft_proposed=0, idle_ms=0,
                   idle_samples=0, chat_samples=0, max_idle_gap_ms=0)
     expected = {
         "engine_capabilities": dict(strict_allocator="1", nano_wait_check="1"),
@@ -83,10 +182,16 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
         "nano_upload": dict(allocator="device", stream="0"),
         "engine_contract": dict(slots="1", context=str(context), vision="1"),
     }
+    if calibration is not None:
+        counts.update(calibration_requests=0, count_completions=0)
+        expected["memory_plan"]["checkpoint_bytes"] = "off"
+        if context != 8192 or cancel_index is not None or live:
+            failed.add("comparison_mode")
     order = list(expected)
     seen = set()
     generation = plan = None
     joint = None
+    slot = False
     process = last_ts = idle_begin = idle_end = None
     samples = windows = 0
     summary = False
@@ -100,7 +205,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
         if identity:
             if generation is not None or "adapter_capabilities" not in seen or "nano_upload" in seen:
                 failed.add("mixed_session")
-            generation = {"OwnGufo-G69-fbb2a8cb": 69, "OwnGufo-G70-cb2674bb": 70}.get(identity[1])
+            generation = {"OwnGufo-G69-fbb2a8cb": 69, "OwnGufo-G70-cb2674bb": 70,
+                          "OwnGufo-G71-3eeeacf6": 71}.get(identity[1])
             if (not generation or identity[2] != "gufo-nano"
                     or not re.search(rf"\bdraft=mtp, vision=on, context={context}(?:\s|$)", line)):
                 failed.add("engine_identity")
@@ -109,6 +215,11 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
             failed.add("guard_unavailable")
         if "client disconnected or invalid response" in line:
             failed.add("runtime_error")
+        if line.startswith("G71 input_tokens=") and chats:
+            if calibration is not None and ("count" in chats[-1] or "forward" in chats[-1]):
+                failed.add("calibration_order")
+            chats[-1]["count"] = _counters(dict(re.findall(r"(\w+)=(\S+)", line)),
+                                           ("input_tokens",), ("count_ms",))
         if "event=" not in line:
             if "[ERROR]" in line:
                 failed.add("runtime_error")
@@ -124,14 +235,31 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
             continue
         if "[ERROR]" in line:
             failed.add("runtime_error")
-        if event in ("memory_stop", "gpu_wait_gave_up", "adapter_incomplete", "adapter_drain_timeout"):
+        cancelling = (generation == 71 and chats and chats[-1]["index"] == cancel_index
+                      and "forward" in chats[-1])
+        if event == "adapter_incomplete" and cancelling and "end" not in chats[-1] and "cut" not in chats[-1]:
+            # The controlled client disconnect interrupts the adapter's own upstream read.
+            # Still require Gufo's cancelled finish and disconnected outcome below.
+            chats[-1]["cut"] = True
+            continue
+        if event in ("memory_stop", "gpu_wait_gave_up", "adapter_incomplete", "adapter_drain_timeout",
+                     "device_lost", "device_lost_shutdown", "load_failed"):
             failed.add(event)
+        if event == "backing_limited" and f.get("reason") in (
+                "host_reserve", "commit_reserve", "own_share", "device_heap_reserve", "host_free_floor"):
+            limits = counts.setdefault("cache_limits", {})
+            limits[f["reason"]] = limits.get(f["reason"], 0) + 1
         if event == "strict_vram" and (f.get("result") not in ("allow", "device")
                                       or f.get("status", "0") != "0"):
             failed.add("strict_vram")
         if event == "memory_stop" or (event == "strict_vram" and
-                (f.get("result") in ("deny", "failed") or f.get("phase") == "nano_plan")):
-            key = "upload_gate" if event == "strict_vram" and f.get("result") == "allow" else "stop_details"
+                (f.get("result") in ("deny", "failed") or f.get("phase") in ("nano_plan", "capacity_plan"))):
+            key = "stop_details"
+            if event == "strict_vram" and f.get("result") == "allow":
+                key = "upload_gate" if f.get("phase") == "nano_plan" else "capacity_gate"
+                if generation == 71 and (key in counts or "nano_upload" in seen or
+                        (key == "upload_gate" and plan) or (key == "capacity_gate" and (not plan or "capacity_plan" in counts))):
+                    failed.add("gate_order")
             row = dict(event=event)
             for name in ("bytes", "status", "hip_free", "hip_dedicated_free", "local_free", "usable",
                          "host_free", "hip", "dxgi", "dedicated", "host"):
@@ -140,8 +268,9 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
                     row[name] = value
             for name, allowed in (("result", ("allow", "deny", "failed")),
                                   ("phase", ("load", "ready", "chat", "idle", "nano_plan", "weight_plan",
+                                             "capacity_plan", "host_plan", "pin_host", "pin_direct",
                                              "weights", "device", "pages", "AllocateDeviceOrManaged")),
-                                  ("reason", ("ram", "commit", "shared", "monitor", "device", "unknown",
+                                  ("reason", ("ram", "commit", "shared", "monitor", "device", "unknown", "host",
                                               "gpu_unknown", "host_unknown"))):
                 if f.get(name) in allowed:
                     row[name] = f[name]
@@ -152,7 +281,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
         if event == "engine_capabilities":
             joint = f.get("joint_nano_plan")
         if event == "nano_plan":
-            if generation != 70 or plan or "nano_upload" in seen:
+            if generation not in (70, 71) or plan or "nano_upload" in seen:
                 failed.add("plan_order")
             plan = tuple(_number(f, key) for key in ("trunk_bytes", "mtp_bytes"))
             if all(plan):
@@ -163,6 +292,42 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
                     or not counts["staging_bytes"]
                     or sum(plan) + counts["other_bytes"] + counts["staging_bytes"] != counts["total_bytes"]):
                 failed.add("nano_plan")
+        if event == "slot_contract":
+            if (slot or generation != 71 or "load" not in counts or "engine_contract" in seen
+                    or f.get("speculative") != "1"):
+                failed.add("slot_contract")
+            slot = True
+        if event == "capacity_plan":
+            if generation != 71 or "capacity_plan" in counts or "nano_upload" in seen or not plan:
+                failed.add("capacity_order")
+            _capacity(f, plan, counts, failed)
+        if event == "load_completed" and f.get("kind") == "text":
+            if "load" in counts or (generation == 71 and ("nano_upload" not in seen or "engine_contract" in seen)):
+                failed.add("load_order")
+            load = _counters(f, ("elapsed_ms", "draft_limit", "sessions", "context_tokens", "gpu_device_used_mib", "gpu_device_total_mib",
+                                 "state_reserved_mib", "state_mapped_mib", "state_pooled_mib",
+                                 "state_outstanding_mib"))
+            if f.get("speculative") == "mtp":
+                load["speculative"] = "mtp"
+                if (load.get("draft_limit") == 0 or load.get("sessions", 1) != 1
+                        or load.get("context_tokens", context) != context):
+                    failed.add("load_contract")
+            elif generation == 71:
+                failed.add("loaded_mode")
+            if calibration is not None and f.get("disk_cache") != "off":
+                failed.add("disk_cache")
+            counts["load"] = load
+        if event == "model_need" and f.get("kind") == "text":
+            # #2597 requires a nonzero process GTT counter, generally unavailable on Windows.
+            need = _counters(f, ("announced_mib", "held_mib", "weights_mib", "managed_mib",
+                                 "buffers_mib", "state_mib", "host_mib", "growth_mib", "flexible_mib",
+                                 "error_mib"))
+            if re.fullmatch(r"-?[0-9]{1,18}", f.get("difference_mib", "")):
+                need["difference_mib"] = int(f["difference_mib"])
+            counts["model_need"] = need
+        if event == "studio_cpu" and f.get("phase") in ("load", "chat"):
+            cpu = _counters(f, (), ("wall_ms", "engine_cpu_ms", "adapter_cpu_ms", "engine_cores", "adapter_cores"))
+            counts.setdefault("cpu", []).append(dict(phase=f["phase"], **cpu))
         if event in expected:
             if event in seen or chats or idle_begin is not None:
                 failed.add("mixed_session")
@@ -179,26 +344,32 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
                 if plan and plan != (counts["trunk_bytes"], counts["mtp_bytes"]):
                     failed.add("arena_mismatch")
         if event == "completed":
-            if ("error_code" in f or f.get("outcome") in ("disconnected", "stream_error")
+            interrupted = (cancelling and f.get("path") == CHAT and f.get("outcome") == "disconnected"
+                           and f.get("finish") == "cancelled" and "error_code" not in f)
+            if not interrupted and ("error_code" in f or f.get("outcome") in ("disconnected", "stream_error")
                     or f.get("finish") in ("cancelled", "error") or (_number(f, "status") or 0) >= 400):
                 failed.add("request_error")
+            if calibration is not None and f.get("path") == COUNT:
+                if f.get("method") != "POST" or f.get("status") != "200" or f.get("outcome") != "completed":
+                    failed.add("count_completion")
+                counts["count_completions"] += 1
             if f.get("path") != CHAT:
                 continue
             if not chats or "forward" not in chats[-1] or "done" in chats[-1]:
                 failed.add("unexpected_completion")
                 continue
             chats[-1]["done"] = True
-            if (f.get("method") != "POST" or f.get("status") != "200" or f.get("outcome") != "completed"
-                    or f.get("finish") not in ("stop", "stop_sequence")):
+            if f.get("method") != "POST" or f.get("status") != "200":
                 missing.add("regular_stop")
-            for key in ("generated_tokens", "draft_rounds", "draft_proposed"):
-                value = _number(f, key)
-                if value:
-                    counts[key] += value
-                else:
-                    missing.add(key)
-            counts["chats"] += 1
+            if cancelling:
+                if not interrupted:
+                    failed.add("cancel_unconfirmed")
+            elif f.get("outcome") != "completed" or f.get("finish") not in ("stop", "stop_sequence"):
+                missing.add("regular_stop")
+            _request(f, chats[-1], counts, generation, missing, failed)
         if event == "chat_options":
+            if calibration is not None and (f.get("temperature") != "0@request" or f.get("enable_thinking") != "0"):
+                failed.add("comparison_options")
             if not chats or "options" in chats[-1] or "forward" in chats[-1]:
                 failed.add("unexpected_options")
             else:
@@ -213,10 +384,15 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
             missing.add("unix_ms")
             continue
         if event == "adapter_input":
+            if calibration is not None and f.get("route") == "v1_chat_completions_input_tokens":
+                if chats or "engine_contract" not in seen:
+                    failed.add("calibration_order")
+                counts["calibration_requests"] += 1
+                continue
             if (f.get("route") != "v1_chat_completions" or idle_begin is not None
                     or "engine_contract" not in seen or (chats and "end" not in chats[-1])):
                 failed.add("unexpected_request")
-            chats.append(dict(start=ts))
+            chats.append(dict(start=ts, index=len(chats)))
         elif event in ("chat_forward", "chat_end"):
             key = "forward" if event == "chat_forward" else "end"
             prev = "start" if key == "forward" else "forward"
@@ -237,10 +413,21 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
         else:
             phase = f.get("phase")
             n = _number(f, "samples")
-            if not n or phase not in ("load", "ready", "chat", "idle"):
+            if phase == "prepare" and calibration is not None:
+                # The watch can coalesce very short count calls. Check every
+                # observed window, but do not infer one sample per request.
+                paired.setdefault("prepare", 0)
+                if chats and event == "memory":
+                    failed.add("calibration_order")
+            elif phase not in ("load", "ready", "chat", "idle"):
+                missing.add("memory_record")
+                continue
+            if not n:
                 missing.add("memory_record")
                 continue
             _metrics(f, counts, failed, missing)
+            if event == "memory" and phase == "chat" and "initial_shared_mib" not in counts:
+                counts["initial_shared_mib"] = _number(f, "gpu_shared_mib")
             if event == "memory_window":
                 if n > 61:
                     failed.add("window_size")
@@ -254,7 +441,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
                     if value is not None:
                         fn = min if key.startswith("min_") else max
                         bucket[key] = fn(bucket.get(key, value), value)
-                if phase in paired and generation == 70:
+                if phase in paired and generation in (70, 71):
                     low = _number(f, "min_gpu_dedicated_mib")
                     high = _number(f, "max_gpu_dedicated_mib")
                     if low is None:
@@ -305,17 +492,33 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
             samples = n
             memory.append((ts, phase))
 
+    if calibration is not None:
+        _compare(counts, calibration, failed, missing)
     if not generation:
         missing.add("engine_identity")
-    if (generation == 70 and joint != "1") or (generation == 69 and joint == "1"):
+    if (generation in (70, 71) and joint != "1") or (generation == 69 and joint == "1"):
         failed.add("joint_nano_plan")
-    if generation == 70 and not plan:
+    if generation == 71:
+        # WeightLoader::kStaging + sizeof(int), pinned to 3eeeacf6 on Windows x64.
+        if plan and counts["staging_bytes"] != (1 << 30) + 4:
+            failed.add("staging_bytes")
+        _gate("upload_gate", counts.get("total_bytes"), counts, failed, missing)
+        _gate("capacity_gate", counts.get("capacity_plan", {}).get("gpu_bytes"), counts, failed, missing)
+        if not slot:
+            missing.add("slot_contract")
+        if "capacity_plan" not in counts:
+            missing.add("capacity_plan")
+        if "elapsed_ms" not in counts.get("load", {}):
+            missing.add("load_completed")
+    if cancel_index is not None and (generation != 71 or not 0 < cancel_index < len(chats)):
+        failed.add("cancel_unconfirmed")
+    if generation in (70, 71) and not plan:
         missing.add("nano_plan")
     missing.update(expected.keys() - seen)
     for phase, total in paired.items():
         counts[phase + "_samples"] = total
         if not total:
             missing.add(phase + "_window")
-    _coverage(chats, memory, idle_begin, idle_end, idle_windows, idle_seconds, counts, failed, missing)
+    _coverage(chats, memory, idle_begin, idle_end, idle_windows, idle_seconds, counts, failed, missing, live)
     return dict(verdict="fail" if failed else "incomplete" if missing else "pass",
                 reasons=sorted(failed | missing), phases=phases, **counts)

@@ -45,6 +45,157 @@ def run_log():
     return lines
 
 
+def run71():
+    lines = []
+    gate = ("event=strict_vram phase={} result=allow bytes={} hip_free=80000000000 "
+            "hip_dedicated_free=70000000000 local_free=68000000000 usable=67500000000 host_free=16000000000")
+    for line in run_log():
+        if "event=nano_plan" in line:
+            line = line.replace("staging_bytes=1000000 total_bytes=51001000078",
+                                "staging_bytes=1073741828 total_bytes=52073741906")
+            lines.append(gate.format("nano_plan", 52073741906))
+        if "event=nano_upload" in line:
+            lines.append(gate.format("capacity_plan", 52574741824))
+            lines.append("event=capacity_plan profile=nano result=allow weight_bytes=51000000000 "
+                         "buffer_bytes=500000000 state_bytes=0 growth_bytes=1000000 host_bytes=0 "
+                         "error_bytes=1073741824 gpu_bytes=52574741824")
+        if "event=engine_contract" in line:
+            lines.append("[INFO] [loader] event=load_completed kind=text elapsed_ms=9281 "
+                         "monotonic_us=12345678 model=gufo-nano sessions=1 context_tokens=8192 speculative=mtp draft_limit=3 gpu_device_used_mib=61000 "
+                         "gpu_device_total_mib=99000 state_reserved_mib=1600 state_mapped_mib=20 "
+                         "state_pooled_mib=10 state_outstanding_mib=1580")
+            lines.append("G71 event=slot_contract speculative=1")
+        if "event=chat_forward" in line:
+            lines.append("G71 input_tokens=42 context=8192 count_ms=1.2")
+        if "event=completed" in line:
+            line = ("[INFO] [http] request=secret event=completed method=POST path=/v1/chat/completions "
+                    "status=200 duration_ms=391.6 outcome=completed prompt_tokens=42 prefill_tokens=42 "
+                    "generated_tokens=14 finish=stop cache=miss cached_tokens=0 cache_restore_ms=0.0 "
+                    "queue_depth=0 resident_at_admission=0 queue_ms=0.5 shared_prefix_wait_ms=0.0 "
+                    "ttft_ms=135.2 prefill_tps=502.3 decode_tps=55.5 batch_width=1 plan=serial-c1 "
+                    "draft_accepted=8 draft_proposed=20 draft_rounds=6 acceptance_pct=40.0")
+        lines.append(line.replace("G70", "G71").replace("cb2674bb", "3eeeacf6"))
+    return lines
+
+
+class Field71(unittest.TestCase):
+    def test_optional_cache_refusal_is_distinct_from_failed_model_load(self):
+        limits = ["event=backing_limited reason=commit_reserve segment_bytes=123 path=PRIVATE",
+                  "event=backing_limited reason=PRIVATE"]
+        report = field70.evaluate(run71() + limits)
+        self.assertEqual(report["verdict"], "pass")
+        self.assertEqual(report["cache_limits"], {"commit_reserve": 1})
+        self.assertNotIn("PRIVATE", json.dumps(report))
+        denied = field70.evaluate(run71() + ["event=strict_vram phase=pin_direct result=deny reason=host"])
+        self.assertEqual(denied["verdict"], "fail")
+        self.assertEqual(denied["stop_details"]["phase"], "pin_direct")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lines = run71()
+
+    def test_compare_run_needs_an_uncached_native_result(self):
+        count = "event=completed method=POST path=/v1/chat/completions/input_tokens status=200 outcome=completed"
+        lines = []
+        for line in self.lines:
+            if "event=memory_plan" in line:
+                line += " checkpoint_bytes=off"
+            if "event=load_completed" in line:
+                line += " disk_cache=off"
+            if "event=adapter_input" in line:
+                lines += ["G71 event=adapter_input unix_ms=100260 route=v1_chat_completions_input_tokens", count]
+            if "event=chat_options" in line:
+                line = "G71 event=chat_options temperature=0@request enable_thinking=0"
+            if "input_tokens=42" in line:
+                lines.append(count)
+            lines.append(line.replace("tokens=42", "tokens=6001").replace("generated_tokens=14 ", "generated_tokens=140 "))
+        self.assertEqual(field70.evaluate(lines, calibration=1)["verdict"], "pass")
+        self.assertNotEqual(field70.evaluate(lines)["verdict"], "pass")
+        for before, after in (("cache=miss", "cache=memory"), ("cache=miss", "cache=disk"),
+                              ("cache=miss", ""), ("cached_tokens=0", "cached_tokens=1"),
+                              ("input_tokens=6001", "input_tokens=6000"), ("prefill_tokens=6001", "prefill_tokens=6000"),
+                              ("prompt_tokens=6001", "prompt_tokens=6002"), ("generated_tokens=140", "generated_tokens=64"),
+                              ("disk_cache=off", "disk_cache=enabled"), ("checkpoint_bytes=off", "checkpoint_bytes=auto"),
+                              ("temperature=0@request", "temperature=1@props"), ("enable_thinking=0", "enable_thinking=1"),
+                              ("ttft_ms=135.2", ""), ("decode_tps=55.5", "decode_tps=0"), (count, "")):
+            with self.subTest(before=before):
+                altered = [line.replace(before, after) for line in lines]
+                self.assertNotEqual(lines, altered)
+                self.assertNotEqual(field70.evaluate(altered, calibration=1)["verdict"], "pass")
+        self.assertNotEqual(field70.evaluate(lines, calibration=2)["verdict"], "pass")
+        late = lines.copy()
+        late.append(late.pop(next(i for i,s in enumerate(late) if "route=v1_chat_completions_input" in s)))
+        self.assertIn("calibration_order", field70.evaluate(late, calibration=1)["reasons"])
+
+    def test_upstream_metrics_and_privacy(self):
+        r = field70.evaluate(self.lines)
+        self.assertEqual(r["verdict"], "pass", r)
+        self.assertEqual(r["capacity_plan"]["gpu_bytes"], 52_574_741_824)
+        self.assertEqual(r["capacity_gate"]["usable"], 67_500_000_000)
+        self.assertEqual(r["upload_gate"]["host_free"], 16_000_000_000)
+        self.assertEqual(r["load"]["elapsed_ms"], 9281)
+        self.assertEqual(r["load"]["speculative"], "mtp")
+        self.assertEqual(r["load"]["state_outstanding_mib"], 1580)
+        self.assertNotIn("model_need", r)  # ReadProcessGttBytes returns 0 on Windows.
+        row, = r["requests"]
+        self.assertEqual((row["prefill_tokens"],row["input_tokens"],row["draft_accepted"]), (42,42,8))
+        self.assertEqual((row["ttft_ms"],row["count_ms"],row["duration_ms"]), (135.2,1.2,391.6))
+        for private in ("secret", "pid", "sha256", "unix_ms", "monotonic_us"):
+            self.assertNotIn(private, json.dumps(r, allow_nan=False))
+
+    def test_capacity_and_load_fail_closed(self):
+        for before, after in (("3eeeacf6","cb2674bb"), ("profile=nano","profile=other"),
+                              ("capacity_plan","absent"), ("load_completed","absent"),
+                              ("weight_bytes=51000000000","weight_bytes=50999999999"),
+                              ("buffer_bytes=500000000","buffer_bytes=0"),
+                              ("phase=capacity_plan", "phase=other"),
+                              ("allow bytes=52574741824", "allow bytes=52574741823"),
+                              ("usable=67500000000", "usable=56869709119"),
+                              ("host_free=16000000000", "host_free=8589934591"),
+                              ("error_bytes=1073741824","error_bytes=0"),
+                              ("gpu_bytes=52574741824","gpu_bytes=52574741823"),
+                              ("host_bytes=0","host_bytes=-1"), ("host_bytes=0","host_bytes=18446744073709551615"),
+                              ("1073741828", "1073741824"), ("draft_rounds=6", "draft_rounds=21"), ("state_bytes=0","state_bytes=unknown"),
+                              ("speculative=mtp","speculative=off"), ("slot_contract","absent"), ("draft_limit=3","draft_limit=0"), ("draft_accepted=8","draft_accepted=21"),
+                              ("draft_proposed=20","draft_proposed=0"), ("draft_rounds=6","draft_rounds=0"),
+                              ("draft_accepted=8", ""), ("finish=stop","finish=cancelled")):
+            with self.subTest(before=before):
+                lines = [line.replace(before,after) for line in self.lines]
+                self.assertNotEqual(lines, self.lines)
+                self.assertNotEqual(field70.evaluate(lines)["verdict"], "pass")
+        i = next(i for i,s in enumerate(self.lines) if "event=capacity_plan " in s)
+        for j in (i-1,i+1):
+            lines = list(self.lines)
+            lines.insert(j, lines.pop(i))
+            self.assertEqual(field70.evaluate(lines)["verdict"], "fail")
+        for marker in ("capacity_plan", "load_completed"):
+            extra = next(s for s in self.lines if "event="+marker in s)
+            self.assertEqual(field70.evaluate(self.lines+[extra])["verdict"], "fail")
+
+    def test_strict_gate_boundaries_and_host_refusal(self):
+        for available, result in ((56_869_709_120, "pass"), (56_869_709_119, "fail")):
+            lines = [line.replace("usable=67500000000", "usable="+str(available)) for line in self.lines]
+            self.assertEqual(field70.evaluate(lines)["verdict"], result)
+        stop = field70.evaluate(["event=strict_vram phase=pin_host result=deny reason=host "
+                                 "bytes=9000000 host_free=8589934592"])
+        self.assertEqual(stop["stop_details"]["phase"], "pin_host")
+        self.assertEqual(stop["stop_details"]["reason"], "host")
+
+    def test_capacity_denial_reason_is_bounded(self):
+        for reason in ("device", "invalid_plan", "secret"):
+            r = field70.evaluate(["event=capacity_plan profile=nano result=deny reason="+reason])
+            self.assertEqual(r["verdict"], "fail")
+            self.assertEqual(r["stop_details"].get("reason"), None if reason == "secret" else reason)
+
+    def test_optional_linux_measurement(self):
+        marker = ("event=model_need kind=text announced_mib=51000 held_mib=50700 difference_mib=-300 "
+                  "weights_mib=49000 managed_mib=0 buffers_mib=1500 state_mib=500 host_mib=300 "
+                  "growth_mib=800 flexible_mib=150 error_mib=1024 note=secret")
+        report = field70.evaluate(self.lines+[marker])
+        self.assertEqual(report["model_need"]["difference_mib"], -300)
+        self.assertNotIn("secret", json.dumps(report))
+
+
 class Field70(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

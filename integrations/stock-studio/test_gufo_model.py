@@ -26,6 +26,14 @@ class ModelTests(unittest.TestCase):
         argv = g.command("C:/Program Files/Gufo/gufo.exe", parts, 9010, "nano", 262144)
         self.assertEqual(argv, ["C:/Program Files/Gufo/gufo.exe", "serve", "--host", "127.0.0.1", "--port", "9010", "llm", "--model", str(parts.model), "--served-model-name", "nano", "--sessions", "1", "--context", "262144", "--speculative", "mtp", "--mtp-model", str(parts.draft), "--mmproj", str(parts.mmproj)])
 
+    def test_switch_like_alias_stays_one_value(self):
+        parts = g.resolve(self.root)
+        for alias in ("--help", "--port", "-a", "--speculative=off"):
+            cmd = g.command("gufo.exe", parts, 9010, alias, 8192)
+            self.assertIn("--served-model-name=" + alias, cmd)
+            self.assertEqual(cmd.count("--port"), 1)
+            self.assertEqual(cmd.count("--speculative"), 1)
+
     def test_missing_split_and_wrong_model(self):
         (self.weights / g.SECOND).unlink()
         with self.assertRaisesRegex(ValueError, "Second"):

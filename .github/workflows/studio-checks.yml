@@ -20,7 +20,7 @@ jobs:
         run: python -I integrations/stock-studio/checks/mcp61.py
   allocator:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -41,3 +41,16 @@ jobs:
       - run: python3 -B integrations/stock-studio/checks/native69_test.py clean-g70
       - run: python3 -B integrations/stock-studio/checks/wait69_test.py clean-g70
       - run: python3 -B integrations/stock-studio/checks/native70_test.py clean-g70
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: gufo-org/gufo
+          ref: 3eeeacf6a1f974599e2a107c0fa2f1bc203a47d3
+          path: clean-g71
+          persist-credentials: false
+      - run: python3 -B integrations/stock-studio/checks/native71_test.py clean-g71
+      - run: python3 -B integrations/stock-studio/checks/wait69_test.py clean-g71
+      - name: Apply exact G71 overlay and exercise text launch failures
+        run: |
+          python3 -B integrations/stock-studio/native71/apply.py clean-g71
+          cd clean-g71
+          cargo test --locked -p gufo-text-launch

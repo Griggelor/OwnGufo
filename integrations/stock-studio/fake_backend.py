@@ -38,10 +38,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         assert not self.headers.get("Authorization")
+        if self.path == "/v1/slots":
+            return self.send({"counting": self.server.counting.wait(timeout=2)})
         if self.path == "/slots":
             return self.send({"cancelled": self.server.cancelled.wait(timeout=2)})
         if self.path == "/ready":
-            return self.send({"status": "ready", "model": "native"})
+            return self.send({"status": "ready", "model": ALIAS})
         if self.path == "/v1/models":
             return self.send({"data": [{"id": ALIAS, "context_length": CONTEXT,
                                         "architecture": {"input_modalities": ["text", "image"]}}]})
@@ -53,7 +55,33 @@ class Handler(BaseHTTPRequestHandler):
         assert not self.headers.get("Authorization")
         raw = self.rfile.read(int(self.headers["Content-Length"]))
         body = json.loads(raw)
+        if self.path in ("/v1/responses", "/v1/completions") and body.get("stream"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            if self.path == "/v1/responses":
+                assert body["reasoning"]["effort"] == "max"
+                end = b'event: response.completed\ndata: {"type":"response.completed"}\n\n'
+            else:
+                end = b"data: [DONE]\n\n"
+            for part in (b": ping\n\n", end[:5], end[5:], b": ping\n\n"):
+                self.wfile.write(b"%x\r\n" % len(part) + part + b"\r\n")
+            if body.get("seed") != 85:
+                self.wfile.write(b"0\r\n\r\n")
+            return
         if self.path == "/v1/chat/completions/input_tokens":
+            if body.get("seed") == 81:
+                self.server.counting.set()
+                self.connection.settimeout(4)
+                try:
+                    if not self.connection.recv(1):
+                        self.server.cancelled.set()
+                except ConnectionError:
+                    self.server.cancelled.set()
+                return
+            if body.get("seed") == 82:
+                return self.send({"input_tokens": 0})
             if body.get("seed") in (45, 46):
                 assert self.server.render == raw
                 return self.send({"input_tokens": 7381 if body["seed"] == 45 else -1})
@@ -188,5 +216,6 @@ class Handler(BaseHTTPRequestHandler):
 
 server = ThreadingHTTPServer(("127.0.0.1", int(flag("--port"))), Handler)
 server.seen = []
+server.counting = threading.Event()
 server.cancelled = threading.Event()
 server.serve_forever()
