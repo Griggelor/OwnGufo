@@ -104,6 +104,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G73.zip engine.zip final OwnGufo-Windows-x64.zip $env:GITHUB_SHA $env:DIGEST $env:OVERLAY
           if ($LASTEXITCODE) { throw 'assembly failed' }
+          if ($env:EXPECTED -eq 'OwnGufo-G73-4da5cd87') {
+            python -B integrations/stock-studio/checks/archive73.py OwnGufo-Windows-x64.zip engine.zip $env:GITHUB_SHA
+            if ($LASTEXITCODE) { throw 'archive audit failed' }
+          }
           python -m zipfile -e OwnGufo-Windows-x64.zip 'fresh package'
           if ($LASTEXITCODE) { throw 'extraction failed' }
           python -B integrations/stock-studio/checks/installed67.py 'fresh package'

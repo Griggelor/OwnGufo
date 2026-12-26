@@ -137,6 +137,7 @@ def serve(port, scenario):
                 row += " cache_snapshot_bytes=8192"
             print(f"G73 event=chat_end unix_ms={start+500}")
             print(prefill(4 if n == 2 else 42))
+            print("event=nano_wait final_us=7")
             for draft in DRAFTS:
                 print(draft)
             print(row)

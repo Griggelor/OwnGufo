@@ -331,10 +331,21 @@ def check_plus(report, errors, expected):
     if (errors or report["verdict"] != "pass" or report.get("generation") != 73
             or report["chats"] != expected):
         raise Stop("plus_gate")
+    check_growth(report)
+
+
+def check_growth(report):
     # The watcher's reporting threshold is 512 MiB. Treat this much shared
     # growth after readiness as a reason to investigate before more work.
     base = report.get("initial_shared_mib")
-    high = max(report["phases"].get(phase, {}).get("max_gpu_shared_mib", 0) for phase in ("chat", "idle"))
+    high = max(report["phases"].get(phase, {}).get("max_gpu_shared_mib", 0)
+               for phase in ("ready", "prepare", "chat", "idle"))
+    # When a poll spans a phase transition its result cannot be counted
+    # in either window. Preserve that peak for the escalation decision.
+    peak = report.get("peak_since_ready_mib")
+    if peak is None and report.get("phase_overlaps"):
+        peak = report.get("max_gpu_shared_mib", 0)
+    high = max(high, peak or 0)
     if base is None or high - base >= 512:
         raise Stop("shared_growth")
 
@@ -411,6 +422,14 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
 
     if "long_test" in state:
         def send(step, body):
+            if step != long73.STEPS[0]:
+                # Only check memory before continuing. Full evidence still
+                # needs all three replies, idle measurements and shutdown.
+                partial = evaluate(lines.copy(), live=True, context=long73.CONTEXT,
+                                   long_test=state["long_test"], measure=True)
+                check_growth(partial)
+                if partial.get("wide_attempts", {}).get("failed"):
+                    raise Stop("wide_allocation")
             print("Nano Lang", step, flush=True)
             start = len(lines)
             data = chat(proc, port, key, state, step, body)
@@ -419,11 +438,13 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
 
         print("Nano bereit. Zaehle auf 130000 frische Positionen.", flush=True)
         try:
-            scenario = long73
+            exercise_long = long73.exercise
             if state["long_test"].get("multimodal"):
                 import agent73
-                scenario = agent73
-            scenario.exercise(count, send, state["long_test"], lambda phase: stage(state, phase))
+                exercise_long = agent73.exercise
+            elif state["long_test"].get("switch_test"):
+                exercise_long = long73.switch_exercise
+            exercise_long(count, send, state["long_test"], lambda phase: stage(state, phase))
         except Stop as exc:
             if str(exc) != "long_reuse":
                 raise
@@ -455,8 +476,32 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
         raise Stop("stop_error")
 
 
-def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192, journal=None, long_test=False, multimodal=False):
-    if multimodal and not long_test:
+def score_image_run(report, observed):
+    """Only score the two rates together on the verified cold image request."""
+    if report.get("verdict") != "pass" or not report.get("long_test", {}).get("multimodal"):
+        return
+    if len(observed) != 3 or len(report.get("requests", ())) != 3:
+        return
+    row, http = report["requests"][0], observed[0]
+    if (row.get("vision_encoded") != 1 or row.get("prefill_tokens") != long73.TARGET or
+            row.get("cached_tokens") != 0 or row.get("generated_tokens", 0) <= 64 or
+            http.get("step") != long73.STEPS[0] or report["long_test"].get("codes_verified") != 32):
+        return
+    prefill, decode = http["prefill_tps"], http["decode_tps"]
+    sources = row.get("draft_sources", {})
+    report["cold_image_sample"] = dict(fresh=long73.TARGET, generated=row["generated_tokens"],
+        prefill_tps=prefill, decode_tps=decode, ttft_ms=row["ttft_ms"],
+        mtp_first_dispatch=row.get("mtp_first_dispatch", []),
+        verified_rounds={name: data["rounds"] for name, data in sources.items()},
+        at_least_2000_50=prefill >= 2000 and decode >= 50,
+        at_least_2000_70=prefill >= 2000 and decode >= 70,
+        at_least_2500_100=prefill >= 2500 and decode >= 100,
+        at_least_3000_130=prefill >= 3000 and decode >= 130)
+
+
+def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192, journal=None,
+        long_test=False, multimodal=False, switch_test=False):
+    if ((multimodal or switch_test) and not long_test) or (multimodal and switch_test):
         raise Stop("exclusive_mode")
     if (long_test and context != long73.CONTEXT) or (context != 8192 and (context != 131072 or not (compare or long_test))):
         raise Stop("context")
@@ -468,6 +513,8 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
             raise Stop("context")
     if long_test:
         state["long_test"] = dict(multimodal=True) if multimodal else {}
+        if switch_test:
+            state["long_test"]["switch_test"] = True
         argv = [*argv, "--cache-ram-mib", "2048"]
     if compare:
         state["comparison"] = dict(target=compare71.TARGET, fixture=1, max_tokens=compare71.LIMIT)
@@ -518,7 +565,7 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
 
     report = evidence(lines, state)
     state.pop("_journal", None)
-    state.pop("observations", None)
+    observations = state.pop("observations", ())
     report.update(state)
     if plus:
         if tuple(state.get("steps", ())) != smoke71.STEPS or not state.get("tool_cleanup"):
@@ -545,9 +592,12 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
                     r"(?:dedicated|dxgi_local|ram|commit)_(?:unknown|low)|unknown_plan|within_estimate", s)]
     if long_test:
         import cache73
-        report["prefix_analysis"] = cache73.summarize(report)
-        if report["prefix_analysis"]["status"] == "inconsistent" and report["verdict"] == "pass":
+        analysis = "switch_analysis" if switch_test else "prefix_analysis"
+        report[analysis] = cache73.summarize_switch(report) if switch_test else cache73.summarize(report)
+        if report[analysis]["status"] == "inconsistent" and report["verdict"] == "pass":
             report.update(verdict="fail", reasons=sorted(set(report["reasons"]) | {"prefix_conflict"}))
+        if multimodal:
+            score_image_run(report, observations)
     return report
 
 
@@ -564,7 +614,13 @@ def flash_plan(model):
     return data
 
 
-def confirm_long_run(multimodal=False):
+def confirm_long_run(multimodal=False, switch_test=False):
+    if switch_test:
+        print("Separater Dialogwechsel A-B-A. Beim Ruecksprung koennen erneut 130000 Positionen anfallen.")
+        try:
+            return input("Nano-Serie erfolgreich und jetzt den Wechsel testen? [ja/Nein] ").strip().casefold() == "ja"
+        except EOFError:
+            return False
     if multimodal:
         print("Zusaetzlich ein synthetisches Bild und ein isolierter lokaler Schreibtest mit Ruecklesen.")
     print("G73 mit 130000 frischen Eingabepositionen und zwei Folgefragen. Mehrere Minuten GPU-Last.")
@@ -588,7 +644,7 @@ def confirm_long_context():
 
 def confirm_series():
     print("G73 startet nacheinander Plus, 6001, 131k, Lang und Agent mit einem lokalen Nano-Modell.")
-    print("Fuenf Modellstarts, je 65 s Leerlauf, 130000 Eingabepositionen, Testbild und isolierter Schreibtest.")
+    print("Fuenf Modellstarts, insgesamt 6 x 65 s Leerlauf, zweimal 130000 Eingabepositionen, Testbild und isolierter Schreibtest.")
     print("Andere Modelle vorher entladen. Bei Fehlern oder auffaelligem Shared-Anstieg stoppt die Reihe.")
     try:
         return input("Alle fuenf Pruefungen jetzt starten? [ja/Nein] ").strip().casefold() == "ja"
@@ -624,6 +680,12 @@ def series(model, digest):
             sequence.update(verdict="fail", reason="stage_failed")
             pairs72.replace_report(path, sequence)
             return 1
+        if step == "131k":
+            # A different valid output length can prevent comparison without
+            # invalidating the individual functional tests or the next stage.
+            pair = pairs72.current_pair(sequence["runs"][1], sequence["runs"][2], sequence["id"])
+            sequence["capacity_pair"] = pair
+            print("Kapazitaetsvergleich", pair["status"], pair["boundary"], flush=True)
     sequence.update(verdict="pass", stage="complete")
     pairs72.replace_report(path, sequence)
     print("Serie beendet.", path.name)
@@ -638,6 +700,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--flash-plan", action="store_true")
     mode.add_argument("--long-agent", action="store_true")
+    mode.add_argument("--switch-test", action="store_true")
     mode.add_argument("--series", action="store_true")
     mode.add_argument("--long-test", action="store_true")
     mode.add_argument("--plus", action="store_true")
@@ -677,20 +740,21 @@ def main():
         if not model:
             return 0
         return series(model, digest)
-    if args.long_agent:
+    if args.long_agent or args.switch_test:
         args.long_test = True
     if ((args.long_context and not confirm_long_context()) or
-            (args.long_test and not confirm_long_run(args.long_agent))):
+            (args.long_test and not confirm_long_run(args.long_agent, args.switch_test))):
         print("Abgebrochen. Kein Modellstart.")
         return 0
     context = 131072 if args.long_context or args.long_test else 8192
     model = args.model or select_model()
     if not model:
         return 0
-    return launch(model, digest, context, args.plus, args.compare_6001, args.long_test, args.long_agent)
+    return launch(model, digest, context, args.plus, args.compare_6001, args.long_test, args.long_agent,
+                  switch_test=args.switch_test)
 
 
-def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequence=None):
+def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequence=None, switch_test=False):
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
@@ -698,6 +762,8 @@ def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequ
     prefix = "Nano-G73-Plus-" if plus else "Nano-G73-"
     if long_test:
         prefix = "Nano-G73-Agent-" if multimodal else "Nano-G73-Lang-"
+    if switch_test:
+        prefix = "Nano-G73-Wechsel-"
     if compare:
         prefix = "Nano-G73-131k-" if context == 131072 else "Nano-G73-6001-"
     name = prefix + time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json"
@@ -713,7 +779,7 @@ def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequ
     if plus:
         print("Plus nach bestandener Kurzpruefung, danach nochmals 65 Sekunden Leerlauf.", flush=True)
     report = run(argv, ADAPTER, port, plus=plus, compare=compare, context=context, journal=journal,
-                 long_test=long_test, multimodal=multimodal)
+                 long_test=long_test, multimodal=multimodal, switch_test=switch_test)
     journal.finish(report)
     if sequence is not None:
         sequence["runs"].append(report)
@@ -722,6 +788,10 @@ def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequ
         print("Stopp", report["stop_details"])
     if report["verdict"] != "pass":
         return 1
+    if "cold_image_sample" in report:
+        sample = report["cold_image_sample"]
+        print("130000 Positionen inkl. Bild und Werkzeugkatalog. Prefill %.1f t/s, Decode %.1f t/s bei %d Ausgabetokens."
+              % (sample["prefill_tps"], sample["decode_tps"], sample["generated"]))
     if sequence is not None:
         # A bare functional PASS is insufficient to step up the load.
         check_plus(report, set(), len(smoke71.STEPS) if plus else 3 if long_test else 1)

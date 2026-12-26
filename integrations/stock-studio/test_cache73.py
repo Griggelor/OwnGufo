@@ -97,7 +97,7 @@ class CacheEvidence(unittest.TestCase):
 
     def test_multimodal_limits(self):
         self.long["multimodal"] = True
-        for row, limit in zip(self.report["requests"], (64, 128, 24)):
+        for row, limit in zip(self.report["requests"], (320, 128, 24)):
             row["generated_tokens"] = limit
             if row["step"] != "long_cold":
                 row["prompt_tokens"] = 131072-limit

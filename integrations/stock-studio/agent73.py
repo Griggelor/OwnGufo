@@ -2,15 +2,23 @@
 import json
 import time
 
+import compare71
 import long73
 import smoke71
 from smoke71 import Stop, body, user
 
-LIMITS = (long73.LIMIT, 128, 24)
+LIMITS = (320, 128, 24)
 STEPS = long73.STEPS
-QUESTION = ("Read the image and the opening register. Reply with the left color then the right color "
-            "in English, followed by the four six-digit ALPHA seal numbers in original order. "
-            "Use spaces only between fields. No other words. Do not call any tools on this turn.")
+# Require meaningful decode work in the cold image request itself. Keep
+# ALPHA at the far end of the context. Interleave tags with the remaining
+# fields so copying a contiguous range cannot answer the question.
+CODES = tuple(" ".join(compare71.RUSH).split())
+EXTRA = "\n".join(f"Item {i}: {code}" for i, code in enumerate(CODES[4:], 1))
+QUESTION = ("Reply with the left color then the right color of the image in English. "
+            "Then give the four ALPHA seal numbers from the opening register in order. "
+            "After those, list all 28 six-digit item values below in order, omitting item numbers. "
+            "Output only the two colors and 32 six-digit values separated by spaces. "
+            "Do not call tools on this turn.\n" + EXTRA)
 
 
 def _first(count, send, result, stage, tools):
@@ -24,14 +32,17 @@ def _first(count, send, result, stage, tools):
 
     stage("long_calibration")
     initial = long73.calibrate(count, result, payload=payload)
+    result.update(fixture=2, max_tokens=LIMITS[0])
     stage(STEPS[0])
     data = send(STEPS[0], initial)
     value = smoke71.reply(data)["content"]
     if (not isinstance(value, str) or not value.isascii() or len(value) > LIMITS[0]
-            or value.lower().split() != ["red", "blue", *long73.KEYS[0][1].split()]):
+            or value.lower().split() != ["red", "blue", *CODES]):
         raise Stop("vision_answer")
     long73.record_usage(data, 0, result, LIMITS[0])
-    result.update(answers_verified=1, vision_answer=True)
+    if data["usage"]["completion_tokens"] <= 64:
+        raise Stop("output_length")
+    result.update(answers_verified=1, vision_answer=True, codes_verified=len(CODES))
     return json.loads(initial)["messages"] + [dict(role="assistant", content=value)]
 
 

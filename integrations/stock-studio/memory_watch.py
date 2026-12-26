@@ -216,6 +216,7 @@ class _Watch:
         self.wake = threading.Event()
         self._publish = threading.Lock()
         self.overlaps = 0
+        self.peak_since_ready = None
         self.last = None
         self.last_time = 0
         self.extrema = [None] * len(_FIELDS)
@@ -256,6 +257,8 @@ class _Watch:
                 f"adapter_pid={os.getpid()} phase={phase} samples={self.count} " + " ".join(fields))
         if summary and self.overlaps:
             line += f" phase_overlaps={self.overlaps}"
+        if self.peak_since_ready is not None:
+            line += f" peak_since_ready_mib={self.peak_since_ready}"
         try:
             self.note(line)
         except Exception:
@@ -288,7 +291,12 @@ class _Watch:
             if value is not None:
                 target[i] = value if old is None else (min if i < 2 else max)(old, value)
 
+    def _runtime_peak(self, phase, values):
+        if phase in ("ready", "prepare", "chat", "idle") and values[5] is not None:
+            self.peak_since_ready = max(self.peak_since_ready or 0, values[5])
+
     def record(self, phase, values, now):
+        self._runtime_peak(phase, values)
         if self.guard:
             if phase != self.window_phase or now - self.window_start >= 15 or self.window_count >= 60:
                 self.flush_window()
@@ -395,6 +403,10 @@ class _Watch:
                         # Even A -> B -> A during a query is not a phase sample.
                         # Retain global peaks and trips, then poll immediately.
                         self.overlaps += 1
+                        # A sample spanning readiness may include runtime
+                        # pressure. Never assign it to a single phase.
+                        self._runtime_peak(self.current, values)
+                        self._runtime_peak(phase, values)
                         self._accumulate(self.extrema, values)
                         if self.failed.is_set():
                             break

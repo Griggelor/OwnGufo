@@ -86,6 +86,7 @@ class Journal:
         except OSError:
             same = False
         if not same:
+            report.pop("cold_image_sample", None)
             report.update(verdict="fail", reasons=sorted(set(report["reasons"]) | {"model_changed"}))
         self.info.update(ended_ms=time.time_ns()//1000000, scheme_end=power(), unchanged=same)
         report["run_info"] = self.info
@@ -152,7 +153,10 @@ def normalized(data, context):
                   dedicated_mib=number(data["max_gpu_dedicated_mib"], 1),
                   ram_free_mib=number(data["min_ram_free_mib"], 8192),
                   commit_free_mib=number(data["min_commit_free_mib"], 8192))
-    return dict(key=key, start=start, end=end, id=info["id"], values=values)
+    if "series_id" in info:
+        require(re.fullmatch(r"[a-f0-9]{24}", info["series_id"]), "identity")
+    return dict(key=key, start=start, end=end, id=info["id"], values=values,
+                series=info.get("series_id"))
 
 
 def read(path):
@@ -171,13 +175,28 @@ def analyze(folder):
     # Newest uninterrupted 8k -> 131k series only. No searching past a rejected run.
     paths = sorted((p for p in folder.iterdir() if PATTERN.fullmatch(p.name)), reverse=True,
                    key=lambda p: p.name.split("-", 3)[-1])
+    def get_report(path, expected):
+        require((PATTERN.fullmatch(path.name)[1] == "131k") == (expected == CAPS[1]), "order")
+        return read(path)
+    return _compare(paths, get_report)
+
+
+def current_pair(small, large, sid):
+    """Compare only this series, independently of other starts and files in the folder."""
+    return _compare([large, small], lambda report, context: report, sid)
+
+
+def _compare(items, get_report, sid=None):
     runs, ids = [], set()
     stop = None
-    for path in paths[:24]:
+    for item in items[:24]:
         try:
             expected = CAPS[1 - len(runs) % 2]
-            require((PATTERN.fullmatch(path.name)[1] == "131k") == (expected == CAPS[1]), "order")
-            entry = normalized(read(path), expected)
+            entry = normalized(get_report(item, expected), expected)
+            if sid is not None:
+                require(entry["series"] == sid, "different_series")
+            if expected == CAPS[0]:
+                require(entry["series"] == runs[-1]["series"], "different_series")
             require(entry["id"] not in ids, "duplicate_run")
             if runs:
                 require(entry["end"] <= runs[-1]["start"], "overlap")
@@ -191,8 +210,8 @@ def analyze(folder):
             stop = "invalid_report"
             break
     n = len(runs)//2
-    result = dict(pairs=n, files=len(paths), unused_files=len(paths)-2*n,
-                  boundary=stop or ("limit" if len(paths) > 24 else "end"),
+    result = dict(pairs=n, files=len(items), unused_files=len(items)-2*n,
+                  boundary=stop or ("limit" if len(items) > 24 else "end"),
                   status="no_pair", clocks_verified=False, fresh_positions=fixture.TARGET)
     if not n:
         return result

@@ -14,6 +14,11 @@ import probe70
 import smoke71
 from test_long73 import response
 
+EXPECTED = ("719406 512189 483302 244571 142307 380952 657142 896254 "
+            "642035 672105 830975 193264 523971 195823 304627 458261 "
+            "880315 541287 354977 617439 397021 221560 436517 803612 "
+            "506848 633723 971652 190745 473618 527451 937402 182935")
+
 
 def tool_message():
     return dict(role="assistant", content=None, tool_calls=[dict(
@@ -52,7 +57,7 @@ class Agent(unittest.TestCase):
                 self.assertEqual(stages[-1], step)
                 translated = bridge.translate(bridge.CHAT, raw, {"enable_thinking": False})
                 request = json.loads(translated)
-                self.assertEqual(request["max_tokens"], (64, 128, 24)[i])
+                self.assertEqual(request["max_tokens"], (320, 128, 24)[i])
                 self.assertEqual(request["tool_choice"], ("auto", "required", "auto")[i])
                 self.assertFalse(request["parallel_tool_calls"])
                 self.assertFalse(request["stream"])
@@ -83,12 +88,17 @@ class Agent(unittest.TestCase):
                 choice = reply["choices"][0]
                 if not i:
                     colors = "blue red" if scenario == "colors" else "Red Blue"
-                    choice["message"]["content"] = colors+" 719406 512189 483302 244571"
+                    choice["message"]["content"] = colors+" "+EXPECTED
+                    self.assertTrue(text["text"].endswith("Item 28: 182935"))
+                    if scenario != "too_short":
+                        reply["usage"].update(completion_tokens=140, total_tokens=130140, completion_tokens_per_second=350)
+                    if scenario == "late_marker":
+                        choice["message"]["content"] = colors+" "+EXPECTED[:-1]+"0"
                     if scenario == "marker":
-                        choice["message"]["content"] = colors+" 719406 512189 483302 244570"
+                        choice["message"]["content"] = colors+" "+EXPECTED.replace("244571", "244570")
                 elif i == 1:
                     self.assertFalse(list(root.iterdir()))
-                    self.assertEqual(messages[1]["content"], "Red Blue 719406 512189 483302 244571")
+                    self.assertEqual(messages[1]["content"], "Red Blue "+EXPECTED)
                     choice.update(finish_reason="tool_calls", message=tool_message())
                     call = choice["message"]["tool_calls"][0]
                     if scenario == "wrong_tool":
@@ -150,6 +160,7 @@ class Agent(unittest.TestCase):
 
     def test_no_write_on_first_or_second_turn_violation(self):
         for scenario, reason in (("colors", "vision_answer"), ("marker", "vision_answer"),
+                                 ("late_marker", "vision_answer"), ("too_short", "output_length"),
                                  ("early_tool", "finish"), ("wrong_tool", "tool_identity"),
                                  ("double", "tool_count"), ("extra_argument", "tool_arguments"),
                                  ("padding", "tool_arguments"), ("bad_usage", "usage_cache")):

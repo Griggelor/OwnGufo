@@ -24,7 +24,7 @@ def run73():
     lines = []
     for line in run72():
         if "event=nano_mtp" in line:
-            lines += [prefill(42), *DRAFTS]
+            lines += [prefill(42), "event=nano_wait final_us=7", *DRAFTS]
         lines.append(line.replace("G72", "G73").replace("9f626137", "4da5cd87"))
     return lines
 

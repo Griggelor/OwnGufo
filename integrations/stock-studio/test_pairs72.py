@@ -56,6 +56,33 @@ class Offline(unittest.TestCase):
         self.assertEqual(pairs.analyze(self.root)["boundary"], "order")
         self.assertEqual(pairs.analyze(self.root)["pairs"], 0)
 
+    def test_same_series_only(self):
+        a, b = make(0), make(1)
+        sid = "a"*24
+        for r in (a, b):
+            r["run_info"]["series_id"] = sid
+        self.save(0, a)
+        self.save(1, b)
+        self.assertEqual(pairs.current_pair(a, b, sid), pairs.analyze(self.root))
+        self.assertEqual(pairs.current_pair(a, b, sid)["pairs"], 1)
+        b["run_info"]["series_id"] = "b"*24
+        self.save(1, b)
+        for result in (pairs.current_pair(a, b, sid), pairs.analyze(self.root)):
+            self.assertEqual(result["pairs"], 0)
+            self.assertEqual(result["boundary"], "different_series")
+        for idx in (2, 3):
+            r = make(idx)
+            r["run_info"]["series_id"] = "c"*24
+            self.save(idx, r)
+        self.assertEqual(pairs.analyze(self.root)["pairs"], 1)
+        b["run_info"]["series_id"] = sid
+        b["run_info"]["started_ms"] = 160000
+        self.assertEqual(pairs.current_pair(a,b,sid)["boundary"], "overlap")
+        b["run_info"]["started_ms"] = 180000
+        b["run_info"]["engine"] = "d"*64
+        self.assertEqual(pairs.current_pair(a,b,sid)["boundary"], "different_setup")
+        self.assertEqual(pairs.current_pair(a,{},sid)["boundary"], "invalid_report")
+
     def test_exploratory_and_reject_mismatch(self):
         for i in range(3):
             self.save(i, make(i))

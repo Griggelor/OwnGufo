@@ -170,6 +170,18 @@ def _check_request(row, chat, counts, missing, failed):
 
 def _metrics(f, counts, failed, missing):
     phase, event = f["phase"], f["event"]
+    if "peak_since_ready_mib" in f:
+        peak = _number(f, "peak_since_ready_mib")
+        if peak is None:
+            missing.add("runtime_peak")
+        elif peak < counts.get("peak_since_ready_mib", 0):
+            failed.add("runtime_peak")
+        else:
+            counts["peak_since_ready_mib"] = peak
+            if peak >= 4096:
+                failed.add("memory_limit")
+            if event == "memory_summary" and peak > (_number(f, "max_gpu_shared_mib") or 0):
+                failed.add("runtime_peak")
     aggregate = event != "memory"
     for key in ("ram_free_mib", "commit_free_mib", "gpu_dedicated_mib", "gpu_shared_mib"):
         low = key in ("ram_free_mib", "commit_free_mib")
@@ -285,6 +297,10 @@ def _native(event, f, chat, counts, failed):
         if result not in ("allocated", "denied", "failed") or not size:
             failed.add("wide_marker")
             return
+        # A refused optional size probe is benign. A real failure during
+        # allocation or construction is not qualified by a successful retry.
+        if result == "failed":
+            failed.add("wide_allocation")
         for scope in (chat, counts):
             tries = scope.setdefault("wide_attempts", {})
             if tries.get("bytes", size) != size or tries.get("allocated"):
@@ -315,7 +331,9 @@ def _native(event, f, chat, counts, failed):
 
 
 def _check_native(chat, row, measure, cancelling, missing, failed):
-    for key in ("draft_sources", "prefill_passes", "wide_attempts", "prefill_finish"):
+    if measure and not cancelling and row.get("prefill_tokens") and "prefill_finish" not in chat:
+        missing.add("prefill_finish")
+    for key in ("draft_sources", "prefill_passes", "wide_attempts", "prefill_finish", "mtp_first_dispatch"):
         if key in chat:
             row[key] = chat[key]
     # Cancellation can discard already submitted work before the HTTP result.
@@ -347,8 +365,14 @@ def _long_run(counts, result, failed, missing):
             or counts["count_completions"] != len(sizes) + len(long73.STEPS)):
         failed.add("long_calibration")
         return
+    switch = result.get("switch_test") is True
+    if switch and (result.get("multimodal") or result.get("fixture") != 3
+                   or result.get("empty_fixture_tokens") != sizes[0]):
+        failed.add("switch_fixture")
+        return
     if (not isinstance(turns, list) or len(turns) != 3 or counts["chats"] != 3
-            or result.get("answers_verified") != 3 or result.get("reuse_verified") is not True):
+            or result.get("answers_verified") != 3 or type(result.get("reuse_verified")) is not bool
+            or (not switch and not result["reuse_verified"])):
         missing.add("long_turns")
         return
     limits = (long73.LIMIT,) * 3
@@ -357,19 +381,33 @@ def _long_run(counts, result, failed, missing):
         limits = agent73.LIMITS
         if not (result.get("readback") is True and result.get("tool_cleanup") is True):
             failed.add("long_tool")
+        if result.get("codes_verified") != 32 or counts["requests"][0].get("generated_tokens", 0) <= 64:
+            failed.add("long_output")
         if result.get("vision_answer") is not True or counts["requests"][0].get("vision_encoded") != 1:
             failed.add("long_vision")
     for i, (step, turn, row) in enumerate(zip(long73.STEPS, turns, counts["requests"])):
         prompt, cached = row.get("prompt_tokens", 0), row.get("cached_tokens", 0)
+        independent = switch and i == 1
         if (not isinstance(turn, dict) or turn.get("step") != step
                 or turn.get("reuse") != row.get("cache_reuse") or type(turn.get("captures")) is not int
                 or turn.get("captures") != row.get("cache_captures")
-                or turn.get("original_prefix_not_reused") != max(0, long73.TARGET - cached)
+                or "original_prefix_not_reused" not in turn
+                or turn["original_prefix_not_reused"] != (None if independent else max(0, long73.TARGET - cached))
                 or not 0 < row.get("generated_tokens", 0) <= limits[i]):
             failed.add("long_turn")
         if i == 0:
             if prompt != long73.TARGET or cached or row.get("cache_reuse") != "none":
                 failed.add("long_fresh")
+        elif switch:
+            if (row.get("cache") != ("memory" if cached else "miss") or
+                    row.get("cache_reuse") not in (("ram", "live") if cached else ("none",))):
+                failed.add("switch_source")
+            if independent:
+                if not 0 < prompt <= long73.SWITCH_LIMIT or not row.get("prefill_tokens"):
+                    failed.add("switch_context")
+            elif (not long73.TARGET < prompt <= long73.CONTEXT - limits[i]
+                    or result["reuse_verified"] != (cached > sizes[0])):
+                failed.add("switch_return")
         elif (not long73.TARGET < prompt <= long73.CONTEXT - limits[i]
               or cached <= sizes[0] or row.get("cache_reuse") not in ("live", "ram")
               or row.get("cache") != "memory"):
@@ -631,6 +669,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                     failed.add("mtp_source")
                 else:
                     sources.append(f["source"])
+                    if generation == 73:
+                        chats[-1].setdefault("mtp_first_dispatch", []).append(f["source"])
             elif f.get("hit") != "1" or "lookup_hit" in counts:
                 failed.add("lookup_source")
             else:
@@ -747,6 +787,10 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                     counts["phase_overlaps"] = _number(f, "phase_overlaps")
                     if counts["phase_overlaps"] is None:
                         missing.add("overlap_count")
+                    elif counts["phase_overlaps"] and "peak_since_ready_mib" not in f:
+                        # The last overlap may postdate the last heartbeat.
+                        # Only the full-run maximum is safe for escalation.
+                        counts.pop("peak_since_ready_mib", None)
                 if n != windows or n < samples:
                     missing.add("summary_count")
                 continue

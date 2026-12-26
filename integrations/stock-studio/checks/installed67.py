@@ -60,13 +60,21 @@ def exercise(folder):
     if (check.returncode, check.stdout.strip()) != ((0, b"G73 install OK") if valid else
                                                    (2, b"Abbruch matching_G73_required")):
         raise ValueError(f"Incorrect test launcher generation {check!r}")
-    for flags in (["--plus"], ["--long-test"], ["--long-agent"], ["--series"], ["--compare-6001"], ["--compare-6001", "--long-context"]):
+    for flags in (["--plus"], ["--long-test"], ["--long-agent"], ["--switch-test"], ["--series"], ["--compare-6001"], ["--compare-6001", "--long-context"]):
         extra = subprocess.run(probe+flags+["--check-install"], capture_output=True, timeout=20, input=b"")
         if (extra.returncode, extra.stdout) != (check.returncode, check.stdout):
             raise ValueError(f"Field launcher generation mismatch {extra!r}")
     with tempfile.TemporaryDirectory(prefix="Gufo check ") as tmp:
         base = Path(tmp)
         if valid:
+            # Run the unchanged launcher in the final tree, from another
+            # directory. Declining must stop before any picker or model I/O.
+            for name in ("Nano-Serie.cmd", "Nano-Lang.cmd", "Nano-Agent.cmd", "Nano-Wechsel.cmd", "Nano-131k.cmd"):
+                result = subprocess.run(["cmd.exe", "/d", "/c", str(folder/"Adapter"/name)],
+                                        cwd=base, capture_output=True, input=b"nein\r\nx\r\n", timeout=30)
+                if result.returncode or b"Abgebrochen. Kein Modellstart." not in result.stdout:
+                    raise ValueError(f"Incorrect opt-out {result!r}")
+                print("Fresh cancel PASS", name)
             for idx, mode in ((0,"mtp"), (2,"mtp"), (2,"dflash2"), (3,"dflash2")):
                 parse_real_arguments(folder/"gufo/gufo.exe", base, g.PROFILES[idx], mode)
         # Execute all exact batch files from a different cwd, including
@@ -86,6 +94,7 @@ def exercise(folder):
                                      ("Nano-6001.cmd", 2, b"Bitte Paket"),
                                      ("Nano-131k.cmd", 2, b"Bitte Paket"),
                                      ("Nano-Serie.cmd", 2, b"Bitte Paket"),
+                                     ("Nano-Wechsel.cmd", 2, b"Bitte Paket"),
                                      ("Nano-Agent.cmd", 2, b"Bitte Paket"),
                                      ("Nano-Lang.cmd", 2, b"Bitte Paket"),
                                      ("Nano-Auswertung.cmd", 1, b"no_pair"),

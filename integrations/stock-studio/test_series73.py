@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout, redirect_stderr
 from io import StringIO
 import json
+import os
 import sys
 import unittest
 from unittest.mock import patch
@@ -30,15 +31,18 @@ class Series(unittest.TestCase):
 
     def test_cli_separation_and_confirmation(self):
         for bad in (["--long-agent", "--plus"], ["--long-test", "--compare-6001"],
-                    ["--series", "--long-context"], ["--series", "--flash-plan"]):
+                    ["--series", "--long-context"], ["--series", "--flash-plan"],
+                    ["--series", "--switch-test"], ["--switch-test", "--long-agent"],
+                    ["--switch-test", "--long-test"]):
             with patch.object(sys, "argv", ["probe", *bad]), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 p.main()
-        for confirm in (p.confirm_series, p.confirm_long_run):
+        for confirm in (p.confirm_series, p.confirm_long_run, lambda: p.confirm_long_run(switch_test=True)):
             for answer in ("", "nein", "j", EOFError(), " Ja "):
                 with patch("builtins.input", side_effect=[answer]), redirect_stdout(StringIO()):
                     self.assertIs(confirm(), answer == " Ja ")
         with patch.object(p, "child") as proc:
             for opts in (dict(long_test=True), dict(multimodal=True), dict(plus=True, long_test=True, context=131072),
+                         dict(switch_test=True),dict(switch_test=True,multimodal=True,long_test=True,context=131072),
                          dict(compare=True, long_test=True, context=131072)):
                 with self.assertRaises(p.Stop):
                     p.run(["-c", "131072"], self.root, 1234, **opts)
@@ -89,6 +93,27 @@ class Series(unittest.TestCase):
     def test_shared_rise(self):
         self.assertEqual(len(self.exercise("shared")[1]),2)
 
+    def test_overlap_escalation(self):
+        for peak, stop in ((None, True), (611, False), (612, True), (900, True)):
+            lines = run73()
+            lines.append("event=memory_window phase=idle samples=1 gpu_pairs=1 min_ram_free_mib=9500 "
+                         "min_commit_free_mib=10000 max_gpu_dedicated_mib=65000 max_gpu_shared_mib=100 min_gpu_dedicated_mib=65000")
+            lines.append(f"G73 event=memory_summary unix_ms=166002 pid=112 adapter_pid={os.getpid()} phase=idle samples=245 "
+                         "min_ram_free_mib=9500 min_commit_free_mib=10000 max_gpu_dedicated_mib=65000 "
+                         "max_gpu_shared_mib=900 phase_overlaps=1" +
+                         ("" if peak is None else f" peak_since_ready_mib={peak}"))
+            r = field70.evaluate(lines, measure=True)
+            self.assertEqual(r["verdict"], "pass", r["reasons"])
+            if stop:
+                with self.assertRaisesRegex(p.Stop, "shared_growth"):
+                    p.check_plus(r, set(), 1)
+            else:
+                p.check_plus(r, set(), 1)
+
+    def test_require_finish_evidence(self):
+        lines = [line for line in run73() if "event=nano_wait " not in line]
+        self.assertIn("prefill_finish", field70.evaluate(lines, measure=True)["reasons"])
+
     def test_failed(self):
         self.assertEqual(len(self.exercise("failed")[1]),2)
 
@@ -99,7 +124,7 @@ class Series(unittest.TestCase):
         self.assertEqual(len(self.exercise("wrong_engine")[1]),2)
 
     def test_final_wait_and_head(self):
-        lines = run73()
+        lines = [line for line in run73() if "event=nano_wait " not in line]
         pos = next(i for i,s in enumerate(lines) if "event=nano_mtp" in s)
         events = ["event=nano_wait final_us=400", "event=nano_wait final_us=3", "event=nano_head mode=screen"]
         r = field70.evaluate(lines[:pos]+events+lines[pos:], measure=True)
@@ -110,3 +135,25 @@ class Series(unittest.TestCase):
             r = field70.evaluate(lines[:pos]+events+[bad]+lines[pos:], measure=True)
             self.assertEqual(r["verdict"], "fail")
             self.assertNotIn("PRIVATE", json.dumps(r))
+
+    def test_refused_probe_vs_failed_allocation(self):
+        lines = run73()
+        pos = next(i for i,s in enumerate(lines) if "event=nano_prefill" in s)
+        for result, reasons in (("failed", ["wide_allocation"]), ("denied", [])):
+            event = "event=nano_wide result=" + result + " bytes=9000000000"
+            report = field70.evaluate(lines[:pos] + [event] + lines[pos:], measure=True)
+            self.assertEqual(report["reasons"], reasons)
+            self.assertEqual(report["wide_attempts"][result], 1)
+            self.assertEqual(report["verdict"], "fail" if reasons else "pass")
+
+    def test_no_rounding_or_best_of_different_requests(self):
+        for pre, dec, target in ((1999.9999,130,False),(3000,49.9999,False),(2000,50,True)):
+            report = dict(verdict="pass", long_test=dict(multimodal=True, codes_verified=32),
+                          requests=[dict(vision_encoded=1,prefill_tokens=130000,cached_tokens=0,
+                                         generated_tokens=100,ttft_ms=75000),{},{}])
+            p.score_image_run(report, [dict(step="long_cold",prefill_tps=pre,decode_tps=dec),
+                                       dict(prefill_tps=4000,decode_tps=180),{}])
+            self.assertIs(report["cold_image_sample"]["at_least_2000_50"], target)
+            self.assertEqual(report["cold_image_sample"]["mtp_first_dispatch"], [])
+            self.assertEqual(report["cold_image_sample"]["verified_rounds"], {})
+            self.assertFalse(report["cold_image_sample"]["at_least_2500_100"])

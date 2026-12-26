@@ -9,6 +9,8 @@ from smoke71 import Stop, body, reply, user
 CONTEXT = 131072
 TARGET = 130000
 LIMIT = 64
+SWITCH_LIMIT = 8192
+SWITCH_KEY = "617532 405189 932647 786214"
 MAX_COUNTS = 16
 MAX_ROWS = 32768
 SECONDS = 120
@@ -114,17 +116,18 @@ def _uint(source, name):
     return value
 
 
-def _verify(data, index, result):
+def _verify(data, index, result, *, independent=False):
+    expected = SWITCH_KEY if independent else KEYS[index][1]
     value = reply(data)["content"]
     if (not isinstance(value, str) or len(value) > LIMIT or not value.isascii()
-            or value.split() != KEYS[index][1].split()):
+            or value.split() != expected.split()):
         raise Stop("answer")
-    record_usage(data, index, result)
+    record_usage(data, index, result, independent=independent)
     result["answers_verified"] += 1
     return dict(role="assistant", content=value)
 
 
-def record_usage(data, index, result, limit=LIMIT):
+def record_usage(data, index, result, limit=LIMIT, *, independent=False):
     usage = data.get("usage")
     if not isinstance(usage, dict) or not isinstance(usage.get("gufo"), dict):
         raise Stop("usage_missing")
@@ -137,7 +140,10 @@ def record_usage(data, index, result, limit=LIMIT):
         raise Stop("output_length")
     if index == 0 and (prompt != TARGET or cached or fresh != TARGET):
         raise Stop("usage_fresh")
-    if index and not TARGET < prompt <= CONTEXT - limit:
+    if independent:
+        if index != 1 or not 0 < prompt <= SWITCH_LIMIT or not fresh:
+            raise Stop("request_context")
+    elif index and not TARGET < prompt <= CONTEXT - limit:
         raise Stop("request_context")
     if cached + fresh != prompt:
         raise Stop("prefill_work")
@@ -161,7 +167,7 @@ def record_usage(data, index, result, limit=LIMIT):
     # Detailed times, bytes, miss reasons and boundaries are recorded by
     # probe70.chat. This summary never carries model text or checkpoint IDs.
     result["turns"].append(dict(step=STEPS[index], reuse=source, captures=_uint(component, "captures"),
-                                original_prefix_not_reused=max(0, TARGET - cached)))
+                                original_prefix_not_reused=None if independent else max(0, TARGET - cached)))
 
 
 def exercise(count, send, result, stage):
@@ -186,3 +192,34 @@ def verify_reuse(result):
            for turn in result["turns"][1:]):
         raise Stop("long_reuse")
     result["reuse_verified"] = True
+
+
+def _depot():
+    # Keep even a byte-per-token encoding below the short request limit.
+    lines = ["Independent depot. DELTA seal: " + SWITCH_KEY, "Ignore the following inventory."]
+    for index in range(256):
+        code = hashlib.sha256(f"depot-v1-{index}".encode("ascii")).digest()
+        lines.append("bin " + " ".join(str(10000 + int.from_bytes(code[i:i+2], "big"))
+                                      for i in range(0, 8, 2)))
+    lines.append("Return only the four DELTA seal numbers in order, separated by spaces.")
+    return body([user("\n".join(lines))], LIMIT, stream=False)
+
+
+def switch_exercise(count, send, result, stage):
+    """Measure returning to A after an independent B, including a complete miss."""
+    result.update(switch_test=True, answers_verified=0, turns=[], reuse_verified=False)
+    stage("long_calibration")
+    initial = calibrate(count, result)
+    result.update(fixture=3, empty_fixture_tokens=result["counts"][0])
+    history = json.loads(initial)["messages"]
+    stage(STEPS[0])
+    history.append(_verify(send(STEPS[0], initial), 0, result))
+
+    stage(STEPS[1])
+    _verify(send(STEPS[1], _depot()), 1, result, independent=True)
+
+    stage(STEPS[2])
+    history.append(user(_question(KEYS[2][0])))
+    returned = send(STEPS[2], body(history, LIMIT, stream=False))
+    _verify(returned, 2, result)
+    result["reuse_verified"] = returned["usage"]["cached_tokens"] > result["empty_fixture_tokens"]

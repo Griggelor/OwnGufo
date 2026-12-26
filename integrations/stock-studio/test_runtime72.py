@@ -137,6 +137,8 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("gpu_shared_mib=128", samples[0])
         self.assertIn("max_gpu_shared_mib=700", self.log[-1])
         self.assertIn("max_gpu_shared_mib=128", self.log[-2])
+        self.assertIn("peak_since_ready_mib=700", samples[0])
+        self.assertIn("peak_since_ready_mib=700", self.log[-1])
 
     def test_monitor_phase_change_does_not_wait_for_pending_gpu(self):
         started, resume, sampled = (threading.Event() for _ in range(3))

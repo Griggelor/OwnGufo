@@ -90,7 +90,7 @@ class Assembly73(unittest.TestCase):
         rt.mkdir(parents=True)
         for item in package.MODULES:
             (rt / item).write_bytes((src / item).read_bytes())
-        for item in package.LAUNCHERS:
+        for item in (*package.LAUNCHERS, "README.md", "host.cpp"):
             (rt.parent / item).write_bytes((src / item).read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
@@ -137,6 +137,26 @@ class Assembly73(unittest.TestCase):
         self.assertTrue((rt / "native73.index").is_file())
         with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
             self.assertEqual(cfg.identity(root / "gufo"), (cfg.NATIVE73, info["engine_exe_sha256"]))
+
+    def test_independent_comparison(self):
+        from checks.archive73 import audit
+        self.assemble()
+        with redirect_stdout(StringIO()):
+            audit(self.full, self.engine, self.source, self.pin)
+        path = self.root / "stale.zip"
+        with ZipFile(self.full) as z, ZipFile(path, "x") as new:
+            manifest = json.loads(z.read("manifest.json"))
+            for item in z.namelist():
+                if item == "manifest.json":
+                    continue
+                raw = z.read(item)
+                if item == "gufo/hipblas.dll":
+                    raw += b"drift"
+                    manifest["sha256"][item] = sha(raw)
+                new.writestr(item, raw)
+            new.writestr("manifest.json", json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "native drift"):
+            audit(path, self.engine, self.source, self.pin)
 
     def test_wrong_archive_hash(self):
         with self.assertRaisesRegex(PackagingError, "SHA-256 mismatch"):

@@ -522,6 +522,34 @@ def relay_chunks(res, chat_stream, responses=False):
         yield terminal
 
 
+class StudioCount:
+    """Only for the private paired length request. Never stand in for native token IDs."""
+    block = b"null," * 12288  # 60 KiB, immutable and shared across connections
+    head = b'{"tokens":['
+
+    def __init__(self, count):
+        if type(count) is not int or not 1 <= count <= 1048576:
+            raise ValueError("Invalid prepared count")
+        self.tail = b'null],"input_tokens":' + str(count).encode("ascii") + b',"studio_count_only":true}'
+        self.blocks, self.rest = divmod(5 * (count - 1), len(self.block))
+
+    def __len__(self):
+        return len(self.head) + self.blocks * len(self.block) + self.rest + len(self.tail)
+
+    def send(self, write):
+        # Keep small replies a single write. Large ones reuse the same block,
+        # without an O(context) Python list, JSON string or encoded copy.
+        if self.blocks == 0:
+            write(b"".join((self.head, memoryview(self.block)[:self.rest], self.tail)))
+            return
+        write(self.head)
+        for _ in range(self.blocks):
+            write(self.block)
+        if self.rest:
+            write(memoryview(self.block)[:self.rest])
+        write(self.tail)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "GufoStudioG73"
     protocol_version = "HTTP/1.1"
@@ -564,7 +592,7 @@ class Handler(BaseHTTPRequestHandler):
         # This private Studio call reads only len(tokens). Nulls explicitly carry
         # no token identity. Ordinary /tokenize requests go to Gufo unchanged.
         note(f"event=studio_tokenize source=studio_count_only count={count}")
-        return 200, {"tokens": [None] * count, "input_tokens": count, "studio_count_only": True}
+        return 200, StudioCount(count)
 
     sys_version = ""
     timeout = 60
@@ -573,14 +601,18 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def reply(self, status, data):
-        data = encode(data)
+        if not isinstance(data, StudioCount):
+            data = encode(data)
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Connection", "close" if self.close_connection else "keep-alive")
         self.started = True
         self.end_headers()
-        self.wfile.write(data)
+        if isinstance(data, StudioCount):
+            data.send(self.wfile.write)
+        else:
+            self.wfile.write(data)
 
     def fail(self, status, code, message):
         self.reply(status, {"error": {"code": code, "type": "invalid_request_error", "message": message}})

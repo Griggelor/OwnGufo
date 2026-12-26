@@ -117,6 +117,7 @@ def serve(port, scenario):
                 print("event=nano_lookup hit=1" if scenario == "lookup_only" else "event=nano_mtp source=lanes")
                 print(prefill(5632))
                 print(prefill(369))
+                print("event=nano_wait final_us=7")
                 for i in range(80):
                     print(f"event=nano_drafts source=mtp proposed={1+(i<48)} accepted={int(i<60)} us=100 expanded=0")
                 sample("chat", 100750)

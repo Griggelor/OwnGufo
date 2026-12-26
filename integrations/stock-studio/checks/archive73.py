@@ -1,0 +1,83 @@
+"""Read-only comparison of final ZIP against the independently pinned native artifact and adapter sources."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from adapter_config import marker_offsets
+from assemble67 import UPSTREAM73
+from build65 import HOSTS, LAUNCHERS, MODULES, PY_SHA, digest
+
+
+def require(ok, label):
+    if not ok:
+        raise ValueError(label)
+
+
+def index(z):
+    files = {}
+    seen = set()
+    for entry in z.infolist():
+        path = entry.filename.replace("\\", "/")
+        if entry.is_dir():
+            continue
+        require(not any(c in ("", ".", "..") or ":" in c for c in path.split("/")), "path")
+        require(path.casefold() not in seen, "case-duplicate")
+        seen.add(path.casefold())
+        with z.open(entry) as part:
+            files[path] = hashlib.file_digest(part, "sha256").hexdigest()
+    return files
+
+
+def audit(bundle, native, source, pin):
+    require(re.fullmatch(r"[a-f0-9]{40}", source), "source")
+    require(pin["generation"] == 73 and pin["native"] is True and digest(native) == pin["sha256"], "native")
+    with ZipFile(native) as upstream:
+        original = index(upstream)
+        roots = [s for s in original if s.split("/")[-1] == "gufo.exe"]
+        require(len(roots) == 1, "native root")
+        prefix = roots[0][:-len("gufo.exe")]
+        require(all(path.startswith(prefix) for path in original), "native tree")
+        original = {key[len(prefix):]:v for key,v in original.items()}
+    manifest = original.pop("bundle-manifest.txt")
+    wanted = {"gufo/" + k:v for k,v in original.items() if not k.startswith("tests/") and
+              k != "gufo.lib" and not ("/" not in k and k.endswith(".exe") and k != "gufo.exe")}
+    with ZipFile(bundle) as z:
+        files = index(z)
+        files.pop("manifest.json")
+        info = json.loads(z.read("manifest.json"))
+        require(info["sha256"] == files and files["upstream-input-manifest.txt"] == manifest, "manifest")
+        require(wanted == {k:v for k,v in files.items() if k.startswith("gufo/")}, "native drift")
+        require(info["adapter"] == "G73" and info["source"] == source and info["runtime_sha256"] == PY_SHA
+                and info["native_overlay"] == pin["source"] and info["engine_zip_sha256"] == pin["sha256"]
+                and info["native_generation"] == 73 and info["engine"] == "gufo-org/gufo CI "+UPSTREAM73,
+                "provenance")
+        rt = "Adapter/runtime/"
+        exe = files["gufo/gufo.exe"]
+        require(exe == info["engine_exe_sha256"] == z.read(rt+"native68.sha256").decode(), "exe")
+        require(files["gufo/amdhip64_7.dll"] == info["hip_runtime_sha256"] == pin["hip_sha256"]
+                == z.read(rt+"hip71.sha256").decode(), "hip")
+        require(z.read(rt+"native73.index").decode() == marker_offsets(z.read("gufo/gufo.exe"), 73),
+                "index")
+        require(rt+"native72.index" not in files and len({files["Adapter/"+h] for h in HOSTS}) == 1, "host")
+        for name in (*MODULES, *LAUNCHERS, "README.md", "host.cpp"):
+            key = (rt if name in MODULES else "Adapter/") + name
+            require(z.read(key).replace(b"\r\n", b"\n") == (ROOT/name).read_bytes().replace(b"\r\n", b"\n"), name)
+        require(not any(s.endswith((".gguf", ".log", ".pyc")) or "fake_backend" in s for s in files), "extras")
+        print(json.dumps(dict(files=len(files)+1, native_files=len(wanted), modules=len(MODULES),
+                              launchers=len(LAUNCHERS), bytes=bundle.stat().st_size, sha256=digest(bundle),
+                              exe=exe, hip=pin["hip_sha256"], source=source), indent=2))
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("bundle", type=Path)
+    cli.add_argument("native", type=Path)
+    cli.add_argument("adapter_commit")
+    args = cli.parse_args()
+    audit(args.bundle, args.native, args.adapter_commit, json.loads((ROOT/"engine67.json").read_bytes()))

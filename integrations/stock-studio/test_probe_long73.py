@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import bridge
+import long73
 import memory_watch
 import probe70 as probe
 from test_evidence73 import COUNT, DRAFTS, prefill
@@ -18,9 +19,17 @@ from test_long73 import response, tokens
 from test_probe70 import free_port
 
 
+def schedule(scenario):
+    if scenario.startswith("switch"):
+        # Allow B its own prefill and a second complete 130k pass on a miss.
+        return (101000, 167000, 173000), (166500, 172000, 238750 if scenario == "switch_miss" else 173750)
+    return (101000, 167000, 168000), (166500, 167750, 168750)
+
+
 def serve(port, scenario):
     from test_field70 import run73
     from test_smoke71 import answer, tool_message
+    from test_agent73 import EXPECTED
 
     multimodal = scenario.startswith("agent")
 
@@ -49,19 +58,20 @@ def serve(port, scenario):
     bridge.time = memory_watch.time = clock
     history = []
     counted = []
-    starts = (101000, 167000, 168000)
-    ends = (166500, 167750, 168750)
+    starts, ends = schedule(scenario)
+    switch = scenario.startswith("switch")
 
     def sample(phase, t):
         clock.ms = t
-        watch.record(phase, (9500, 10000, 50, 20, 65000, 100), t/1000)
+        shared = 612 if scenario == "switch_growth" and phase == "idle" and len(history) == 2 else 100
+        watch.record(phase, (9500, 10000, 50, 20, 65000, shared), t/1000)
 
     def phase(name):
         if name == "chat":
             sample("chat", starts[len(history)])
         elif name == "idle" and len(history) == 3:
             for i in range(260):
-                sample("idle", 168760 + 250*i)
+                sample("idle", ends[-1] + 10 + 250*i)
         else:
             sample(name, clock.ms + 4)
 
@@ -77,24 +87,58 @@ def serve(port, scenario):
             if self.path == bridge.COUNT:
                 counted.append(raw)
                 # The live continuation aligns two positions past the template count.
-                payload = dict(input_tokens=count_input(raw) + (0, 62, 128)[turn])
+                offset = (0, 0, 64) if switch else (0, 62, 128)
+                payload = dict(input_tokens=count_input(raw) + offset[turn])
                 print(COUNT)
             else:
                 assert self.path == bridge.CHAT and counted[-1] == raw
-                if turn:
+                if switch and turn == 1:
+                    assert len(messages) == 1 and messages[0]["role"] == "user"
+                    lines = messages[0]["content"].splitlines()
+                    assert lines[0] == "Independent depot. DELTA seal: " + long73.SWITCH_KEY
+                    assert sum(line.startswith("bin ") for line in lines) == 256
+                    assert "ALPHA" not in messages[0]["content"]
+                    assert "Opening register" not in messages[0]["content"]
+                elif switch and turn == 2:
+                    assert len(messages) == 3 and messages[:1] == history[0]
+                    assert messages[1]["role"] == "assistant"
+                    assert messages[1]["content"].strip() == "719406 512189 483302 244571"
+                    assert messages[2]["role"] == "user" and "CHARLIE" in messages[2]["content"]
+                    assert "DELTA" not in str(messages) and long73.SWITCH_KEY not in str(messages)
+                elif turn:
                     assert messages[:len(history[-1])] == history[-1]
                 else:
                     assert counted[-2] == raw and count_input(raw) == 130000
                 history.append(messages)
                 reuse = ("none", "live", "ram")[turn]
+                if switch and (turn == 1 or scenario == "switch_miss"):
+                    reuse = "none"
                 payload = response(turn, reuse)
+                if switch and turn:
+                    if turn == 1:
+                        # BRAVO is a valid reply to the ordinary follow-up, never to B.
+                        if scenario != "switch_wrong":
+                            payload["choices"][0]["message"]["content"] = long73.SWITCH_KEY
+                        assert 0 < count_input(raw) <= 8192
+                    usage = payload["usage"]
+                    metrics = usage["gufo"]
+                    prompt = count_input(raw) if turn == 1 else 130064
+                    fresh = prompt - usage["cached_tokens"]
+                    usage.update(prompt_tokens=prompt, total_tokens=prompt + usage["completion_tokens"])
+                    metrics.update(prefill_tokens=fresh, prefill_ms=fresh / 2, ttft_ms=fresh / 2 + 11)
+                    metrics["component_cache"]["prefilled_tokens"] = fresh
+                    if turn == 1:
+                        metrics["cache_common_prefix_tokens"] = 3
                 if multimodal:
                     request = json.loads(raw)
                     assert request["tool_choice"] == ("required" if turn == 1 else "auto")
                     if not turn:
                         if scenario != "agent_no_image":
                             print("event=nano_vision encoded=1")
-                        payload.update(answer("red blue " + payload["choices"][0]["message"]["content"].strip()))
+                        payload.update(answer("red blue " + EXPECTED))
+                        payload["usage"].update(completion_tokens=140, total_tokens=130140,
+                                                prompt_tokens_per_second=2080)
+                        payload["usage"]["gufo"].update(decode_ms=2800, prefill_ms=62500, ttft_ms=62511)
                     elif turn == 1:
                         payload.update(tool_message())
                     else:
@@ -104,6 +148,8 @@ def serve(port, scenario):
                 metrics = usage["gufo"]
                 usage.update(draft_tokens=20, draft_tokens_accepted=8)
                 metrics.update(draft_rounds=6, prefill_chunks=1 if turn else 4)
+                if switch and turn:
+                    metrics["prefill_chunks"] = (metrics["prefill_tokens"] + 32767) // 32768
                 for t in range(starts[turn]+250, ends[turn], 250):
                     sample("chat", t)
                 clock.ms = ends[turn]
@@ -113,22 +159,30 @@ def serve(port, scenario):
                         print(prefill(n, True))
                     print("event=nano_mtp source=top")
                     print("event=nano_lookup hit=1")
+                elif switch:
+                    remaining = metrics["prefill_tokens"]
+                    while remaining:
+                        n = min(32768, remaining)
+                        print(prefill(n, n > 8192))
+                        remaining -= n
                 else:
                     # Only the last submitted row count is corrupted. All text,
                     # timings, HTTP usage and completion counters stay correct.
                     print(prefill(48 if turn == 1 else 207 if scenario == "lost_row" else 208))
+                print("event=nano_wait final_us=7")
                 print(*DRAFTS, sep="\n")
                 line = (f"event=completed method=POST path={bridge.CHAT} status=200 outcome=completed "
                         f"prompt_tokens={usage['prompt_tokens']} prefill_tokens={metrics['prefill_tokens']} "
-                        f"generated_tokens=20 finish=stop cache={'memory' if turn else 'miss'} "
+                        f"generated_tokens={usage['completion_tokens']} finish=stop cache={'memory' if metrics['cache_hit'] else 'miss'} "
                         f"cached_tokens={usage['cached_tokens']} cache_restore_ms={metrics['cache_restore_ms']} "
                         f"duration_ms={ends[turn]-starts[turn]} ttft_ms={metrics['ttft_ms']} "
                         "acceptance_pct=40.0 draft_rounds=6 draft_proposed=20 draft_accepted=8 "
-                        "prefill_tps=2000.0 decode_tps=50.0 cache_snapshot_bytes=2048 "
+                        f"prefill_tps={usage['prompt_tokens_per_second']:.1f} decode_tps=50.0 cache_snapshot_bytes=2048 "
                         f"cache_schema=component-cache-v1 cache_reuse={reuse} cache_captures=1 "
                         "cache_captured_capacity_bytes=2048 cache_global_ledger_bytes=8192")
-                if not turn:
-                    line += " cache_miss_reason=no_checkpoint common_prefix_tokens=0 nearest_checkpoint_tokens=0"
+                if not metrics["cache_hit"]:
+                    line += (f" cache_miss_reason={metrics['cache_miss_reason']} "
+                             f"common_prefix_tokens={metrics['cache_common_prefix_tokens']} nearest_checkpoint_tokens=0")
                 print(line)
             data = json.dumps(payload).encode()
             self.send_response(200)
@@ -154,7 +208,7 @@ def serve(port, scenario):
         assert len(history) == 3
         print("G73 event=field_stopped")
         watch.flush_window()
-        clock.ms = 233752
+        clock.ms = ends[-1] + 65002
         watch.emit("idle", watch.extrema, summary=True)
         adapter.shutdown()
         native.shutdown()
@@ -165,13 +219,52 @@ class LongController(unittest.TestCase):
         port = free_port()
         script = Path(__file__).resolve()
         cmd = [sys.executable, "-B", "-u", script, "--serve", str(port), scenario, "-c", "131072"]
-        with patch.object(probe, "now_ms", side_effect=[168751, 233751]):
+        end = schedule(scenario)[1][-1]
+        with patch.object(probe, "now_ms", side_effect=[end + 1, end + 65001]):
             report = probe.run(cmd, script.parent, port, idle=.08, context=131072, long_test=True,
-                               multimodal=scenario.startswith("agent"))
+                               multimodal=scenario.startswith("agent"), switch_test=scenario.startswith("switch"))
         safe = json.dumps(report, allow_nan=False)
         for word in ("PRIVATE", "ALPHA", "719406", "Authorization", "Opening register", "unix_ms"):
             self.assertNotIn(word, safe)
+        if scenario.startswith("switch"):
+            self.assertNotIn(long73.SWITCH_KEY, safe)
+            self.assertNotIn("Independent depot", safe)
         return report
+
+    def test_return_after_independent_chat(self):
+        for case, source in (("switch", "ram"), ("switch_miss", "none")):
+            with self.subTest(case=case):
+                r = self.simulate(case)
+                self.assertEqual(r["verdict"], "pass", r["reasons"])
+                test = r["long_test"]
+                self.assertTrue(test["switch_test"])
+                self.assertEqual(test["fixture"], 3)
+                self.assertEqual(test["answers_verified"], 3)
+                self.assertIs(test["reuse_verified"], source == "ram")
+                analysis = r["switch_analysis"]
+                self.assertEqual(analysis["status"], "observed")
+                self.assertNotIn("prefix_analysis", r)
+                self.assertIs(analysis["ram_register_reused"], source == "ram")
+                self.assertEqual(analysis["followups"]["prefix_prefilled_tokens"], 80 if source == "ram" else 130000)
+                self.assertEqual([x["cache_reuse"] for x in r["requests"]], ["none", "none", source])
+                a, b, back = r["requests"]
+                self.assertEqual(a["prefill_tokens"], 130000)
+                self.assertTrue(0 < b["prefill_tokens"] == b["prompt_tokens"] <= 8192)
+                self.assertEqual(back["prefill_tokens"], 144 if source == "ram" else 130064)
+                self.assertEqual(analysis["followups"]["prefill_tokens"], back["prefill_tokens"])
+                self.assertEqual(back["cache_restore_bytes"], 65536 if source == "ram" else 0)
+
+    def test_wrong_depot_answer_stops_before_return(self):
+        r = self.simulate("switch_wrong")
+        self.assertEqual(r["verdict"], "fail")
+        self.assertIn("answer", r["reasons"])
+        self.assertEqual(r["chats"], 2)
+
+    def test_growth_stops_before_second_long_prefill(self):
+        r = self.simulate("switch_growth")
+        self.assertEqual(r["verdict"], "fail")
+        self.assertIn("shared_growth", r["reasons"])
+        self.assertEqual(r["chats"], 2)
 
     def test_image_readback_and_reject_missing_encoding(self):
         for case in ("agent", "agent_no_image"):
@@ -180,6 +273,16 @@ class LongController(unittest.TestCase):
             self.assertNotIn("call_secret", json.dumps(r))
             self.assertEqual(r["verdict"], "pass" if case == "agent" else "fail", r["reasons"])
             self.assertEqual(r["reasons"], [] if case == "agent" else ["long_vision"])
+            if case == "agent":
+                sample = r["cold_image_sample"]
+                self.assertEqual(sample["mtp_first_dispatch"], ["top"])
+                self.assertEqual(sample["verified_rounds"], dict(tree=2, mtp=2, lookup=1, guided=1))
+                self.assertNotIn("mtp_first_dispatch", r["requests"][1])
+                self.assertEqual((sample["prefill_tps"], sample["decode_tps"],sample["generated"]), (2080,50,140))
+                self.assertTrue(sample["at_least_2000_50"])
+                self.assertFalse(sample["at_least_2000_70"])
+            else:
+                self.assertNotIn("cold_image_sample", r)
 
     def test_long_completed(self):
         r = self.simulate("ok")
@@ -194,6 +297,7 @@ class LongController(unittest.TestCase):
         self.assertEqual(r["prefill_passes"]["wide"]["rows"], 130000)
         self.assertEqual(r["prefill_passes"]["narrow"]["rows"], 256)
         self.assertEqual(r["draft_sources"]["mtp"]["rounds"], 6)
+        self.assertNotIn("cold_image_sample", r)
         self.assertEqual(r["prefix_analysis"]["status"], "observed")
         self.assertEqual(r["prefix_analysis"]["followups"]["prefix_prefilled_tokens"], 80)
 

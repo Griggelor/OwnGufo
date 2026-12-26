@@ -107,7 +107,8 @@ int main() {
         for option in ([], ["-D_WIN32"]):
             subprocess.run(["g++", "-std=c++20", "-fsanitize=undefined", "-Wall", "-Wextra", "-Werror",
                             "-I", str(clean), *option, str(cpp), "-o", str(exe)], check=True)
-            out = subprocess.run([exe], capture_output=True, check=True, timeout=15)
+            out = subprocess.run([exe], capture_output=True, timeout=15)
+            assert not out.returncode, out.stderr
             assert out.stderr.count(b"event=nano_wait final_us=") == 5
     print("G73 strict optional pass and bounded HIP host waits PASS")
 

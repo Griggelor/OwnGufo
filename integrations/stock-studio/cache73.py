@@ -1,8 +1,8 @@
 """Read-only cache evidence from the three serial G73 long-test requests.
 
 The 130k prefix is a positional reference, not a byte-equality claim about
-re-rendered templates. A candidate boundary need not be decodable. This run
-has no competing conversation, retention history or observed eviction cost.
+re-rendered templates. A candidate boundary need not be decodable.
+Neither fixture measures retention history or eviction cost.
 """
 from long73 import CONTEXT, LIMIT, STEPS, TARGET
 
@@ -15,7 +15,7 @@ def _time(n):
     return type(n) in (int, float) and 0 <= n <= 1_000_000
 
 
-def _turn(step, row, turn, limit, empty):
+def _turn(step, row, turn, limit, empty, *, independent=False):
     result = dict(step=step, status="incomplete")
     if not isinstance(row, dict) or not isinstance(turn, dict):
         return result
@@ -26,32 +26,39 @@ def _turn(step, row, turn, limit, empty):
     source = row["cache_reuse"]
     cached, fresh, prompt = row["cached_tokens"], row["prefill_tokens"], row["prompt_tokens"]
     cold = step == STEPS[0]
+    gap = turn["original_prefix_not_reused"]
     if (row["step"] != step or turn["step"] != step or turn["reuse"] != source
-            or not all(_count(n) for n in (cached, fresh, prompt, turn["original_prefix_not_reused"]))
+            or not all(_count(n) for n in (cached, fresh, prompt))
             or cached + fresh != prompt
             or (cold and (prompt != TARGET or cached))
-            or (not cold and not TARGET < prompt <= CONTEXT - limit)
+            or (independent and (gap is not None or not 0 < prompt <= 8192 or not fresh))
+            or (not independent and (not _count(gap) or gap != max(0, TARGET - cached)))
+            or (not cold and not independent and not TARGET < prompt <= CONTEXT - limit)
             or not _count(row["generated_tokens"]) or not 0 < row["generated_tokens"] <= limit
-            or turn["original_prefix_not_reused"] != max(0, TARGET - cached)
             or source not in (("live", "ram") if cached else ("none",))
             or row["cache"] != ("memory" if cached else "miss")
             or row.get("prefill_passes_mismatch") or row.get("usage_mismatch")):
         return dict(step=step, status="inconsistent")
+    missing = []
     for key, expected in (("component_selected_tokens", cached), ("component_prefilled_tokens", fresh),
                           ("component_restored_bytes", row.get("cache_restore_bytes")),
                           ("cache_captures", turn.get("captures"))):
+        if key == "cache_captures" and "captures" not in turn:
+            missing.append("captures")
+            continue
+        if key == "component_restored_bytes" and "cache_restore_bytes" not in row:
+            continue
         if key in row and (not _count(row[key]) or not _count(expected) or row[key] != expected):
             return dict(step=step, status="inconsistent")
 
     result.update(reuse=source, cached_tokens=cached, prefill_tokens=fresh)
-    if not cold:
+    if not cold and not independent:
         used = min(cached, TARGET)
         result.update(prefix_reused_tokens=used, prefix_reused_pct=round(100*used/TARGET, 5),
                       prefix_prefilled_tokens=TARGET-used, beyond_prefix_cached_tokens=cached-used,
                       beyond_prefix_prefilled_tokens=fresh-(TARGET-used),
                       exceeds_empty_fixture=used > empty if empty is not None else None)
 
-    missing = []
     for key in ("cache_restore_bytes", "cache_restore_ms", "prefill_ms", "ttft_ms"):
         valid = _count if key.endswith("_bytes") else _time
         if key not in row:
@@ -155,4 +162,72 @@ def summarize(report):
             prefix_positions=2*TARGET, prefix_reused_tokens=reused,
             prefix_prefilled_tokens=2*TARGET-reused, prefix_reused_pct=round(100*reused/(2*TARGET), 5),
             prefill_tokens=sum(t["prefill_tokens"] for t in follow))
+    return out
+
+
+def summarize_switch(report):
+    """Report A's return after an unrelated B. The middle turn never earns A credit.
+
+    The empty fixture includes the template, questions and opening register.
+    Its total bounds the credit attributable to that material alone. A hit
+    below the threshold is inconclusive about reuse of the manifest rows.
+    """
+    out = dict(status="incomplete", eviction_evidence="not_measured", turns=[],
+               followups=None, ram_register_reused=None, empty_fixture_tokens=None)
+    if not isinstance(report, dict) or not isinstance(report.get("long_test"), dict):
+        return out
+    test = report["long_test"]
+    rows, turns = report.get("requests"), test.get("turns")
+    if not all(isinstance(items, list) and len(items) == len(STEPS) for items in (rows, turns)):
+        return out
+    if ("generation" not in report or any(k not in test for k in
+            ("fixture", "switch_test", "target", "answers_verified"))):
+        return out
+    if (report["generation"] != 73 or test["fixture"] != 3 or test["switch_test"] is not True
+            or test.get("multimodal", False) is not False or test["target"] != TARGET
+            or not _count(test["answers_verified"]) or test["answers_verified"] > 3):
+        out["status"] = "inconsistent"
+        return out
+    if test["answers_verified"] != 3:
+        return out
+    empty = test.get("empty_fixture_tokens")
+    if "empty_fixture_tokens" in test and (not _count(empty) or not 0 < empty < TARGET):
+        out["status"] = "inconsistent"
+        return out
+    if "counts" in test:
+        sizes = test["counts"]
+        if (not isinstance(sizes, list) or len(sizes) < 2 or not _count(sizes[0])
+                or sizes[-1] != TARGET or (empty is not None and sizes[0] != empty)):
+            out["status"] = "inconsistent"
+            return out
+    data = [_turn(step, row, turn, LIMIT, empty, independent=i == 1)
+            for i, (step, row, turn) in enumerate(zip(STEPS, rows, turns))]
+    out.update(turns=data, prefix_tokens=TARGET, empty_fixture_tokens=empty)
+    if any(t["status"] == "inconsistent" for t in data):
+        out["status"] = "inconsistent"
+        return out
+    if not all("reuse" in t for t in data):
+        return out
+
+    back = data[2]
+    used = back["prefix_reused_tokens"]
+    deeper = back["exceeds_empty_fixture"]
+    if "reuse_verified" in test and (type(test["reuse_verified"]) is not bool
+            or (deeper is not None and test["reuse_verified"] is not deeper)):
+        out["status"] = "inconsistent"
+        return out
+    if empty is not None:
+        beyond = max(0, used-empty)
+        back.update(empty_fixture_overlap_max_tokens=min(used, empty),
+                    prefix_reused_beyond_empty_tokens=beyond,
+                    prefix_reused_beyond_empty_pct=round(100*beyond/(TARGET-empty), 5))
+        if "reuse_verified" in test:
+            out["ram_register_reused"] = back["reuse"] == "ram" and deeper
+    out["followups"] = dict(
+        turns_by_source={s: int(back["reuse"] == s) for s in ("live", "ram", "none")},
+        prefix_positions=TARGET, prefix_reused_tokens=used, prefix_prefilled_tokens=TARGET-used,
+        prefix_reused_pct=back["prefix_reused_pct"], prefill_tokens=back["prefill_tokens"])
+    if (all(t["status"] == "observed" for t in data)
+            and out["ram_register_reused"] is not None):
+        out["status"] = "observed"
     return out
