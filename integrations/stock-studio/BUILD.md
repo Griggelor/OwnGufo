@@ -12,6 +12,8 @@ python3 -B -W error::ResourceWarning -m unittest discover -v
 python3 -I checks/mcp61.py
 python3 -B checks/native71_test.py /path/to/clean-3eeeacf6
 python3 -B checks/wait69_test.py /path/to/clean-3eeeacf6
+# Optional unter Linux, acht Änderungen in getrennten Testkopien
+python3 -B checks/mutations71.py /path/to/clean-3eeeacf6
 python3 -B native71/apply.py /path/to/disposable-3eeeacf6
 cd /path/to/disposable-3eeeacf6
 cargo test --locked -p gufo-text-launch
