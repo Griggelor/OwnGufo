@@ -23,7 +23,7 @@ from win_guard import child, owns_listener
 ADAPTER = Path(__file__).resolve().parents[1]
 HOST = "127.0.0.1"
 WORDS = "red blue green yellow orange silver black white purple brown pink gold violet grey cyan indigo"
-BODY = json.dumps(dict(model="gufo-nano", stream=False, max_tokens=96, temperature=0,
+BODY = json.dumps(dict(model="gufo-nano", stream=False, max_tokens=96, temperature=0, reasoning_budget_tokens=0,
                        messages=[dict(role="user", content="Copy this line exactly, without quotes or commentary:\n"+WORDS)],
                        chat_template_kwargs={"enable_thinking": False})).encode()
 
@@ -62,7 +62,9 @@ def select_model(*, flash=False, check=False):
     return None
 
 
-def command(model, port):
+def command(model, port, *, context=8192):
+    if context not in (8192, 131072):
+        raise Stop("context")
     first, profile = first_split(model)
     if profile.name != "gufo-nano":
         raise Stop("nano_only")
@@ -70,7 +72,7 @@ def command(model, port):
     if parts.mode != "mtp":
         raise Stop("mtp_required")
     return [ADAPTER / "llama-server.exe", "-m", first, "--port", str(port),
-            "-c", "8192", "--parallel", "1", "--strict-vram", "--reasoning", "off"]
+            "-c", str(context), "--parallel", "1", "--strict-vram", "--reasoning", "off"]
 
 
 def _interrupt(sock):
@@ -172,6 +174,12 @@ def chat(proc, port, key, state, step, body):
             value = metrics.get(name)
             if type(value) in (int, float) and 0 <= value <= 1_000_000:
                 row[name] = round(value, 3)
+        for source, name in ((usage, "cached_tokens"), (metrics, "prefill_tokens")):
+            if name in source:
+                value = source[name]
+                if type(value) is not int or not 0 <= value <= 1_000_000:
+                    raise Stop("usage_invalid")
+                row[name] = value
         for key_name, name in (("prompt_tokens", "prompt_tokens"), ("completion_tokens", "generated_tokens"),
                                ("draft_tokens", "draft_proposed"), ("draft_tokens_accepted", "draft_accepted")):
             value = usage.get(key_name)
@@ -184,10 +192,12 @@ def chat(proc, port, key, state, step, body):
 
 def evidence(lines, state, *, live=False):
     calibration = len(state["comparison"].get("counts", ())) if "comparison" in state else None
-    report = evaluate(lines.copy(), live=live, cancel_index=state.get("cancel_index"), calibration=calibration)
+    report = evaluate(lines.copy(), context=state.get("requested_context", 8192), live=live,
+                      cancel_index=state.get("cancel_index"), calibration=calibration)
     for row, observed in zip(report["requests"], state.get("observations", ())):
         for name, value in observed.items():
-            if name in ("prompt_tokens", "generated_tokens", "draft_proposed", "draft_accepted"):
+            if name in ("prompt_tokens", "generated_tokens", "draft_proposed", "draft_accepted",
+                        "cached_tokens", "prefill_tokens"):
                 if row.get(name) != value:
                     report["verdict"] = "fail"
                     report["reasons"] = sorted(set(report["reasons"]) | {"usage_mismatch"})
@@ -298,12 +308,16 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
         raise Stop("stop_error")
 
 
-def run(argv, folder, port, *, idle=65, plus=False, compare=False):
-    state = dict(plus=plus)
+def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192):
+    if context != 8192 and (context != 131072 or not compare):
+        raise Stop("context")
+    state = dict(plus=plus, requested_context=context, temperature=0, reasoning_budget_tokens=0)
     if compare:
         if plus:
             raise Stop("exclusive_mode")
-        state["comparison"] = {}
+        if argv.count("-c") != 1 or ("-c", str(context)) not in zip(argv, argv[1:]):
+            raise Stop("context")
+        state["comparison"] = dict(target=compare71.TARGET, fixture=1, max_tokens=compare71.LIMIT)
         argv = [*argv, "--cache-ram-mib", "0"]
     key = secrets.token_urlsafe(32)
     env = {k: v for k, v in os.environ.items()
@@ -391,8 +405,18 @@ def flash_plan(model):
     return data
 
 
+def confirm_long_context():
+    print("G71: 131072 Kontextplaetze, weiterhin nur 6001 frische Eingabepositionen.")
+    try:
+        answer = input("Nano-Plus und Nano-6001 mit G71 auf demselben Geraet bestanden "
+                       "und jetzt den groesseren Kontext starten? [ja/Nein] ")
+    except EOFError:
+        return False
+    return answer.strip().casefold() == "ja"
+
+
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     arg = parser.add_mutually_exclusive_group()
     arg.add_argument("--model")
     arg.add_argument("--check-install", action="store_true")
@@ -400,7 +424,10 @@ def main():
     mode.add_argument("--flash-plan", action="store_true")
     mode.add_argument("--plus", action="store_true")
     mode.add_argument("--compare-6001", action="store_true")
+    parser.add_argument("--long-context", action="store_true")
     args = parser.parse_args()
+    if args.long_context and not args.compare_6001:
+        parser.error("--long-context erfordert --compare-6001")
     if args.flash_plan:
         if args.check_install:
             select_model(flash=True, check=True)
@@ -421,22 +448,26 @@ def main():
         select_model(check=True)
         print("G71 install OK")
         return 0
+    if args.long_context and not confirm_long_context():
+        print("Abgebrochen. Kein Modellstart.")
+        return 0
+    context = 131072 if args.long_context else 8192
     model = args.model or select_model()
     if not model:
         return 0
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
-    argv = command(model, port)
+    argv = command(model, port, context=context)
     prefix = "Nano-G71-Plus-" if args.plus else "Nano-G71-"
     if args.compare_6001:
-        prefix = "Nano-G71-6001-"
+        prefix = "Nano-G71-131k-" if args.long_context else "Nano-G71-6001-"
     name = prefix + time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
     with (ADAPTER / name).open("x", encoding="utf-8") as output:
-        print("Starte G71 mit 8192 Positionen und MTP. Bitte 65 Sekunden Leerlauf abwarten.", flush=True)
+        print(f"Starte G71 mit {context} Positionen und MTP. Bitte 65 Sekunden Leerlauf abwarten.", flush=True)
         if args.plus:
             print("Plus nach bestandener Kurzpruefung, danach nochmals 65 Sekunden Leerlauf.", flush=True)
-        report = run(argv, ADAPTER, port, plus=args.plus, compare=args.compare_6001)
+        report = run(argv, ADAPTER, port, plus=args.plus, compare=args.compare_6001, context=context)
         json.dump(report, output, indent=2, allow_nan=False)
     print(report["verdict"].upper(), name, *report.get("preflight", ()), *report["reasons"])
     if "stop_details" in report:

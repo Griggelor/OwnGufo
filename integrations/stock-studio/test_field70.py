@@ -50,6 +50,8 @@ def run71():
     gate = ("event=strict_vram phase={} result=allow bytes={} hip_free=80000000000 "
             "hip_dedicated_free=70000000000 local_free=68000000000 usable=67500000000 host_free=16000000000")
     for line in run_log():
+        if "event=engine_capabilities" in line:
+            line += " capacity_check=1 hip_runtime_verified=1"
         if "event=nano_plan" in line:
             line = line.replace("staging_bytes=1000000 total_bytes=51001000078",
                                 "staging_bytes=1073741828 total_bytes=52073741906")
@@ -105,7 +107,7 @@ class Field71(unittest.TestCase):
             if "event=adapter_input" in line:
                 lines += ["G71 event=adapter_input unix_ms=100260 route=v1_chat_completions_input_tokens", count]
             if "event=chat_options" in line:
-                line = "G71 event=chat_options temperature=0@request enable_thinking=0"
+                line = "G71 event=chat_options temperature=0@request enable_thinking=0 reasoning_budget_tokens=0@request"
             if "input_tokens=42" in line:
                 lines.append(count)
             lines.append(line.replace("tokens=42", "tokens=6001").replace("generated_tokens=14 ", "generated_tokens=140 "))
@@ -117,11 +119,26 @@ class Field71(unittest.TestCase):
                               ("prompt_tokens=6001", "prompt_tokens=6002"), ("generated_tokens=140", "generated_tokens=64"),
                               ("disk_cache=off", "disk_cache=enabled"), ("checkpoint_bytes=off", "checkpoint_bytes=auto"),
                               ("temperature=0@request", "temperature=1@props"), ("enable_thinking=0", "enable_thinking=1"),
+                              ("reasoning_budget_tokens=0@request", "reasoning_budget_tokens=1@request"),
+                              ("hip_runtime_verified=1", ""), ("capacity_check=1", "capacity_check=0"),
                               ("ttft_ms=135.2", ""), ("decode_tps=55.5", "decode_tps=0"), (count, "")):
             with self.subTest(before=before):
                 altered = [line.replace(before, after) for line in lines]
                 self.assertNotEqual(lines, altered)
                 self.assertNotEqual(field70.evaluate(altered, calibration=1)["verdict"], "pass")
+        long_run = [s.replace("context=8192", "context=131072").replace("context_tokens=8192", "context_tokens=131072")
+                    for s in lines]
+        self.assertEqual(field70.evaluate(long_run, context=131072, calibration=1)["verdict"], "pass")
+        self.assertNotEqual(field70.evaluate(long_run, calibration=1)["verdict"], "pass")
+        self.assertNotEqual(field70.evaluate(lines, context=131072, calibration=1)["verdict"], "pass")
+        for marker in ("memory_plan", "engine=OwnGufo", "load_completed", "engine_contract", "input_tokens=6001"):
+            for wrong in ("8192", "unknown"):
+                broken = [s.replace("131072", wrong) if marker in s else s for s in long_run]
+                self.assertNotEqual(broken, long_run)
+                self.assertNotEqual(field70.evaluate(broken, context=131072, calibration=1)["verdict"], "pass")
+        for counter in ("cached_tokens=0", "prompt_tokens=6001", "prefill_tokens=6001", "input_tokens=6001"):
+            broken = [s.replace(counter, "") for s in long_run]
+            self.assertNotEqual(field70.evaluate(broken, context=131072, calibration=1)["verdict"], "pass")
         self.assertNotEqual(field70.evaluate(lines, calibration=2)["verdict"], "pass")
         late = lines.copy()
         late.append(late.pop(next(i for i,s in enumerate(late) if "route=v1_chat_completions_input" in s)))

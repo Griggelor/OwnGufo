@@ -68,6 +68,7 @@ def serve(port, scenario):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             assert body["temperature"] == 0 and body["max_tokens"] <= 256
             assert body["chat_template_kwargs"]["enable_thinking"] is False
+            assert body["reasoning_budget_tokens"] == 0
             n = self.server.count
             self.server.count += 1
             start = 100500 if n == 0 else 165500 + 1000*n

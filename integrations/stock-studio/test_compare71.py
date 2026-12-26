@@ -41,8 +41,12 @@ def response(data, generated=140):
 
 
 def serve(port, scenario):
-    assert sys.argv[4:] == ["--cache-ram-mib", "0"]
+    context = int(sys.argv[5])
+    assert context in (8192, 131072)
+    assert sys.argv[4:] == ["-c", str(context), "--cache-ram-mib", "0"]
     for line in run71():
+        if context == 131072:
+            line = line.replace("context=8192", "context=131072").replace("context_tokens=8192", "context_tokens=131072")
         if "event=adapter_input" in line:
             break
         if "event=memory " not in line and "event=memory_window" not in line:
@@ -83,6 +87,7 @@ def serve(port, scenario):
             body = json.loads(raw)
             assert body["stream"] is False and body["temperature"] == 0 and body["max_tokens"] == 320
             assert body["chat_template_kwargs"]["enable_thinking"] is False
+            assert body["reasoning_budget_tokens"] == 0
             if self.path == bridge.COUNT:
                 assert not self.server.sent
                 self.server.counted.append(raw)
@@ -97,6 +102,12 @@ def serve(port, scenario):
                 obj = response(raw)
                 if scenario == "corrupt":
                     obj["choices"][0]["message"]["content"] = "private"
+                if scenario == "cached":
+                    obj["usage"]["cached_tokens"] = 1
+                if scenario == "stale":
+                    obj["usage"]["gufo"]["prefill_tokens"] = 5999
+                if scenario == "missing":
+                    del obj["usage"]["gufo"]["prefill_tokens"]
                 sample("chat", 100750)
                 clock.ms = 101000
                 print("event=completed method=POST path=/v1/chat/completions status=200 outcome=completed "
@@ -111,7 +122,7 @@ def serve(port, scenario):
 
     sample("load", 100000)
     sample("ready", 100250)
-    args = SimpleNamespace(port=port, ctx_size=8192, chat_template_kwargs={"enable_thinking": False},
+    args = SimpleNamespace(port=port, ctx_size=context, chat_template_kwargs={"enable_thinking": False},
                            reasoning_budget=None)
     with http.server.HTTPServer(("127.0.0.1", 0), Native) as native, \
             bridge.StudioServer(args, os.environ["LLAMA_API_KEY"]) as adapter:
@@ -202,11 +213,11 @@ class Calibration(unittest.TestCase):
 
 
 class Comparison(unittest.TestCase):
-    def simulate(self, scenario):
+    def simulate(self, scenario, context=8192):
         port = free_port()
-        cmd = [sys.executable, "-B", "-u", Path(__file__).resolve(), "--serve", str(port), scenario]
+        cmd = [sys.executable, "-B", "-u", Path(__file__).resolve(), "--serve", str(port), scenario, "-c", str(context)]
         with patch.object(probe, "now_ms", side_effect=[101001,166001]):
-            result = probe.run(cmd, Path(__file__).resolve().parent, port, idle=.1, compare=True)
+            result = probe.run(cmd, Path(__file__).resolve().parent, port, idle=.1, compare=True, context=context)
         for private in ("secret", "private", "pid", "719406", "RUSH", "manifest", "Authorization"):
             self.assertNotIn(private, json.dumps(result, allow_nan=False))
         return result
@@ -221,6 +232,24 @@ class Comparison(unittest.TestCase):
         self.assertGreater(r["prepare_samples"], 0)
         self.assertEqual(r["calibration_requests"], len(r["comparison"]["counts"]))
         self.assertEqual(r["count_completions"], r["calibration_requests"] + 1)
+
+    def test_explicit_long_capacity_same_task(self):
+        r = self.simulate("ok", 131072)
+        self.assertEqual(r["verdict"], "pass", r)
+        self.assertEqual((r["requested_context"], r["context"], r["load"]["context_tokens"]), (131072,)*3)
+        self.assertEqual(r["comparison"]["target"], 6001)
+        self.assertEqual((r["comparison"]["fixture"], r["comparison"]["max_tokens"]), (1, 320))
+        row, = r["requests"]
+        self.assertEqual((row["cached_tokens"], row["prompt_tokens"], row["prefill_tokens"]), (0, 6001, 6001))
+
+    def test_long_http_counter_mismatch_or_missing(self):
+        for scenario in ("cached", "stale", "missing"):
+            with self.subTest(scenario=scenario):
+                r = self.simulate(scenario, 131072)
+                self.assertEqual(r["verdict"], "fail")
+                self.assertIn("usage_fresh", r["reasons"])
+                if scenario != "missing":
+                    self.assertIn("usage_mismatch", r["reasons"])
 
     def test_no_generation_on_stalled_count(self):
         r = self.simulate("stuck")

@@ -52,7 +52,7 @@ def payload(rows, tags):
         lines.append("RUSH " + marked)
     lines += ["Index tags: " + " ".join(TAGS[:tags]),
               "Report the eight RUSH rows only. Each line: crate route lot order. Spaces between numbers."]
-    return json.dumps(dict(model="gufo-nano", stream=False, max_tokens=LIMIT, temperature=0,
+    return json.dumps(dict(model="gufo-nano", stream=False, max_tokens=LIMIT, temperature=0, reasoning_budget_tokens=0,
                            messages=[dict(role="user", content="\n".join(lines))],
                            chat_template_kwargs={"enable_thinking": False})).encode()
 

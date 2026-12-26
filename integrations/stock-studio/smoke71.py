@@ -46,7 +46,7 @@ def user(content):
 
 
 def body(messages, limit=24, **options):
-    return json.dumps(dict(model="gufo-nano", messages=messages, temperature=0, max_tokens=limit,
+    return json.dumps(dict(model="gufo-nano", messages=messages, temperature=0, max_tokens=limit, reasoning_budget_tokens=0,
                            chat_template_kwargs={"enable_thinking": False}, **options)).encode()
 
 

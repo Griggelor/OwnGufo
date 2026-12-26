@@ -54,8 +54,8 @@ def exercise(folder):
     if (check.returncode, check.stdout.strip()) != ((0, b"G71 install OK") if valid else
                                                    (2, b"Abbruch matching_G71_required")):
         raise ValueError(f"Incorrect test launcher generation {check!r}")
-    for flag in ("--plus", "--compare-6001"):
-        extra = subprocess.run(probe+[flag, "--check-install"], capture_output=True, timeout=20)
+    for flags in (["--plus"], ["--compare-6001"], ["--compare-6001", "--long-context"]):
+        extra = subprocess.run(probe+flags+["--check-install"], capture_output=True, timeout=20, input=b"")
         if (extra.returncode, extra.stdout) != (check.returncode, check.stdout):
             raise ValueError(f"Field launcher generation mismatch {extra!r}")
     with tempfile.TemporaryDirectory(prefix="Gufo check ") as tmp:
@@ -78,6 +78,7 @@ def exercise(folder):
         for batch, code, message in (("Nano-Test.cmd", 2, b"Bitte Paket"),
                                      ("Nano-Plus.cmd", 2, b"Bitte Paket"),
                                      ("Nano-6001.cmd", 2, b"Bitte Paket"),
+                                     ("Nano-131k.cmd", 2, b"Bitte Paket"),
                                      ("Flash-Plan.cmd", 0, b"Flash dialog OK")):
             shutil.copyfile(folder/"Adapter"/batch, shell/batch)
             res = subprocess.run(["cmd.exe", "/d", "/c", str(shell/batch)], input=b"x\r\n", cwd=base,

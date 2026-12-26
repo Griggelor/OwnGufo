@@ -185,7 +185,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
     if calibration is not None:
         counts.update(calibration_requests=0, count_completions=0)
         expected["memory_plan"]["checkpoint_bytes"] = "off"
-        if context != 8192 or cancel_index is not None or live:
+        if context not in (8192, 131072) or cancel_index is not None or live:
             failed.add("comparison_mode")
     order = list(expected)
     seen = set()
@@ -218,8 +218,10 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
         if line.startswith("G71 input_tokens=") and chats:
             if calibration is not None and ("count" in chats[-1] or "forward" in chats[-1]):
                 failed.add("calibration_order")
-            chats[-1]["count"] = _counters(dict(re.findall(r"(\w+)=(\S+)", line)),
-                                           ("input_tokens",), ("count_ms",))
+            info = dict(re.findall(r"(\w+)=(\S+)", line))
+            if calibration is not None and _number(info, "context") != context:
+                failed.add("count_context")
+            chats[-1]["count"] = _counters(info, ("input_tokens",), ("count_ms",))
         if "event=" not in line:
             if "[ERROR]" in line:
                 failed.add("runtime_error")
@@ -280,6 +282,9 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             failed.add("placement_conflict")
         if event == "engine_capabilities":
             joint = f.get("joint_nano_plan")
+            for name in ("capacity_check", "hip_runtime_verified"):
+                if f.get(name) in ("0", "1"):
+                    counts[name] = f[name] == "1"
         if event == "nano_plan":
             if generation not in (70, 71) or plan or "nano_upload" in seen:
                 failed.add("plan_order")
@@ -314,6 +319,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                     failed.add("load_contract")
             elif generation == 71:
                 failed.add("loaded_mode")
+            if calibration is not None and load.get("context_tokens") != context:
+                failed.add("load_contract")
             if calibration is not None and f.get("disk_cache") != "off":
                 failed.add("disk_cache")
             counts["load"] = load
@@ -336,6 +343,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             seen.add(event)
             if not expected[event].items() <= f.items():
                 failed.add(event)
+            if event == "engine_contract":
+                counts["context"] = _number(f, "context")
             if event == "nano_upload":
                 for key in ("trunk_bytes", "mtp_bytes"):
                     counts[key] = _number(f, key)
@@ -368,7 +377,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                 missing.add("regular_stop")
             _request(f, chats[-1], counts, generation, missing, failed)
         if event == "chat_options":
-            if calibration is not None and (f.get("temperature") != "0@request" or f.get("enable_thinking") != "0"):
+            if calibration is not None and (f.get("temperature") != "0@request" or f.get("enable_thinking") != "0"
+                                            or f.get("reasoning_budget_tokens") != "0@request"):
                 failed.add("comparison_options")
             if not chats or "options" in chats[-1] or "forward" in chats[-1]:
                 failed.add("unexpected_options")
@@ -500,6 +510,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
         failed.add("joint_nano_plan")
     if generation == 71:
         # WeightLoader::kStaging + sizeof(int), pinned to 3eeeacf6 on Windows x64.
+        if not counts.get("capacity_check") or not counts.get("hip_runtime_verified"):
+            failed.add("engine_capabilities")
         if plan and counts["staging_bytes"] != (1 << 30) + 4:
             failed.add("staging_bytes")
         _gate("upload_gate", counts.get("total_bytes"), counts, failed, missing)
