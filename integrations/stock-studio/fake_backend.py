@@ -1,7 +1,10 @@
 """Synthetic child for lifecycle and HTTP tests. Never ship this file."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
+import socket
 import sys
+import threading
 import time
 
 def flag(key):
@@ -35,6 +38,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         assert not self.headers.get("Authorization")
+        if self.path == "/slots":
+            return self.send({"cancelled": self.server.cancelled.wait(timeout=2)})
         if self.path == "/ready":
             return self.send({"status": "ready", "model": "native"})
         if self.path == "/v1/models":
@@ -52,16 +57,77 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("seed") in (45, 46):
                 assert self.server.render == raw
                 return self.send({"input_tokens": 7381 if body["seed"] == 45 else -1})
+            if body.get("seed") == 74:
+                self.server.payload = raw
+                # The JSON parses, but the upstream transfer did not finish.
+                self.send_response(200)
+                self.send_header("Content-Length", "100")
+                self.end_headers()
+                self.wfile.write(b'{"input_tokens":42}')
+                return
             count = CONTEXT if body.get("seed") == 9 else 1191
             self.server.payload = raw
             return self.send({"input_tokens": count})
         if self.path == "/v1/chat/completions":
             assert self.server.payload == raw
+            if ALIAS == "gufo-nano" and CONTEXT == 8192 and body.get("max_tokens") == 96:
+                assert body["chat_template_kwargs"]["enable_thinking"] is False
+                assert not os.getenv("OWNGUFO_FIELD_TEST")
+                print("event=completed method=POST path=/v1/chat/completions status=200 outcome=completed "
+                      "generated_tokens=16 draft_rounds=4 draft_proposed=18 finish=stop", file=sys.stderr, flush=True)
+                text = body["messages"][0]["content"].splitlines()[-1]
+                return self.send({"choices": [{"message":{"role":"assistant", "content":text},
+                                               "finish_reason":"stop"}]})
             if body.get("seed") == 9:
                 return self.send({"bad": True}, 500)
             if body.get("seed") == 10:
                 return self.send({"error": {"code": "test_rejection"}}, 422)
             seed = body.get("seed")
+            if seed == 80:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(b"data: 1\n\n")
+                self.wfile.flush()
+                self.connection.settimeout(4)
+                try:
+                    if not self.connection.recv(1):
+                        self.server.cancelled.set()
+                except ConnectionError:
+                    self.server.cancelled.set()
+                return
+            if seed in (73, 74, 75, 76, 77, 79):
+                seen = self.server.seen
+                if seed in seen:
+                    seen.append(seed)
+                    return self.send({"error": "unexpected retry"}, 409)
+                seen.append(seed)
+                self.send_response(200)
+                if seed == 75:
+                    self.send_header("Content-Length", "50")
+                    self.end_headers()
+                    self.wfile.write(b'{"partial":true}')
+                    return
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("X-Request-ID", f"fake-{seed}")
+                if seed in (77, 79):
+                    self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                if seed in (77, 79):
+                    self.wfile.write(b"9\r\ndata: 1\n\n\r\n")  # missing zero chunk
+                    if seed == 79:
+                        for part in (b"da", b"ta: [DONE]\n", b"\n"):
+                            self.wfile.write(b"%x\r\n" % len(part) + part + b"\r\n")
+                    return
+                self.wfile.write(b'data: {"content":"data: [DONE]"}\n\n')
+                if seed == 76:
+                    self.wfile.write(b"data: [DONE]\r\n\r\n")
+                    self.wfile.flush()
+                    self.connection.shutdown(socket.SHUT_WR)
+                    os._exit(0)
+                return
+            if seed == 78:
+                return self.send(self.server.seen)
             if seed in (69, 70, 71, 72):
                 assert mode == "mtp"
                 if seed >= 71:
@@ -120,4 +186,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send({}, 404)
 
 
-ThreadingHTTPServer(("127.0.0.1", int(flag("--port"))), Handler).serve_forever()
+server = ThreadingHTTPServer(("127.0.0.1", int(flag("--port"))), Handler)
+server.seen = []
+server.cancelled = threading.Event()
+server.serve_forever()

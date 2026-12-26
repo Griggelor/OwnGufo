@@ -1,0 +1,247 @@
+"""One local, authenticated Nano check, via the installed Studio host."""
+import argparse
+import ctypes as c
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import subprocess
+import threading
+import time
+
+from adapter_config import identity, engine_home, NATIVE70
+from field70 import evaluate, CHAT
+from gufo_model import first_split, resolve
+from win_guard import child, owns_listener
+
+ADAPTER = Path(__file__).resolve().parents[1]
+HOST = "127.0.0.1"
+WORDS = "red blue green yellow orange silver black white purple brown pink gold violet grey cyan indigo"
+BODY = json.dumps(dict(model="gufo-nano", stream=False, max_tokens=96, temperature=0,
+                       messages=[dict(role="user", content="Copy this line exactly, without quotes or commentary:\n"+WORDS)],
+                       chat_template_kwargs={"enable_thinking": False})).encode()
+
+
+class Stop(Exception):
+    """Fixed diagnostic codes only."""
+
+
+def select_model():
+    from ctypes import wintypes as w
+
+    class Dialog(c.Structure):
+        _fields_ = [
+            ("size", w.DWORD), ("owner", w.HWND), ("instance", w.HINSTANCE),
+            ("filter", w.LPCWSTR), ("custom", w.LPWSTR), ("max_custom", w.DWORD),
+            ("index", w.DWORD), ("file", w.LPWSTR), ("limit", w.DWORD),
+            ("filetitle", w.LPWSTR), ("max_title", w.DWORD), ("directory", w.LPCWSTR),
+            ("title", w.LPCWSTR), ("flags", w.DWORD), ("offset", w.WORD),
+            ("extension", w.WORD), ("default", w.LPCWSTR), ("data", c.c_ssize_t),
+            ("hook", c.c_void_p), ("template", w.LPCWSTR), ("reserved", c.c_void_p),
+            ("dwReserved", w.DWORD), ("flagsEx", w.DWORD)]
+    if c.sizeof(Dialog) != 152:
+        raise Stop("dialog_layout")
+    api = c.WinDLL("comdlg32")
+    api.GetOpenFileNameW.argtypes = [c.POINTER(Dialog)]
+    api.GetOpenFileNameW.restype = w.BOOL
+    name = c.create_unicode_buffer(32768)
+    d = Dialog(size=c.sizeof(Dialog), file=c.cast(name, w.LPWSTR), limit=len(name),
+               title="G70 - Nano 95B UD-Q4_K_XL (Teil 1 von 2)",
+               filter="Nano 95B\0*Nano*00001-of-00002.gguf\0\0", index=1, flags=0x81808)
+    if api.GetOpenFileNameW(c.byref(d)):
+        return name.value
+    if api.CommDlgExtendedError():
+        raise Stop("dialog_error")
+    return None
+
+
+def command(model, port):
+    first, profile = first_split(model)
+    if profile.name != "gufo-nano":
+        raise Stop("nano_only")
+    parts = resolve(str(first), studio=True)
+    if parts.mode != "mtp":
+        raise Stop("mtp_required")
+    return [ADAPTER / "llama-server.exe", "-m", first, "--port", str(port),
+            "-c", "8192", "--parallel", "1", "--strict-vram", "--reasoning", "off"]
+
+
+def request(proc, port, key=None):
+    conn = http.client.HTTPConnection(HOST, port, timeout=120 if key else 2)
+    try:
+        conn.connect()
+        if not owns_listener(proc, port):
+            raise Stop("listener_owner")
+        # Never reconnect implicitly, follow redirects or retry a chat.
+        conn.auto_open = False
+        if key:
+            conn.request("POST", CHAT, BODY, {"Content-Type": "application/json",
+                                             "Authorization": "Bearer " + key})
+        else:
+            conn.request("GET", "/health")
+        response = conn.getresponse()
+        if not key and response.status == 503:
+            return False
+        if response.status != 200:
+            raise Stop("chat_http" if key else "health_http")
+        raw = response.read(65537)
+        if len(raw) > 65536 or (response.length is not None and response.length != 0):
+            raise Stop("response_size")
+        data = json.loads(raw)
+        if not key:
+            return data.get("status") == "ok"
+        choices = data["choices"]
+        if data.get("error") or len(choices) != 1 or choices[0]["finish_reason"] != "stop":
+            raise Stop("finish")
+        msg = choices[0]["message"]
+        if (msg.get("role") != "assistant" or msg.get("tool_calls")
+                or msg.get("reasoning_content") or msg.get("reasoning")
+                or " ".join(msg["content"].split()) != WORDS):
+            raise Stop("answer")
+        return True
+    finally:
+        conn.close()
+
+
+def now_ms():
+    return time.time_ns() // 1000000
+
+
+def exercise(proc, port, key, lines, ended, idle):
+    deadline = time.monotonic() + 390
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise Stop("startup")
+        try:
+            if request(proc, port):
+                break
+        except (OSError, http.client.HTTPException):
+            pass
+        time.sleep(.25)
+    else:
+        raise Stop("load_timeout")
+    print("Nano bereit. Pruefe eine Textantwort.", flush=True)
+    request(proc, port, key)
+    if not ended.wait(5):
+        raise Stop("missing_end")
+    lines.append(f"event=field_idle begin=1 unix_ms={now_ms()}")
+    print("Antwort korrekt. Messe den Leerlauf.", flush=True)
+    try:
+        proc.wait(timeout=idle)
+    except subprocess.TimeoutExpired:
+        pass
+    else:
+        raise Stop("idle_exit")
+    lines.append(f"event=field_idle end=1 unix_ms={now_ms()}")
+    proc.stdin.write(b"field-stop\n")
+    proc.stdin.close()
+    if proc.wait(timeout=10) != 0:
+        raise Stop("stop_error")
+
+
+def run(argv, folder, port, *, idle=65):
+    key = secrets.token_urlsafe(32)
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith(("GUFO_", "LLAMA_", "OWNGUFO_")) and k.upper() != "GPU_MAX_HW_QUEUES"}
+    env.update(LLAMA_API_KEY=key, OWNGUFO_FIELD_TEST="1")
+    ended = threading.Event()
+    lines, errors = [], set()
+
+    def pump(pipe):
+        size = 0
+        try:
+            with pipe:
+                while data := pipe.readline(65537):
+                    size += len(data)
+                    if len(data) > 65536 or size > 8 << 20 or len(lines) >= 20000:
+                        errors.add("log_overflow")
+                        continue
+                    line = data.decode("utf-8", "replace").strip()
+                    lines.append(line)
+                    if line.startswith("G70 event=chat_end "):
+                        ended.set()
+        except OSError:
+            errors.add("log_read")
+
+    try:
+        with child(argv, env, folder, capture=True) as proc:
+            reader = threading.Thread(target=pump, args=(proc.stdout,), daemon=True)
+            reader.start()
+            try:
+                exercise(proc, port, key, lines, ended, idle)
+            finally:
+                proc.stdin.close()
+    except Stop as exc:
+        errors.add(str(exc))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError,
+            http.client.HTTPException, subprocess.SubprocessError, RecursionError):
+        errors.add("transport_or_process")
+    finally:
+        if "reader" in locals() and reader.is_alive():
+            reader.join(4)
+            if reader.is_alive():
+                errors.add("log_drain")
+
+    report = evaluate(lines)
+    if (report.get("generation") != 70 or report["chats"] != 1 or
+            lines.count("G70 event=field_stopped") != 1 or
+            sum("event=memory_summary " in line for line in lines) != 1):
+        errors.add("incomplete_run")
+    if errors:
+        report.update(verdict="fail", reasons=sorted(errors.union(report["reasons"])))
+    for line in lines:
+        if "event=memory_preflight " in line:
+            for name in ("dedicated_free_bytes", "dxgi_local_free_bytes", "ram_free_bytes",
+                         "commit_free_bytes", "gpu_required_bytes", "host_required_bytes", "gpu_est_context_limit"):
+                if m := re.search(rf"\b{name}=([0-9]{{1,20}})(?:\s|$)", line):
+                    report[name] = int(m[1])
+            if m := re.search(r"\breason=([a-z_,]+)(?:\s|$)", line):
+                report["preflight"] = [s for s in m[1].split(",") if re.fullmatch(
+                    r"(?:dedicated|dxgi_local|ram|commit)_(?:unknown|low)|unknown_plan|within_estimate", s)]
+        if "event=completed " in line and "path="+CHAT+" " in line:
+            for name in ("ttft_ms", "prefill_tps", "decode_tps", "draft_accepted", "acceptance_pct", "prompt_tokens"):
+                if m := re.search(rf"\b{name}=([0-9]{{1,12}}(?:\.[0-9]{{1,9}})?)(?:\s|$)", line):
+                    report[name] = float(m[1])
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    arg = parser.add_mutually_exclusive_group()
+    arg.add_argument("--model")
+    arg.add_argument("--check-install", action="store_true")
+    args = parser.parse_args()
+    if os.name != "nt" or not (ADAPTER / "llama-server.exe").is_file() or identity(engine_home(ADAPTER))[0] != NATIVE70:
+        raise Stop("matching_G70_required")
+    if args.check_install:
+        print("G70 install OK")
+        return 0
+    model = args.model or select_model()
+    if not model:
+        return 0
+    with socket.socket() as sock:
+        sock.bind((HOST, 0))
+        port = sock.getsockname()[1]
+    argv = command(model, port)
+    name = time.strftime("Nano-G70-%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
+    with (ADAPTER / name).open("x", encoding="utf-8") as output:
+        print("Starte G70 mit 8192 Positionen und MTP. Bitte 65 Sekunden Leerlauf abwarten.", flush=True)
+        report = run(argv, ADAPTER, port)
+        json.dump(report, output, indent=2, allow_nan=False)
+    print(report["verdict"].upper(), name, *report.get("preflight", ()), *report["reasons"])
+    return 0 if report["verdict"] == "pass" else 1
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Stop as exc:
+        print("Abbruch", exc)
+    except (ValueError, OSError):
+        print("Bitte Paket, Schreibrechte, Nano-Splits, MTP und BF16-Projektor pruefen.")
+    except KeyboardInterrupt:
+        print("Test abgebrochen.")
+    raise SystemExit(2)

@@ -34,10 +34,17 @@ def child_cpu_seconds(process):
 
 
 @contextlib.contextmanager
-def child(argv, env=None, cwd=None):
+def child(argv, env=None, cwd=None, *, capture=False):
     """Start argv, inherit output, and stop the process tree when the owner exits."""
+    pipes = {}
+    if capture:
+        pipes = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    elif os.environ.get("OWNGUFO_FIELD_TEST") == "1":
+        # Keep the control pipe private to the adapter. Explicitly duplicate
+        # its output handles for the nested Windows child.
+        pipes = dict(stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr)
     if os.name != "nt":
-        process = subprocess.Popen(argv, env=env, cwd=cwd, start_new_session=True)
+        process = subprocess.Popen(argv, env=env, cwd=cwd, start_new_session=True, **pipes)
         try:
             yield process
         finally:
@@ -94,7 +101,7 @@ def child(argv, env=None, cwd=None):
         if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
             raise ctypes.WinError(ctypes.get_last_error())
         # Popen closes the primary thread handle, so resume through NtResumeProcess.
-        process = subprocess.Popen(argv, env=env, cwd=cwd, creationflags=0x00000004)
+        process = subprocess.Popen(argv, env=env, cwd=cwd, creationflags=0x00000004, **pipes)
         if not kernel.AssignProcessToJobObject(job, wintypes.HANDLE(int(process._handle))):
             raise ctypes.WinError(ctypes.get_last_error())
         status = ntdll.NtResumeProcess(wintypes.HANDLE(int(process._handle)))

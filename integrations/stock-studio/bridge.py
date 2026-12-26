@@ -22,7 +22,7 @@ from adapter_config import (EFFORTS, engine_home, identity, memory_options,
                             request_settings, safe_build, queue_policy, verify_version, FIXED_LABEL, EngineMismatch)
 from memory_watch import monitor
 from policy67 import configure
-from adapter_config import PINNED, NATIVES, NATIVE69
+from adapter_config import PINNED, NATIVES, COUNTED, NATIVE70
 from budget67 import plan67, require67
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
@@ -33,7 +33,7 @@ LIMIT = 128 * 1024 * 1024
 GETS = {"/props", "/slots", "/v1/slots", "/models", "/v1/models", "/ready"}
 POSTS = {CHAT, COUNT, "/apply-template", "/tokenize", "/completion",
          "/v1/completions", "/v1/responses", "/v1/responses/input_tokens"}
-HELP = """Gufo Studio adapter G69 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
+HELP = """Gufo Studio adapter G70 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
 -m, --model FILE             first split
 -c, --ctx-size N             total context (0 selects 262144)
 --port PORT                  Studio loopback port
@@ -63,11 +63,11 @@ HELP = """Gufo Studio adapter G69 for Nano, Flash-Next and Qwen4 GGUF (one GPU a
 --direct                     native Gufo control, port 8091 by default
 --version                    show adapter version
 """
-VERSION = "version: Gufo Studio G69, MTP, DFlash2 and vision"
+VERSION = "version: Gufo Studio G70, MTP, DFlash2 and vision"
 
 
 def note(message):
-    print("G69 " + message, file=sys.stderr, flush=True)
+    print("G70 " + message, file=sys.stderr, flush=True)
 
 
 def parse(argv, *, require_model=False):
@@ -261,6 +261,9 @@ def request_json(service, path, body=None, timeout=2, limit=1024 * 1024):
         data = res.read(limit + 1)
         if len(data) > limit:
             raise ValueError("Oversized metadata")
+        # A bounded read accepts premature EOF even if the remaining JSON parses.
+        if res.length:
+            raise http.client.IncompleteRead(b"", res.length)
         return res.status, json.loads(data, object_pairs_hook=unique)
     finally:
         conn.close()
@@ -312,20 +315,52 @@ def ready(service):
 
 
 def watch_cancel(sock, upstream, done):
-    # Release the generation even while the first SSE event is pending.
+    # A reset can raise instead of returning EOF, including during prefill.
     try:
         while not done.is_set():
             if select.select([sock], [], [], 0.15)[0]:
                 if not sock.recv(1, socket.MSG_PEEK):
-                    upstream.shutdown(socket.SHUT_RDWR)
                     break
                 done.wait(0.1)
-    except OSError:
+    except (OSError, ValueError):
         pass
+    if not done.is_set():
+        try:
+            upstream.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+CHAT_ENDINGS = tuple(b"data:" + space + b"[DONE]" + newline * 2
+                     for space in (b" ", b"") for newline in (b"\n", b"\r\n"))
+
+
+def relay_chunks(res, chat_stream):
+    # Some SSE consumers stop at [DONE] before checking HTTP framing. Hold
+    # only a possible terminal event until EOF, even across arbitrary reads.
+    pending = b""
+    tail = b"\n\n"
+    while chunk := res.read1(65536):
+        if chat_stream:
+            tail = (tail + chunk)[-32:]
+            chunk = pending + chunk
+            pending = b""
+            start = tail.rfind(b"d")
+            if start >= 0 and tail[:start].endswith((b"\n\n", b"\n\r\n")):
+                candidate = tail[start:]
+                if any(end.startswith(candidate) for end in CHAT_ENDINGS):
+                    pending = candidate
+                    chunk = chunk[:-len(pending)]
+        if chunk:
+            yield chunk
+    if res.length or (chat_stream and pending not in CHAT_ENDINGS):
+        raise http.client.IncompleteRead(b"", res.length)
+    if pending:
+        yield pending
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG69"
+    server_version = "GufoStudioG70"
     protocol_version = "HTTP/1.1"
     pair = None
 
@@ -380,6 +415,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Connection", "close" if self.close_connection else "keep-alive")
+        self.started = True
         self.end_headers()
         self.wfile.write(data)
 
@@ -490,15 +526,32 @@ class Handler(BaseHTTPRequestHandler):
             conn.request(self.command, self.path, payload,
                          {"Content-Type": "application/json", "Connection": "close"})
             res = conn.getresponse()
+            mime = res.getheader("Content-Type", "").partition(";")[0].strip().lower()
+            # Gufo chat streams end with a complete SSE event. Keep HTTP framing
+            # open until both that event and the upstream transfer are complete.
+            chat_stream = path == CHAT and res.status == 200 and mime == "text/event-stream"
+            chunked = chat_stream or res.chunked
             self.send_response(res.status)
-            for name in ("Content-Type", "X-Request-ID", "Retry-After", "Cache-Control", "Content-Length"):
+            for name in ("Content-Type", "X-Request-ID", "Retry-After", "Cache-Control"):
                 if res.getheader(name) is not None:
                     self.send_header(name, res.getheader(name))
+            if chunked:
+                self.send_header("Transfer-Encoding", "chunked")
+            elif res.length is not None:
+                self.send_header("Content-Length", str(res.length))
             self.send_header("Connection", "close")
             self.started = True
             self.end_headers()
-            while chunk := res.read1(65536):
-                self.wfile.write(chunk)
+            for chunk in relay_chunks(res, chat_stream):
+                if chunked:
+                    self.wfile.write(b"%x\r\n" % len(chunk) + chunk + b"\r\n")
+                else:
+                    self.wfile.write(chunk)
+            if chunked:
+                self.wfile.write(b"0\r\n\r\n")
+        except http.client.IncompleteRead:
+            note("event=adapter_incomplete")
+            raise
         finally:
             stop.set()
             conn.close()
@@ -510,8 +563,6 @@ class Handler(BaseHTTPRequestHandler):
         self.started = False
         try:
             self.handle_one()
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            return
         except (OSError, http.client.HTTPException, ValueError, AttributeError):
             if not self.started:
                 self.fail(502, "backend_error", "Gufo connection failed. Check the engine log.")
@@ -522,6 +573,14 @@ class Handler(BaseHTTPRequestHandler):
 class StudioServer(ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = True
+
+    def drain_post(self, timeout=2):
+        # Daemon handlers would otherwise die with the adapter even when
+        # the engine already delivered the complete final POST.
+        if self.busy.acquire(timeout=timeout):
+            self.busy.release()
+        else:
+            note("event=adapter_drain_timeout")
 
     def server_bind(self):
         if os.name == "nt":
@@ -542,11 +601,26 @@ class StudioServer(ThreadingHTTPServer):
         super().__init__((HOST, args.port), Handler)
 
 
-def wait_guarded(proc, watch):
+def wait_guarded(proc, watch, *, field=False):
+    stopping = threading.Event()
+    requested = False
+    if field:
+        def control():
+            nonlocal requested
+            try:
+                requested = sys.stdin.buffer.readline(32) == b"field-stop\n"
+            finally:
+                stopping.set()
+        threading.Thread(target=control, daemon=True).start()
     # Exit the Job context even if the sampler's first termination request failed.
     while proc.poll() is None:
         if watch.unhealthy():
             raise EngineMismatch("Windows memory guard unavailable or tripped. Closing child job.")
+        if stopping.is_set():
+            if not requested or proc.poll() is not None:
+                return 1
+            note("event=field_stopped")
+            return 0
         watch.failed.wait(0.25)
     return proc.returncode or (1 if watch.failed.is_set() else 0)
 
@@ -576,7 +650,7 @@ def run_studio(args, key, build, env, home):
                             watch.phase("ready")
                             server.live.set()
                             note(f"ready context={args.ctx_size} session=1 vision=on draft={args.draft_mode}")
-                            return wait_guarded(proc, watch)
+                            return wait_guarded(proc, watch, field=os.environ.get("OWNGUFO_FIELD_TEST") == "1")
                     except (OSError, http.client.HTTPException, ValueError, AttributeError):
                         pass
                     if time.monotonic() > deadline:
@@ -586,6 +660,8 @@ def run_studio(args, key, build, env, home):
             finally:
                 server.live.clear()
                 server.shutdown()
+                if proc.poll() is not None:
+                    server.drain_post()
 
 
 def main(argv, home, direct=False):
@@ -626,8 +702,8 @@ def main(argv, home, direct=False):
     args.engine_label = label
     args.memory_guard = label in PINNED
     note(f"event=engine_capabilities strict_allocator={int(label in NATIVES)} "
-         f"nano_wait_check={int(label == NATIVE69)} qwen_need={int(label == NATIVE69)} "
-         f"attention_update={int(label in PINNED)}")
+         f"nano_wait_check={int(label in COUNTED)} qwen_need={int(label in COUNTED)} "
+         f"attention_update={int(label in PINNED)} joint_nano_plan={int(label == NATIVE70)}")
     if args.memory_guard:
         note("event=memory_guard ram_floor_mib=8192 commit_floor_mib=8192 shared_stop_mib=4096")
     args.prepared_ids = label == "OwnGufo-G64"
@@ -648,7 +724,7 @@ def main(argv, home, direct=False):
         env["OWNGUFO_STRICT_VRAM"] = "1"
     note(queue_policy(label, parts.profile.name, parts.mode, args.nano_queues, env))
     if label == "Gufo-v0.45.0" and parts.profile.name == "gufo-nano" and args.nano_queues == "auto":
-        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G69 engine or 0.44.0.")
+        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G70 engine or 0.44.0.")
     def build(port):
         cmd = command(exe, parts, port, args.alias, args.ctx_size)
         if label in ("Gufo-v0.45.0", FIXED_LABEL, *PINNED):

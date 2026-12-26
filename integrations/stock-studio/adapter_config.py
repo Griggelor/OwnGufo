@@ -7,10 +7,13 @@ import re
 STOCK67 = "Gufo-ci-db9b741c"
 NATIVE68 = "OwnGufo-G68-db9b741c"
 NATIVE69 = "OwnGufo-G69-fbb2a8cb"
-NATIVES = (NATIVE68, NATIVE69)
+NATIVE70 = "OwnGufo-G70-cb2674bb"
+COUNTED = (NATIVE69, NATIVE70)
+NATIVES = (NATIVE68, *COUNTED)
 PINNED = (STOCK67, *NATIVES)
 NATIVE_MARKERS = (b"OWNGUFO_STRICT_VRAM", b"event=nano_upload", b"event=strict_vram")
 WAVE69 = (b"event=gpu_wait_gave_up:", b"event=qwen_plan")
+WAVE70 = (b"event=nano_plan", b"Strict VRAM refused combined Nano MTP plan")
 STOCK_SHA = "6043a0498399fb8598be19f737b3fa43b45bbbe6f7170c997ef44885ae0e4910"
 # Native assembly writes the verified native hash beside the adapter, never in the exchangeable engine folder.
 def native_hash():
@@ -53,14 +56,17 @@ def identity(home):
                 with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as binary:
                     marker = binary.find(b"OWNGUFO_STRICT_VRAM") >= 0
                     if marker and digest != native_hash():
-                        raise ValueError("Unmatched G68/G69 engine. Restore the matching adapter and gufo folders.")
+                        raise ValueError("Unmatched G68/G69/G70 engine. Restore the matching adapter and gufo folders.")
                     if marker:
                         if not all(binary.find(x) >= 0 for x in NATIVE_MARKERS):
                             raise ValueError("Incomplete strict allocator markers")
                         extra = sum(binary.find(x) >= 0 for x in WAVE69)
                         if extra not in (0, len(WAVE69)):
                             raise ValueError("Incomplete G69 engine markers")
-                        label = NATIVE69 if extra else NATIVE68
+                        joint = sum(binary.find(x) >= 0 for x in WAVE70)
+                        if joint and (not extra or joint != len(WAVE70)):
+                            raise ValueError("Incomplete G70 engine markers")
+                        label = NATIVE70 if joint else NATIVE69 if extra else NATIVE68
     return label, digest
 
 
@@ -130,7 +136,7 @@ def safe_build(props):
 
 def queue_policy(label, profile, draft, choice, env):
     """Only modify the private child env, never guess from a version string."""
-    tag, fix = {STOCK67: ("fixed","present"), NATIVE68: ("fixed","present"), NATIVE69: ("fixed","present"), FIXED_LABEL: ("fixed","present"), "Gufo-v0.45.0": ("stock45","absent"),
+    tag, fix = {**dict.fromkeys((*PINNED, FIXED_LABEL), ("fixed","present")), "Gufo-v0.45.0": ("stock45","absent"),
                 "Gufo-v0.44.0": ("stock44","absent"), "OwnGufo-G64": ("g64","unknown")
                 }.get(label, ("external","unknown"))
     key = "GPU_MAX_HW_QUEUES"

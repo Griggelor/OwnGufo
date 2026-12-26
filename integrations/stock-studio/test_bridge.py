@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import bridge as b
 import gufo_model as g
@@ -41,7 +41,7 @@ def fetch(port, path, body=None, headers=AUTH):
 
 
 @contextmanager
-def launch(direct=False, via_env=False, profile=g.PROFILES[0]):
+def launch(direct=False, via_env=False, profile=g.PROFILES[0], exiting=False):
     packed = os.environ.get("TEST_G63_PACKED")
     with tempfile.TemporaryDirectory(prefix="G63 local ") as tmp:
         base = Path(tmp)
@@ -65,9 +65,22 @@ def launch(direct=False, via_env=False, profile=g.PROFILES[0]):
             # Exercise the actual process manager with a synthetic child on Linux and Windows.
             (base / "gufo.exe").touch()
             code = ("import sys,pathlib; sys.path.insert(0,sys.argv[1]); import bridge as b;"
-                    "orig=b.command; b.command=lambda *a:[sys.executable,sys.argv[2]]+orig(*a)[1:];"
-                    "\ntry: sys.exit(b.main(sys.argv[4:],pathlib.Path(sys.argv[3])))"
-                    "\nexcept KeyboardInterrupt: sys.exit(130)")
+                    "orig=b.command; b.command=lambda *a:[sys.executable,sys.argv[2]]+orig(*a)[1:];")
+            if exiting:
+                # Delay the final downstream write beyond serve_forever's poll interval.
+                # The packaged Windows probe runs unmodified against the same exiting child.
+                code += """
+read1 = b.http.client.HTTPResponse.read1
+def slow_read(res, size):
+    data = read1(res, size)
+    if res.getheader("X-Request-ID") == "fake-76" and data and not getattr(res, "held", False):
+        res.held = True
+        b.time.sleep(1)
+    return data
+b.http.client.HTTPResponse.read1 = slow_read
+"""
+            code += ("\ntry: sys.exit(b.main(sys.argv[4:],pathlib.Path(sys.argv[3])))"
+                     "\nexcept KeyboardInterrupt: sys.exit(130)")
             cmd = [sys.executable, "-c", code, str(HERE), str(HERE / "fake_backend.py"), str(base)]
             if direct:
                 cmd.append("--direct")
@@ -106,11 +119,14 @@ def launch(direct=False, via_env=False, profile=g.PROFILES[0]):
             else:
                 raise AssertionError("Startup timeout")
             yield port
+            if exiting and proc.wait(timeout=8) != 0:
+                raise AssertionError(f"Unexpected exit {proc.returncode}")
         finally:
-            if os.name == "nt":
-                proc.kill()
-            else:
-                proc.send_signal(__import__("signal").SIGINT)
+            if proc.poll() is None:
+                if os.name == "nt":
+                    proc.kill()
+                else:
+                    proc.send_signal(__import__("signal").SIGINT)
             proc.wait(timeout=10)
         for _ in range(100):
             with socket.socket() as sock:
@@ -236,6 +252,77 @@ class BridgeTests(unittest.TestCase):
                     status, raw = fetch(port, b.CHAT, next_body)
                     self.assertEqual(status, 200)
                     self.assertEqual(json.loads(raw), next_body)
+
+    def test_incomplete_responses(self):
+        with launch() as port:
+            for seed in (73, 75, 77):
+                with self.subTest(seed=seed), self.assertRaises(http.client.IncompleteRead):
+                    fetch(port, b.CHAT, dict(BODY, seed=seed, stream=seed != 75))
+            with self.assertRaises(http.client.IncompleteRead) as broken:
+                fetch(port, b.CHAT, dict(BODY, seed=79, stream=True))
+            self.assertEqual(broken.exception.partial, b"data: 1\n\n")
+            with self.subTest(seed=74):
+                self.assertEqual(fetch(port, b.CHAT, dict(BODY, seed=74))[0], 502)
+            status, data = fetch(port, b.CHAT, dict(BODY, seed=78))
+            self.assertEqual((status, json.loads(data)), (200, [73, 75, 77, 79]))
+
+    def test_final_stream_survives_engine_exit(self):
+        with launch(exiting=True) as port:
+            response = fetch(port, b.CHAT, dict(BODY, seed=76, stream=True))
+            self.assertEqual(response, (200, b'data: {"content":"data: [DONE]"}\n\ndata: [DONE]\r\n\r\n'))
+
+    def test_stream_boundaries(self):
+        for newline in (b"\n", b"\r\n"):
+            event = b"data: 1" + newline * 2
+            end = b"data: [DONE]" + newline * 2
+            wire = event + end
+            for cut in range(1, len(wire)):
+                res = Mock(length=None)
+                res.read1.side_effect = [wire[:cut], wire[cut:], b""]
+                chunks = list(b.relay_chunks(res, True))
+                self.assertEqual(chunks[-1], end)
+                self.assertEqual(b"".join(chunks), wire)
+            res = Mock(length=None)
+            res.read1.side_effect = [wire[:-1], b""]
+            with self.assertRaises(http.client.IncompleteRead):
+                list(b.relay_chunks(res, True))
+            # Other protocols (e.g. Responses) have their own final events.
+            res.read1.side_effect = [event, b""]
+            self.assertEqual(list(b.relay_chunks(res, False)), [event])
+
+    def test_post_drain_timeout(self):
+        with b.StudioServer(type("Args", (), {"port": 0}), TOKEN) as server:
+            server.busy.acquire()
+            with patch.object(b, "note") as log:
+                server.drain_post(timeout=0)
+                log.assert_called_once_with("event=adapter_drain_timeout")
+            self.assertFalse(server.busy.acquire(blocking=False))
+            server.busy.release()
+            server.drain_post(timeout=0)
+            self.assertTrue(server.busy.acquire(blocking=False))
+
+    def test_cancel_reaches_idle_stream(self):
+        with launch() as port:
+            conn = http.client.HTTPConnection(b.HOST, port, timeout=5)
+            try:
+                conn.request("POST", b.CHAT, b.encode(dict(BODY, seed=80, stream=True)), AUTH)
+                with conn.getresponse() as res:
+                    self.assertEqual(res.read(9), b"data: 1\n\n")
+            finally:
+                conn.close()
+            # The child has no more output. Cancellation must reach its socket
+            # without a new token or an attempted write to the Studio client.
+            self.assertEqual(json.loads(fetch(port, "/slots")[1]), {"cancelled": True})
+            self.assertEqual(json.loads(fetch(port, b.CHAT, BODY)[1]), BODY)
+
+    def test_cancel_during_prefill(self):
+        for result in (b"", ConnectionResetError()):
+            with self.subTest(result=result), patch.object(b.select, "select") as select:
+                client, upstream = Mock(), Mock()
+                client.recv.side_effect = [result]
+                select.return_value = ([client], [], [])
+                b.watch_cancel(client, upstream, b.threading.Event())
+                upstream.shutdown.assert_called_once_with(socket.SHUT_RDWR)
 
     def test_cpu_intervals(self):
         from unittest.mock import patch

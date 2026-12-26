@@ -40,6 +40,7 @@ def summarize(lines):
     model_needs = []
     gpu_wait_gave_up = chat_failures = pending = 0
     incomplete = False
+    transport_errors = 0
     cpu = []
     short = prepared = count_only = 0
     memory, plans, options = {}, [], []
@@ -63,7 +64,9 @@ def summarize(lines):
         pairs = re.findall(r"(?:^|\s)([a-z_]+)=(\S*)", line)
         f = dict(pairs)
         event = f.get("event")
-        if any(k == "event" and v in ("gpu_wait_gave_up:", "gpu_wait_gave_up") for k, v in pairs):
+        if event in ("adapter_incomplete", "adapter_drain_timeout"):
+            transport_errors += 1
+        elif any(k == "event" and v in ("gpu_wait_gave_up:", "gpu_wait_gave_up") for k, v in pairs):
             # Nano emits no request identifier. A step may affect several
             # requests. Never attach the fault to an adjacent HTTP line.
             gpu_wait_gave_up += 1
@@ -90,20 +93,20 @@ def summarize(lines):
                 tag = ("min_" if minimize else "max_") + key
                 bucket[tag] = (min if minimize else max)(v, bucket.get(tag,v))
         elif event == "engine_capabilities":
-            safety.append(dict(event=event, **counters(f, "strict_allocator nano_wait_check qwen_need attention_update")))
-        elif event in ("memory_preflight","qwen_plan","nano_upload","placement_request","strict_vram",
+            safety.append(dict(event=event, **counters(f, "strict_allocator nano_wait_check qwen_need attention_update joint_nano_plan")))
+        elif event in ("memory_preflight","qwen_plan","nano_plan","nano_upload","placement_request","strict_vram",
                        "memory_guard","memory_stop","side_stream","backing_host_pages"):
-            row = counters(f, "trunk_bytes mtp_bytes gpu_bytes host_bytes bytes status hip_free hip_dedicated_free local_free "
+            row = counters(f, "trunk_bytes mtp_bytes other_bytes staging_bytes total_bytes gpu_bytes host_bytes bytes status hip_free hip_dedicated_free local_free "
                            "usable host_free segment_bytes strict verified_switch offline stream "
                            "dedicated_free_bytes dxgi_local_free_bytes ram_free_bytes commit_free_bytes "
                            "gpu_required_bytes host_required_bytes gpu_est_context_limit ram_floor_mib commit_floor_mib shared_stop_mib")
             for key, allowed in (
                 ("allocator", ("device",)), ("result", ("pass","blocked","device","allow","deny","failed")),
-                ("phase", ("qwen_plan","load","ready","prepare","chat","idle","direct","weight_plan","weights","pages",
+                ("phase", ("qwen_plan","nano_plan","load","ready","prepare","chat","idle","direct","weight_plan","weights","pages",
                            "snapshot","device","AllocateManaged","AllocateDevice","AllocateDeviceOrManaged")),
                 ("mode", ("auto","stream","resident")),
                 ("reason", ("host_unknown","gpu_unknown","device","ram","commit","shared","monitor",
-                            "host","drafter_size","overflow","invalid_plan","unknown","within_estimate","unknown_plan"))):
+                            "host","drafter_size","overflow","incomplete","invalid_plan","unknown","within_estimate","unknown_plan"))):
                 if f.get(key) in allowed:
                     row[key] = f[key]
             if f.get("concurrent") in ("true", "false", "false:"):
@@ -117,7 +120,7 @@ def summarize(lines):
                 placement_evidence.add("resident")
             safety.append(dict(event=event, **row))
         elif event == "memory_plan":
-            plan = counters(f, "context slots checkpoint_bytes reserve_bytes target_kv_index_gib speculative_region_gib flash_hold weights_bytes draft_bytes vision_bytes files_bytes gpu_est_bytes gpu_reserve_bytes qwen_size_match offline_only field64_size_match field64_load_mib field64_kv_adjusted_bytes field64_target_kv_delta_bytes field64_delta_is_saving")
+            plan = counters(f, "context slots checkpoint_bytes reserve_bytes target_kv_index_gib speculative_region_gib flash_hold weights_bytes draft_bytes vision_bytes files_bytes gpu_est_bytes gpu_reserve_bytes qwen_size_match offline_only ngram_encoded_bytes ngram_rows ngram_row_dim ngram_row_bytes ngram_ggml_type ngram_required_rows weights_excluding_ngram_bytes ngram_host_if_resident_bytes field64_size_match field64_load_mib field64_kv_adjusted_bytes field64_target_kv_delta_bytes field64_delta_is_saving")
             if f.get("checkpoint_bytes") == "off":
                 plan["checkpoint_bytes"] = "off"
             if f.get("draft") in ("mtp","dflash2"):
@@ -208,9 +211,9 @@ def summarize(lines):
             chats.append(row)
     guard_failed = any(row["event"] == "memory_stop" or row.get("result") in ("blocked", "deny", "failed")
                        for row in safety)
-    status = ("failed" if gpu_wait_gave_up or chat_failures or guard_failed else
+    status = ("failed" if gpu_wait_gave_up or chat_failures or guard_failed or transport_errors else
               "incomplete" if incomplete or pending else "completed" if chats else "unknown")
-    result = dict(model_needs=model_needs, gpu_wait_gave_up=gpu_wait_gave_up,
+    result = dict(transport_errors=transport_errors, model_needs=model_needs, gpu_wait_gave_up=gpu_wait_gave_up,
                   chat_failures=chat_failures, chat_run_status=status,
                   safety=safety, placements=placements, cpu=cpu, http_errors=errors, chats=chats, speed_lines=short,
                   prepared_counts=prepared, stock_counts=count_only, expert_intervals=len(stats),

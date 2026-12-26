@@ -11,6 +11,7 @@ from copy import copy
 from uuid import UUID
 
 from adapter_config import plan
+from flash70 import offline_flash
 from memory_watch import _Host, _try, _bind, _Value
 
 MIB = 1 << 20
@@ -18,11 +19,17 @@ GPU_RESERVE = 4096 * MIB
 HOST_RESERVE = 8192 * MIB
 
 
-def _estimate(parts, context):
+def _splits(parts):
     count = int(parts.profile.first[-10:-5])
     paths = [parts.model] + [
         parts.model.with_name(parts.profile.first.replace("-00001-", f"-{i:05d}-"))
         for i in range(2, count + 1)]
+    return paths
+
+
+def _estimate(parts, context):
+    paths = _splits(parts)
+    count = len(paths)
     try:
         sizes = [p.stat().st_size for p in (*paths, parts.draft, parts.mmproj)]
     except OSError:
@@ -75,7 +82,18 @@ def _format(fields):
 def plan67(args, parts):
     offline = copy(args)
     offline.allow_flash_next = False
-    return plan(offline, parts) + " " + _format(_estimate(parts, args.ctx_size))
+    fields = _estimate(parts, args.ctx_size)
+    if fields.get("offline_only") and args.memory_plan:
+        paths = _splits(parts)
+        table = offline_flash(paths)
+        fields.update(table)
+        ngram = table["ngram_encoded_bytes"]
+        # The table is already inside the splits. Show two separate
+        # accounting scenarios, neither admits an engine launch.
+        if ngram:
+            fields["weights_excluding_ngram_bytes"] = fields["weights_bytes"] - ngram
+            fields["ngram_host_if_resident_bytes"] = ngram
+    return plan(offline, parts) + " " + _format(fields)
 
 
 _U, _P = c.c_uint32, c.c_void_p
