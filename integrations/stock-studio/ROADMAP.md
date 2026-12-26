@@ -14,7 +14,7 @@
 | Windows-Ladezeit | HIP 10.2.0 mit Compiler 10.1.0, neue Fehlerdiagnose, aktuelle RAM- und Commit-Grenzen | `load.elapsed_ms` separat von erster Antwort und Decode betrachten. Bei einer Abweichung denselben Quellstand nur mit getauschter, neu gebundener Laufzeit messen. G70 bleibt die Rückfallversion. |
 | Qwen4 | Q4 MTP und mit G71 auch DFlash2, Q8 DFlash2 nur bei 8.192 Plätzen im strikten Testprofil | Neue Zweige ausdrücklich anfordern. Für jedes Profil getrennt Plan und gemessene Höchstwerte aufnehmen. Keine Ausweitung allein wegen eines rechnerisch passenden Plans. |
 | Flash Next | Ausschließlich Offline-Bestandsaufnahme mit Q5_0, N-Gramm-Zeilen, Promotion, Host- und Gerätebedarf nach Phasen | Es fehlen gleichzeitige Höchstwerte, echte Pfadwahl, Cache- und Rückfallverhalten. Vor einer Entscheidung über GPU-Tests Ablehnung vor der jeweiligen Zuteilung bei knapper Reserve nachweisen. |
-| Aktualisierungen | Gufo 3eeeacf6, Laufzeitversuch #2604 und gezielte Übernahme von #2615 | Nach Integration upstream die eigenen Anpassungen mit dem tatsächlich gemergten Code abgleichen. Doppelte Schutz- und Zähllogik entfernen, Grenzen und Gegenproben bewahren. |
+| Aktualisierungen | Gufo 3eeeacf6, Laufzeitversuch #2604 und gezielte Übernahme von #2615 | Die vier Launcher-Dateien aus #2615 stimmen mit f40167f8 überein. Beim nächsten Basiswechsel deren Übernahme entfernen und die strengere lokale Cache-Grenze beibehalten. #2604 weiter verfolgen. |
 
 ### Nach den ersten Messungen
 

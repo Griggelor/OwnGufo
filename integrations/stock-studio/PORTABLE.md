@@ -2,6 +2,22 @@
 
 Die historische [G64-Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) erzeugt das vollständige ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G71 · 26.12.2026 · Windows-Commit und Kontextwachstum
+
+**[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/51993603846/artifacts/17928908792)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/51993603846) · [Native Engine](https://github.com/Griggelor/OwnGufo/actions/runs/51985145305) · [Anleitung](README.md) · [Details](G71.md)
+
+Die GitHub-Hülle enthält genau `OwnGufo-Windows-x64.zip`. Das separat übergebene `OwnGufo-G71-StrictVRAM-Windows-x64.zip` enthält dieselben 146.452.798 Bytes. Nach dem Entpacken liegen `Adapter` und `gufo` nebeneinander. Studio auf `Adapter` zeigen lassen. Für die Abnahme zuerst `Adapter/Nano-Plus.cmd` verwenden und den ersten Nano-Teil auswählen. G70 in einem eigenen Ordner behalten. Flash Next ausschließlich mit `Flash-Plan.cmd`.
+
+| Datei oder Archiv | SHA-256 |
+|---|---|
+| Vollpaket, inneres ZIP | `c96a8a4e98c95fc9c7c8577e6707df40f19c651c86a0abad1f539964d4de27df` |
+| GitHub-Hülle 17928908792 | `ac98d3570873745266287693f339325df35ce7462bef88c602dabfb0e7d233e4` |
+| Native Eingabe 17929409363 | `5b680dbafc3a51f3ea5796305f89489434beb65ccb4bc889e8a12a28caec31f4` |
+| `gufo.exe` | `e6d3df5f29176e44c1b813e75dc7cfda8c9e878b73a2a09239007d6767a6de3d` |
+| `amdhip64_7.dll` | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+
+[Integration 8acf596c](https://github.com/Griggelor/OwnGufo/commit/8acf596cf134ae5cae856dc656e607b5dd78ee68) · [Overlay 4e584692](https://github.com/Griggelor/OwnGufo/commit/4e584692656c774f9c530a649ba7e103a1afb7f2) · [Gufo 3eeeacf6](https://github.com/gufo-org/gufo/commit/3eeeacf6a1f974599e2a107c0fa2f1bc203a47d3). Die Laufzeitdatei aus dem AMD-Wheel 10.2.0 meldet Version `10.0.3686.0` und hat keine eingebettete Authenticode-Signatur. Den vollständigen Satz aus EXE, DLLs und Adapter zusammenhalten. Die GitHub-Artefakte haben eine begrenzte Lebensdauer.
+
 ## G70 · 26.12.2026 · Gemeinsame Prüfung für Nano und MTP
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/51920018410/artifacts/17900538460)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/51920018410) · [Native Engine](https://github.com/Griggelor/OwnGufo/actions/runs/51914267625) · [Geräteabnahme](G70.md)
