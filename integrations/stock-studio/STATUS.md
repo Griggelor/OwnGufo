@@ -6,13 +6,13 @@
 
 [Technik, Fehler und Testplan](G70.md) · [Native Übersetzung](https://github.com/Griggelor/OwnGufo/actions/runs/51914267625) · [Adapter mit bisherigem G69-Pin](https://github.com/Griggelor/OwnGufo/actions/runs/51915586813)
 
-Der Adapter mit altem Pin hat nach dem Zeitstempelfix 137 Windows-Tests, fünf MCP-Fälle, den Linux-Hosttest, 21 Tests am gepackten Adapter und die Modellvorschau mit beiden Startern bestanden. Die neue Paketzuordnung wird in [PORTABLE](PORTABLE.md) nach separater Prüfung vermerkt. Keine lokale 8060S-Abnahme. Kein Durchsatzvergleich. Flash bleibt auf die Offline-Prüfung beschränkt. Keine externe Veröffentlichung.
+Der Adapter mit altem Pin hat nach dem Zeitstempelfix 137 Windows-Tests, fünf MCP-Fälle, den Linux-Hosttest, 21 Tests am gepackten Adapter und die Modellvorschau mit beiden Startern bestanden. **[G70-Vollpaket](PORTABLE.md) verifiziert.** [Endlauf mit G70-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/51920018410) erfolgreich. 138 Windows-Tests, fünf MCP-Fälle, 21 Tests am gepackten Adapter und beide Starter im frisch entpackten Paket. Nach Download alle 401 Einträge und die 341 nativen Dateien gegen die Eingänge geprüft. Die 137 Tests oben gehören zum früheren Zwischenlauf. Keine lokale 8060S-Abnahme. Kein Durchsatzvergleich. Flash bleibt auf die Offline-Prüfung beschränkt. Keine externe Veröffentlichung.
 
 ## G69 · Windows und Gufo #2560
 
 [Technik, Eingrenzung und Tests](G69.md) · [G69-Adapter mit Referenz-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/51860998035) · [G68 nativ](https://github.com/Griggelor/OwnGufo/actions/runs/51860553455) · [G69 nativ](https://github.com/Griggelor/OwnGufo/actions/runs/51860553591)
 
-**G69 ist das [geprüfte Vollpaket](PORTABLE.md).** Beide nativen Windows-Bauten und der [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/51866650360) sind erfolgreich. 108 Windows-Tests, 14 Prüfungen am gepackten Adapter, neue G69-EXE, beide Starter und Archiv verifiziert. Nächster Schritt ist der kurze Nano-Lauf nach [Geräteplan](G69.md#geräteabnahme). Die erste G68-Übersetzung scheiterte am Sprachstandard des HIP-Ziels. Die [Korrektur](https://github.com/Griggelor/OwnGufo/commit/fa33aedf363d2d45bbbcbe542d64e68f05cb0393) isoliert die C++20-Abfrage. Keine Geräteabnahme, kein Upstream-PR. Flash Next bleibt offline.
+**G69 bleibt der [geprüfte Rückweg](PORTABLE.md).** Beide nativen Windows-Bauten und der [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/51866650360) sind erfolgreich. 108 Windows-Tests, 14 Prüfungen am gepackten Adapter, neue G69-EXE, beide Starter und Archiv verifiziert. Nächster Schritt ist der kurze Nano-Lauf nach [Geräteplan](G69.md#geräteabnahme). Die erste G68-Übersetzung scheiterte am Sprachstandard des HIP-Ziels. Die [Korrektur](https://github.com/Griggelor/OwnGufo/commit/fa33aedf363d2d45bbbcbe542d64e68f05cb0393) isoliert die C++20-Abfrage. Keine Geräteabnahme, kein Upstream-PR. Flash Next bleibt offline.
 
 ## G67 / G68 · Gemeinsame Speicherrunde
 

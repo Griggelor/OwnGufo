@@ -2,6 +2,21 @@
 
 Die historische [G64-Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) erzeugt das vollständige ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G70 · 26.12.2026 · Gemeinsame Prüfung für Nano und MTP
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/51920018410/artifacts/17900538460)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/51920018410) · [Native Engine](https://github.com/Griggelor/OwnGufo/actions/runs/51914267625) · [Geräteabnahme](G70.md)
+
+Das GitHub-Artefakt enthält `OwnGufo-Windows-x64.zip`. Die separat bereitgestellte Datei `OwnGufo-G70-StrictVRAM-Windows-x64.zip` ist dieses innere ZIP mit 144.504.198 Bytes. Frisch entpacken, `Adapter` und `gufo` nebeneinander belassen. Andere große Modelle entladen. Zuerst `Adapter/Nano-Test.cmd` verwenden. Der reine Adapter-Download enthält die gebundene Engine nicht. G69 als Rückweg in einem eigenen Ordner belassen. Der Flash-Plan führt keinen GPU-Test durch.
+
+| Eingang oder Ergebnis | SHA-256 |
+| --- | --- |
+| Vollpaket, inneres ZIP | `713bdca7407feea6d6dd525c21361c7bda958d4e132d581f2cbdf16a175cc1cc` |
+| GitHub-Hülle 17900538460 | `dc36df5007beaf3d753eca99add75cf4e3cf3be8efc83d34966ec18337d8e4c2` |
+| Native Eingabe 17901077741 | `bb1e9dfb7570779a8fa80eac078356d0ff7dc75b833c88dfd6fd84464ac51d7e` |
+| gufo.exe | `da83581026c1c49b440fb03d2b89926cff21eab9dfc8e9d5c5f9a6f7338bce95` |
+
+[Integration 46c71b2c](https://github.com/Griggelor/OwnGufo/commit/46c71b2ca16ab5d1c22e0aa8176b2dbe5c08bad1) · [Overlay b841c711](https://github.com/Griggelor/OwnGufo/commit/b841c711034c16264e4d219998b4b75b7cc9bbcf) · [Basis cb2674bb](https://github.com/gufo-org/gufo/commit/cb2674bb1f97d36104388cda9d2dc96724650e48). Bei Ablauf der zeitlich befristeten Actions-Artefakte mit [BUILD](BUILD.md) neu erzeugen, die Prüfsummen eines Neubaus neu bestimmen.
+
 ## G69 · 26.12.2026 · Strict VRAM für Nano
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/51866650360/artifacts/17880416396)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/51866650360) · [Native Engine](https://github.com/Griggelor/OwnGufo/actions/runs/51860553591) · [Details zur Prüfung](G69.md)
