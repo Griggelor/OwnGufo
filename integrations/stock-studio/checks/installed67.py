@@ -1,5 +1,6 @@
 """Model-free test of both unpacked hosts with the real Gufo bundle."""
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -24,6 +25,26 @@ def exercise(folder):
         raise ValueError(f"Incorrect test launcher generation {check!r}")
     with tempfile.TemporaryDirectory(prefix="Gufo check ") as tmp:
         base = Path(tmp)
+        # Execute both exact batch files from a different cwd, including
+        # spaces and non-ASCII in the path. Only the model picker is replaced.
+        shell = base / "Gufo Ü Test"
+        shutil.copytree(rt, shell / "runtime")
+        script = shell / "runtime/probe70.py"
+        body = script.read_text(encoding="utf-8")
+        marker = '    args = parser.parse_args()'
+        assert body.count(marker) == 1
+        script.write_text(body.replace(marker, marker+'\n    args.check_install = True'), encoding="utf-8")
+        shutil.copyfile(folder/"Adapter/llama-server.exe", shell/"llama-server.exe")
+        # No gufo folder here. A Nano launcher must reject this layout and
+        # preserve the nonzero exit status through pause.
+        for batch, code, message in (("Nano-Test.cmd", 2, b"Bitte Paket"),
+                                     ("Flash-Plan.cmd", 0, b"Flash dialog OK")):
+            shutil.copyfile(folder/"Adapter"/batch, shell/batch)
+            res = subprocess.run(["cmd.exe", "/d", "/c", str(shell/batch)], input=b"x\r\n", cwd=base,
+                                 capture_output=True, timeout=20)
+            if res.returncode != code or message not in res.stdout:
+                raise ValueError(f"Broken batch launcher {res!r}")
+            print("Batch PASS", batch)
         for profile in g.PROFILES[:2]:
             nano = profile.name == "gufo-nano"
             for i in range(1,3 if nano else 5):

@@ -193,6 +193,8 @@ def run(argv, folder, port, *, idle=65):
                 exercise(proc, port, key, lines, ended, idle)
             finally:
                 proc.stdin.close()
+    except KeyboardInterrupt:
+        errors.add("cancelled")
     except Stop as exc:
         errors.add(str(exc))
     except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError,
@@ -280,6 +282,8 @@ def main():
         report = run(argv, ADAPTER, port)
         json.dump(report, output, indent=2, allow_nan=False)
     print(report["verdict"].upper(), name, *report.get("preflight", ()), *report["reasons"])
+    if "stop_details" in report:
+        print("Stopp", report["stop_details"])
     return 0 if report["verdict"] == "pass" else 1
 
 

@@ -2,6 +2,16 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G70 · Abnahme und nächste Reihenfolge
+
+[Umsetzung, Vergleichsbasis und Grenzen](G70.md). Aktuelles geprüftes Paket unter [PORTABLE](PORTABLE.md). Die Reihenfolge schützt zuerst den Windows-Host. Ziel bleibt ein vollständig nutzbarer lokaler Agent mit schneller Textausgabe, Bildverarbeitung und verlässlichen Werkzeugantworten.
+
+1. **Nano kurz.** G70-Vollpaket mit `Nano-Test.cmd` auf der 8060S abnehmen. Nur nach verifizierter EXE, passender Freigabe und Hochladung, korrekter Antwort, aktiven MTP-Runden und unauffälligen WDDM-Werten fortfahren. Prozesswerte für Ladevorgang, Chat und Leerlauf getrennt lesen. Unterhalb des Gewichtsbedarfs, bei Zählerverlust oder starkem Shared-Anstieg zuerst Ursachen isolieren. Kein automatischer Ausweichstart.
+2. **Alltag und Last.** Bild, Textfolge, Werkzeug mit separater Rücklesung, unterbrochener Stream, erneute Anfrage, Entladen und längere Leerlaufphase. Erst danach 131.072 Positionen. Vor einem Durchsatzurteil gleiches Kontextlimit, 6.001 frische Positionen, gleicher Drafter, identische Ausgabebegrenzung, Sampling und Leistungsprofil. Den letzten G65-Referenzlauf mit 262.000 Plätzen getrennt halten. Falls G70 regressiert, G69 kontrollieren und Queue- bzw. Platzierungseffekt getrennt messen.
+3. **Flash Next bleibt offline.** Jetzt vier Teile mit `Flash-Plan.cmd` vermessen. Als Nächstes Tabelle mit tatsächlich gewähltem Host-/Gerätepfad, temporären Kopien, gepinnten Puffern, KV-Wachstum, Prefill und Prompt-Cache bilanzieren. Gleichzeitige Spitzen und ein Scheitern vor Zuteilung nachweisen. Beim kleineren Kontext frei werdendes KV-Budget allein rechtfertigt keinen Start.
+4. **Qwen4 und neue Gufo-Basis.** Strikte Freigabe bei Q4 MTP weiter gegen Gerät prüfen. Getrennte Daten für Q8 und DFlash2 vor jeder Erweiterung. [#2576](https://github.com/gufo-org/gufo/pull/2576) nur zusammen mit einer passenden Engine und Q5_0-Metadatenprüfung übernehmen. [#2580](https://github.com/gufo-org/gufo/pull/2580) betrifft überwiegend 8 bis 16 Nutzer. Einspurbetrieb separat vergleichen. Den Wechsel des Schedulers gegen Beenden, Abbruch, MTP, Prefix-Cache und Reasoning testen.
+5. **Upstream.** Erst nach reproduzierbarem Restproblem einen kleinen eigenständigen Beitrag vorbereiten. Das eigene Schutzprofil bleibt getrennt von Gufo. Keine Veröffentlichung oder PR in dieser Runde.
+
 ## G69 · Reihenfolge ab 26.12.2026
 
 [Entscheidungen, Quellstände, Messungen und Testplan](G69.md). G67 bleibt die Referenz für Gufo db9b741 ohne native Eingriffe. G68 fügt die strikte Platzierung hinzu. G69 übernimmt #2560 auf derselben Basis. Der geschützte Nano-Start und die korrekte Fehlerbehandlung haben Vorrang.

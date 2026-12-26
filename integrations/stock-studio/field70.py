@@ -129,6 +129,23 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
         if event == "strict_vram" and (f.get("result") not in ("allow", "device")
                                       or f.get("status", "0") != "0"):
             failed.add("strict_vram")
+        if event == "memory_stop" or (event == "strict_vram" and
+                (f.get("result") in ("deny", "failed") or f.get("phase") == "nano_plan")):
+            key = "upload_gate" if event == "strict_vram" and f.get("result") == "allow" else "stop_details"
+            row = dict(event=event)
+            for name in ("bytes", "status", "hip_free", "hip_dedicated_free", "local_free", "usable",
+                         "host_free", "hip", "dxgi", "dedicated", "host"):
+                value = _number(f, name)
+                if value is not None:
+                    row[name] = value
+            for name, allowed in (("result", ("allow", "deny", "failed")),
+                                  ("phase", ("load", "ready", "chat", "idle", "nano_plan", "weight_plan",
+                                             "weights", "device", "pages", "AllocateDeviceOrManaged")),
+                                  ("reason", ("ram", "commit", "shared", "monitor", "device", "unknown",
+                                              "gpu_unknown", "host_unknown"))):
+                if f.get(name) in allowed:
+                    row[name] = f[name]
+            counts.setdefault(key, row)
         if event == "expert_placement" and (f.get("mode") != "resident"
                                              or f.get("allocation_fallback", "0") != "0"):
             failed.add("placement_conflict")
@@ -138,6 +155,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
             if generation != 70 or plan or "nano_upload" in seen:
                 failed.add("plan_order")
             plan = tuple(_number(f, key) for key in ("trunk_bytes", "mtp_bytes"))
+            if all(plan):
+                counts["planned_trunk_bytes"], counts["planned_mtp_bytes"] = plan
             for key in ("other_bytes", "staging_bytes", "total_bytes"):
                 counts[key] = _number(f, key)
             if (f.get("result") != "allow" or not all(plan) or counts["other_bytes"] is None

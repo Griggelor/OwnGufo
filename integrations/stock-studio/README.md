@@ -1,29 +1,39 @@
-# OwnGufo G69 für Unsloth Studio
+# OwnGufo G70 für Unsloth Studio
 
 Windows x64, ein lokaler Modellprozess und eine Sitzung. Im Vollpaket liegen **Adapter** und **gufo** nebeneinander. Studio bleibt unverändert. [Projekt und aktuelle Abnahme](https://github.com/Griggelor/OwnGufo/blob/studio/START_HERE.md).
 
-**Flash Next nach dem Systemstillstand auf der betroffenen 8060S weiter pausieren.** G69 stoppt dieses Profil vor beiden Modellstarts. Die Diagnose ohne Modellstart steht unten. Die Sperre gilt für den Adapter, direkte Aufrufe von gufo.exe sind davon unabhängig.
+**Flash Next nach dem Systemstillstand auf der betroffenen 8060S weiter pausieren.** G70 stoppt dieses Profil vor beiden Modellstarts. Die Diagnose ohne Modellstart steht unten. Die Sperre gilt für den Adapter, direkte Aufrufe von gufo.exe sind davon unabhängig.
+
+## Erster Kurztest im G70-Vollpaket
+
+1. Beide Ordner zusammen in ein frisches, beschreibbares Verzeichnis entpacken. Andere Modelle entladen und laufende Adapter schließen.
+2. `Adapter/Nano-Test.cmd` doppelklicken. Den ersten Nano-Teil auswählen. Der Test benötigt beide Teile, MTP und den BF16-Projektor aus der Liste unten. Er startet einen eigenen lokalen Studio-Adapter mit 8.192 Plätzen und einer Sitzung. Studio selbst bleibt geschlossen.
+3. Der Test prüft eine feste Textantwort bei Temperatur 0 mit deaktiviertem Thinking, beobachtet 65 Sekunden Leerlauf und beendet seinen Prozessbaum. Die Datei `Adapter/Nano-G70-*.json` enthält Messwerte und feste Fehlercodes ohne Modellpfad, Schlüssel oder Chatinhalt. Bei Abbruch während der Dateiauswahl entsteht kein Bericht. Es gibt keine automatische Wiederholung und keinen Upload.
+
+`pass` verlangt unter anderem einen passenden G70-Build, eine gemeinsame Speicherfreigabe, gleich große geplante und hochgeladene Gewichte, Entwurfsrunden und ausreichende Messabdeckung. `incomplete` bedeutet fehlende oder unplausible Belege. `fail` bedeutet eine verletzte Bedingung oder einen abgebrochenen Ablauf. Bei beiden zuerst den Bericht prüfen. Ein bestandener Kurztest deckt weder lange Kontexte noch Bilder oder reale Werkzeuge ab. Der Geschwindigkeitswert der kurzen Kopieraufgabe ist kein Benchmark.
+
+**Optional für Flash Next** kann `Adapter/Flash-Plan.cmd` den ersten der vier Flash-Teile prüfen. Er liest lokal die Verzeichnisse der Gewichtsdateien, prüft die Begleitdateien und schreibt `Adapter/Flash-G70-*.json`. Kein Server- oder GPU-Start. `ngram_encoded_bytes` ist bereits in `weights_bytes` enthalten. `unknown` bei nicht eindeutigem Format verhindert eine falsche Größenannahme. Auch ein bekannter Wert gibt keinen Modellstart frei.
 
 ## Nano auf Strix Halo
 
-Adapter G69 erkennt den [Gufo-Build db9b741](https://github.com/gufo-org/gufo/commit/db9b741ccb37098e477e6093410e9ef6f51df41e) per EXE-Hash. Es gibt zwei Betriebsarten. Die Zuordnung steht im Manifest und in der Ausgabe von `Adapter/llama-server.exe --version`.
+Das G70-Vollpaket basiert auf [Gufo cb2674bb](https://github.com/gufo-org/gufo/commit/cb2674bb1f97d36104388cda9d2dc96724650e48). Vor dem ersten Gewichtsupload prüft die native G70-Engine Hauptmodell, MTP, weitere angemeldete Belegungen und Uploadpuffer gemeinsam. Das Log muss `event=nano_plan result=allow` vor `event=nano_upload` zeigen. Der Adapter erkennt nur die zum jeweiligen Paket passende native EXE per Hash. Es gibt zwei Betriebsarten. Die Zuordnung steht im Manifest und in der Ausgabe von `Adapter/llama-server.exe --version`.
 
-- Mit `OwnGufo-G69-fbb2a8cb` oder `OwnGufo-G68-db9b741c` greift bei Nano automatisch die strikte Prüfung vor dem Start und an den instrumentierten HIP-Zuteilungen. Der angeforderte Modus ist resident. Das Log muss nach dem Upload `event=nano_upload allocator=device stream=0` mit positiven Größen beider Arenen zeigen. Das belegt den Gerätepfad für Gewichte und MTP. Physische Windows-Residenz ist separat zu messen.
-- Mit `Gufo-ci-db9b741c` fordert G69 ebenfalls residente Nano-Experten an. Hier kann Gufo weiterhin Managed Memory verwenden. Für den isolierten Expertentest gibt es `--expert-mode auto|stream|resident`. Nur für Nano. Ein explizites `--strict-vram` lehnt den Start mit der Original-Engine ab.
-- Die drei bekannten Builds werden auch im Leerlauf überwacht. Bei weniger als 8 GiB freiem RAM oder Commit bzw. ab 4 GiB Shared im Gufo-Prozess beendet der Adapter seinen eigenen Server. Stichproben können kurze Spitzen übersehen. Bei fehlenden Zählern kann die strikte Variante den Start ablehnen. Die Grenzwerte sind vorsichtige Testwerte für diesen Rechner.
+- Mit `OwnGufo-G70-cb2674bb`, `OwnGufo-G69-fbb2a8cb` oder `OwnGufo-G68-db9b741c` greift bei Nano automatisch die strikte Prüfung vor dem Start und an den instrumentierten HIP-Zuteilungen. Der angeforderte Modus ist resident. Das Log muss nach dem Upload `event=nano_upload allocator=device stream=0` mit positiven Größen beider Arenen zeigen. Das belegt den Gerätepfad für Gewichte und MTP. Physische Windows-Residenz ist separat zu messen.
+- Mit `Gufo-ci-db9b741c` fordert G70 ebenfalls residente Nano-Experten an. Hier kann Gufo weiterhin Managed Memory verwenden. Für den isolierten Expertentest gibt es `--expert-mode auto|stream|resident`. Nur für Nano. Ein explizites `--strict-vram` lehnt den Start mit der Original-Engine ab.
+- Die genannten Builds werden auch im Leerlauf überwacht. Bei weniger als 8 GiB freiem RAM oder Commit bzw. ab 4 GiB Shared im Gufo-Prozess beendet der Adapter seinen eigenen Server. Stichproben können kurze Spitzen übersehen. Bei fehlenden Zählern kann die strikte Variante den Start ablehnen. Die Grenzwerte sind vorsichtige Testwerte für diesen Rechner.
 - Flash Next bleibt auch mit dem früheren Diagnoseschalter gesperrt. Qwen4 behält ohne zusätzliche Schalter den Gufo-Loader. Alte Engines behalten ihre alten Fähigkeiten. G66 in separatem Verzeichnis als Rückweg aufheben.
 
-## Neuerungen im nativen G69
+## Von G69 übernommene Funktionen
 
 Bei Nano meldet die Engine nach erschöpften GPU-Warteschleifen einen Fehler. Im Log steht dann `event=gpu_wait_gave_up`. Auch nach HTTP 200 kann der Stream mit einer Fehlermeldung enden. Eine Teilantwort verwerfen. Vor einer Wiederholung eines Werkzeugaufrufs dessen Wirkung prüfen. Die Diagnose listet `gpu_wait_gave_up`, `chat_failures` und `chat_run_status` separat. Die beiden Zähler können dasselbe Ereignis beschreiben.
 
 Qwen4 UD-Q4_K_XL mit MTP, BF16, einem Slot und 8.192 bis 131.072 Kontextplätzen unterstützt versuchsweise `--strict-vram`. Wenn auch DFlash2 vorliegt, MTP explizit mit `--mtp-model` und vollständigem Dateipfad wählen. Ohne diese Wahl behält DFlash2 den Vorrang. Abweichende Dateigrößen sperren den strikten Start. Die Engine prüft vor dem Hochladen den berechneten Bedarf samt möglichem Wachstum. `event=qwen_plan result=allow` bestätigt diese Prüfung. `event=model_need` liefert die anschließende Bilanz, soweit verfügbar. DFlash2, Q8 und längere Kontexte bleiben im Standardmodus verfügbar, ohne diese strikte Freigabe. Kein automatischer Wechsel.
 
-## Erster Start
+## Start in Studio
 
 1. Vollpaket in einen neuen Ordner entpacken. Bei einem separaten Adapter-ZIP den vollständigen Windows-Releaseordner daneben als `gufo` ablegen. Das Ergebnis enthält `Adapter/llama-server.exe`, `Adapter/runtime/` und `gufo/gufo.exe`. Bei einem Assets-ZIP mit zusätzlicher Ordnerebene muss die EXE direkt in `gufo` liegen.
 2. Andere große Modelle entladen. In Studio als benutzerdefinierten llama.cpp-Ordner **Adapter** wählen. Nano UD-Q4_K_XL laden, einen Slot, GPU-Offload Auto oder vollständig, KV und Flash Attention Auto, Vision aktiv, Spekulation Auto. Keine eigene Vorlage. Für den ersten kurzen Lauf 8.192 Kontextplätze wählen. 0 bedeutet weiterhin 262.144. Zum Vergleich Temperatur 1, Top-k 0, Top-p 1, Min-p 0,005, Wiederholungsfaktor 1, Presence und Frequency jeweils 0. Gesendete Werte bleiben erhalten.
-3. Im Log `G69 engine=`, `event=engine_contract` und `G69 ready` prüfen. Bei einem anderen Build ist die Kennung abweichend. Mit einer kurzen Textfrage, einem eindeutigen Bild und einer Textfolgefrage beginnen. Erst nach Prüfung der Speicherwerte mit 131.072 Kontextplätzen neu laden und den langen Verlauf testen. Werkzeugwirkung nur an Testdaten prüfen und unabhängig zurücklesen. Bei Schleifen, vertauschten Bildern, Kürzung oder Speicherdruck abbrechen.
+3. Im Log `G70 engine=`, `event=engine_contract` und `G70 ready` prüfen. Bei einem anderen Build ist die Kennung abweichend. Mit einer kurzen Textfrage, einem eindeutigen Bild und einer Textfolgefrage beginnen. Erst nach Prüfung der Speicherwerte mit 131.072 Kontextplätzen neu laden und den langen Verlauf testen. Werkzeugwirkung nur an Testdaten prüfen und unabhängig zurücklesen. Bei Schleifen, vertauschten Bildern, Kürzung oder Speicherdruck abbrechen.
 
 Vorhandene Dateien, jeweils aus demselben Nano-Repository, ohne Umbenennen verwenden. Der Projektor und das MTP-Modell dürfen neben den Teilen oder eine Ebene über dem Ordner `UD-Q4_K_XL` liegen.
 
@@ -40,9 +50,9 @@ Der Stand im Liefermanifest gilt auch bei abweichender Versionsangabe der Basise
 
 ## Ladeoptionen von Studio
 
-Vor dem Start meldet G69 mehrere erkennbare Konflikte gemeinsam. Bei den GPU-Layern ist Auto der einfachste Wert. Für numerische Angaben liest der Adapter die Blockzahl aus der GGUF-Datei. Bei 40 Nano-Blöcken zählen 41 Schichten inklusive Ausgabe als vollständig. Der Wert 40 ist Teil-Offload. Bei fehlenden Metadaten Auto oder `-1` verwenden. Keine doppelte Vorgabe über Kurz- und Langform.
+Vor dem Start meldet G70 mehrere erkennbare Konflikte gemeinsam. Bei den GPU-Layern ist Auto der einfachste Wert. Für numerische Angaben liest der Adapter die Blockzahl aus der GGUF-Datei. Bei 40 Nano-Blöcken zählen 41 Schichten inklusive Ausgabe als vollständig. Der Wert 40 ist Teil-Offload. Bei fehlenden Metadaten Auto oder `-1` verwenden. Keine doppelte Vorgabe über Kurz- und Langform.
 
-G69 meldet Modellprofil, Teilnummer und erkannte Ladeoptionen beim Start. Unsloth kann `--load-mode`, `--lazy-mode`, `--mmap` oder `--no-mmap` ergänzen. Auto wird an Gufo delegiert. Explizite llama.cpp-Ladevorgaben haben keine allgemeine Entsprechung. Bei einem Konflikt auf Auto zurückstellen. Wenn Studio die Werte weiterhin ergänzt, überträgt das zusätzliche Serverargument `--gufo-native-loading` die Ladeentscheidung ausdrücklich an Gufo. Der Adapter meldet dann `llama_settings=not_applied`. Das hebt die Flash-Sperre nicht auf.
+G70 meldet Modellprofil, Teilnummer und erkannte Ladeoptionen beim Start. Unsloth kann `--load-mode`, `--lazy-mode`, `--mmap` oder `--no-mmap` ergänzen. Auto wird an Gufo delegiert. Explizite llama.cpp-Ladevorgaben haben keine allgemeine Entsprechung. Bei einem Konflikt auf Auto zurückstellen. Wenn Studio die Werte weiterhin ergänzt, überträgt das zusätzliche Serverargument `--gufo-native-loading` die Ladeentscheidung ausdrücklich an Gufo. Der Adapter meldet dann `llama_settings=not_applied`. Das hebt die Flash-Sperre nicht auf.
 
 ## Warteschlangen
 
@@ -79,7 +89,7 @@ Für eine strikte Vorschau `--memory-plan --strict-vram` verwenden. `--memory-ch
 
 ## Falls Studio mmproj-F16.gguf auswählt
 
-Der häufigste Fall beim Wechsel von llama.cpp ist ein Ordner mit beiden Projektoren. G69 prüft den ersten Attention-Tensor. Bei der lokalen Standarddatei `mmproj-F16.gguf` mit echtem F16-Gewicht nutzt der Studio-Adapter automatisch die eindeutig passende `mmproj-BF16.gguf` aus dem Modellordner. Die Auswahl erscheint als `G69 projector=local attention=BF16`. Studio unterscheidet in der Kommandozeile keine manuelle und automatische Auswahl derselben Standarddatei. Anders benannte und externe Dateien sowie der Direktstart werden nicht umgeleitet.
+Der häufigste Fall beim Wechsel von llama.cpp ist ein Ordner mit beiden Projektoren. G70 prüft den ersten Attention-Tensor. Bei der lokalen Standarddatei `mmproj-F16.gguf` mit echtem F16-Gewicht nutzt der Studio-Adapter automatisch die eindeutig passende `mmproj-BF16.gguf` aus dem Modellordner. Die Auswahl erscheint als `G70 projector=local attention=BF16`. Studio unterscheidet in der Kommandozeile keine manuelle und automatische Auswahl derselben Standarddatei. Anders benannte und externe Dateien sowie der Direktstart werden nicht umgeleitet.
 
 Fehlt die Datei, [Nano-Projektor aus dem von Gufo festgelegten Unsloth-Stand herunterladen](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/25d0e9572ce7fec24a70273d1b1e745f5f052290/mmproj-BF16.gguf). Neben die MTP-Datei im zugehörigen Nano-Ordner legen. Die vorhandene F16-Datei kann bleiben. Umbenennen ändert das Format nicht. Die [Gufo-Vorgabe](https://github.com/Griggelor/OwnGufo/blob/studio/src/models/nemochonk_nano/models.lock.json) nennt 3.375.479.264 Bytes und SHA-256 `6bbdcc3e5c69bc909d19fbd9f7eaaf35096018354398ec723198d932b0b1087b`. Der Adapter lädt keine Gewichte herunter. Gufo prüft nach der Vorauswahl alle weiteren Tensoren.
 

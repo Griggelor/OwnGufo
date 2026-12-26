@@ -2,6 +2,12 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G70 · Gemeinsame Gewichtsprüfung vor dem Upload
+
+[Technik, Fehler und Testplan](G70.md) · [Native Übersetzung](https://github.com/Griggelor/OwnGufo/actions/runs/51914267625) · [Adapter mit bisherigem G69-Pin](https://github.com/Griggelor/OwnGufo/actions/runs/51915586813)
+
+Der Adapter mit altem Pin hat nach dem Zeitstempelfix 137 Windows-Tests, fünf MCP-Fälle, den Linux-Hosttest, 21 Tests am gepackten Adapter und die Modellvorschau mit beiden Startern bestanden. Die neue Paketzuordnung wird in [PORTABLE](PORTABLE.md) nach separater Prüfung vermerkt. Keine lokale 8060S-Abnahme. Kein Durchsatzvergleich. Flash bleibt auf die Offline-Prüfung beschränkt. Keine externe Veröffentlichung.
+
 ## G69 · Windows und Gufo #2560
 
 [Technik, Eingrenzung und Tests](G69.md) · [G69-Adapter mit Referenz-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/51860998035) · [G68 nativ](https://github.com/Griggelor/OwnGufo/actions/runs/51860553455) · [G69 nativ](https://github.com/Griggelor/OwnGufo/actions/runs/51860553591)

@@ -2,6 +2,21 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G70 · Windows-Vollpaket
+
+[Aufrufer](../../.github/workflows/studio-g70.yml) mit `joint-nano: true`, [Windows-Workflow](../../.github/workflows/windows-g69.yml) und [Integration](../../.github/workflows/studio-adapter.yml) verwenden. Der Quellstand für die Engine ist `cb2674bb1f97d36104388cda9d2dc96724650e48`. Der Aufrufer verwendet die Overlay-Dateien des auslösenden Commits. Änderungen an gemeinsamem Code in native68 oder native69 erfordern auch einen neuen G70-Lauf. Die Prüfung in Checks ändert die Originalquellen nicht.
+
+```bash
+cd integrations/stock-studio
+python3 -B -m unittest discover -v
+python3 -I checks/mcp61.py
+python3 -B checks/native70_test.py /path/to/clean-cb2674bb
+python3 -B checks/wait69_test.py /path/to/clean-cb2674bb
+python3 -B native70/apply.py /path/to/disposable-cb2674bb
+```
+
+Der letzte Befehl bearbeitet ein eigenes, frisches LF-Checkout einmalig. Die G70-Transformation wendet die früheren Schritte selbst an. Bei unbekannten Quellen erst Unterschiede untersuchen. Nach erfolgreichem Windows-Bau Run, Commit, Artefakt-ID und SHA-256 des ZIP-Eingangs in [engine67.json](engine67.json) mit `native=true` und `generation=70` binden. Der Adapterlauf prüft den Ursprung und verwendet `70:<Overlay-Commit>` für assemble67.py. Ein reiner Adapterlauf mit vorherigem Pin ist ein Kompatibilitätstest. Zur Übergabe G70 im Manifest, beide Starter, installierte Skripte und innere ZIP-Prüfsumme verifizieren. Die Programme in `Adapter/runtime` brauchen kein lokal installiertes Python. Für die automatisierte Feldprüfung im Vollpaket kann `Adapter\runtime\python.exe -I -B -u Adapter\runtime\probe70.py --model "PFAD"` verwendet werden. `--check-install` prüft die Zuordnung ohne Modell. Mit `--flash-plan --model "PFAD"` läuft ausschließlich die Offline-Prüfung.
+
 ## G69-Adapter und beide nativen Stände
 
 Der [G69-Workflow](../../.github/workflows/studio-g69.yml) verwendet den [Windows-Bau](../../.github/workflows/windows-g69.yml) auf fbb2a8cbff2c55736bdd16848766d9540a48b1d0. Die getrennten Arbeitsverzeichnisse enthalten jeweils den vollständigen Quellstand von gufo-org/gufo. Der Test-Merge enthält db9b741 und PR-Kopf 1948bc2f. Falls der temporäre Merge nicht mehr abrufbar ist, diese beiden Eltern lokal zusammenführen und vor Anwendung den Git-Tree 4b0e10adf90b3e3978a8a87121ae17b449f0aa03 prüfen. Die endgültige Upstream-Version cb2674bb enthält außerdem #2563. Keine automatische Änderung der Grundlage.

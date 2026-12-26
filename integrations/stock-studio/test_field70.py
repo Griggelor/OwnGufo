@@ -153,6 +153,17 @@ class Field70(unittest.TestCase):
         self.assertIn("min_gpu_dedicated_mib=64800", windows[0])
         self.assertIn("min_gpu_dedicated_mib=65100", windows[1])
 
+    def test_blocked_plan_and_runtime_reason_are_actionable(self):
+        stop = field70.evaluate(["event=strict_vram phase=nano_plan result=deny bytes=100 "
+                                 "usable=99 local_free=123 host_free=55 reason=secret id=1234"])
+        self.assertEqual(stop["stop_details"], dict(event="strict_vram", phase="nano_plan", result="deny",
+                                                    bytes=100, usable=99, local_free=123, host_free=55))
+        guard = field70.evaluate(self.lines + ["event=memory_stop phase=idle reason=shared"])
+        self.assertEqual(guard["stop_details"]["reason"], "shared")
+        self.assertEqual(guard["verdict"], "fail")
+        denied = self.change("result=allow", "result=deny")
+        self.assertEqual(denied["planned_mtp_bytes"], 1_000_000_000)
+
     def test_missing_evidence(self):
         for before, after in [
             ("draft_proposed=20", "draft_proposed=0"), ("draft_rounds=6", ""),
