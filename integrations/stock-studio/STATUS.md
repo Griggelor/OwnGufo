@@ -2,6 +2,17 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G71 · Betriebsbedarf, Cache und Feldprüfung
+
+[Technik und Quellen](G71.md) · [Native Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions/runs/51985145305) · [Adapterprüfung gegen die bekannte G70-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/51986710427)
+
+Die native Basis ist 3eeeacf6 mit [Overlay 4e584692](https://github.com/Griggelor/OwnGufo/commit/4e584692656c774f9c530a649ba7e103a1afb7f2). Bei zwei vorläufigen Builds wurden nach der Gegenprüfung weitere Lücken geschlossen. Die Pipeline ersetzte die Läufe durch den endgültigen Quellstand. Kein Paket aus einem abgebrochenen Lauf verwenden.
+
+- Ausgangsstand lokal 135 von 138 Tests bestanden, drei Windows-Fälle ausgelassen. In G71 lokal 184 von 187 bestanden, dieselben drei systemabhängigen Fälle ausgelassen. Unter Windows liefen alle 187 sowie 24 Prüfungen der gepackten Starter und fünf isolierte MCP-Szenarien mit dem G70-Pin. Beide EXE-Einstiege und fünf CMD-Starter berücksichtigt.
+- Auf dem Host bestehen die C++17/20-Gegenproben mit simulierten HIP-, WDDM- und RAM-Werten, 960 Fälle mit zwei verschiedenen Wartezeiten und fünf Wiederanlauffälle. Cargo hat alle fünf Tests des angepassten `gufo-text-launch` bestanden, darunter geworfene Ladefehler. Der Nix-Formatlauf war im lokalen Bearbeitungscontainer nicht verfügbar.
+- Acht absichtliche Fehler in verworfenen Testkopien wurden erkannt. Sechs lösten C++-Assertions aus, darunter weggelassenes Wachstum, falsche Heap-Rundung, fehlende Hostprüfung, Cache-Grenze um ein Byte, akzeptiertes Managed Memory und übergangene Direkt-Pins. Die fehlende Sitzungs-Hosttabelle wurde durch die Quellprüfung erkannt, ein geänderter Endhash der Launcher-Übernahme durch den Blob-Abgleich.
+- Der Test über zwei lokale HTTP-Verbindungen beweist die Weiterleitung des Abbruchs an einen simulierten Server. Wiederkehrende und abgeschnittene Streams wurden getrennt geprüft. Das ist keine Messung der tatsächlichen Abbruchlatenz des Modells. Die echte GPU-Abnahme, 130k-Bildlast und Flash-Freigabe sind offen. Keine PR und keine Veröffentlichung.
+
 ## G70 · Gemeinsame Gewichtsprüfung vor dem Upload
 
 [Technik, Fehler und Testplan](G70.md) · [Native Übersetzung](https://github.com/Griggelor/OwnGufo/actions/runs/51914267625) · [Adapter mit bisherigem G69-Pin](https://github.com/Griggelor/OwnGufo/actions/runs/51915586813)

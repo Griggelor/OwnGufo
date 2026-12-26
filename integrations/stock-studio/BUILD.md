@@ -2,6 +2,28 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G71 · Windows-Vollpaket
+
+Der [Aufrufer](../../.github/workflows/studio-g71.yml) baut über den [Windows-Workflow](../../.github/workflows/windows-g71.yml) ein Bundle auf [Gufo 3eeeacf6](https://github.com/gufo-org/gufo/commit/3eeeacf6a1f974599e2a107c0fa2f1bc203a47d3). Der Quellstand im Fork unter `src` ist historisch. Das aktuelle Overlay besteht aus [native71](native71/), der wiederverwendeten G68-Basis und dem G70-Uploadplan. Eine saubere Kopie der Gufo-Basis verwenden. Die über GitHub Actions bezogene Kopie wird nur einmal verändert.
+
+```bash
+cd integrations/stock-studio
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I checks/mcp61.py
+python3 -B checks/native71_test.py /path/to/clean-3eeeacf6
+python3 -B checks/wait69_test.py /path/to/clean-3eeeacf6
+python3 -B native71/apply.py /path/to/disposable-3eeeacf6
+cd /path/to/disposable-3eeeacf6
+cargo test --locked -p gufo-text-launch
+```
+
+Die Umformung verifiziert 30 Quellpfade vor dem Schreiben und die vier Endstände aus Gufo #2615 gegen die jeweiligen Git-Blobs. Die Testkopie für den Hostcompiler bleibt getrennt. Für Wiederholungen neues Checkout verwenden. Das Windows-Bundle übernimmt aus dem per SHA-256 gebundenen AMD-Wheel 10.2.0 ausschließlich `amdhip64_7.dll`. Beim Staging vergleicht der Job die Laufzeit mit der tatsächlich kopierten DLL. Die TheRock-Toolchain bleibt auf 10.1.0.
+
+1. Das native Artefakt erst nach erfolgreichem Lauf übernehmen. Workflowpfad, `studio`, Commit, Laufkennung, Artefakt-ID, Ablaufstatus und äußeren SHA-256 abgleichen. Den SHA-256 der HIP-DLL zusätzlich aus dem verifizierten Archiv bestimmen.
+2. [engine67.json](engine67.json) bindet `generation=71`, `native=true`, `source`, `run`, `id`, `sha256` und `hip_sha256`. Die [Paketpipeline](../../.github/workflows/studio-adapter.yml) prüft den Herkunftsnachweis erneut, baut beide MSVC-Starter mit eingebettetem Python, kontrolliert die neuen Merkmale in der EXE und verifiziert jede Datei.
+3. [checks/installed67.py](checks/installed67.py) prüft die frische Installation mit Pfaden mit Leerzeichen und Umlauten, alle fünf CMD-Starter, beide EXE-Einstiege, die offline gesperrte Flash-Ausführung und bei G71 auch die reale Gufo-Argumentverarbeitung mit synthetischen Pfaden und einem fehlerhaften Kontext als Gegenprobe. Die Parserprüfung endet mit `--help`. Kein Modell wird geladen. Eine absichtlich falsche HIP-DLL muss beim Versions- und Geräteabruf scheitern.
+4. Das Nutzpaket ist das innere `OwnGufo-Windows-x64.zip`. Vor Weitergabe das äußere Artefakt und den inneren Hash aus dem Joblog, das Manifest, die gebundenen EXE- und DLL-Hashes, die Adapterquellen und den Quellstand aller verteilten Gufo-Dateien unabhängig abgleichen. Die Umbenennung zur Versionskennzeichnung verändert keine Bytes.
+
 ## G70 · Windows-Vollpaket
 
 [Aufrufer](../../.github/workflows/studio-g70.yml) mit `joint-nano: true`, [Windows-Workflow](../../.github/workflows/windows-g69.yml) und [Integration](../../.github/workflows/studio-adapter.yml) verwenden. Der Quellstand für die Engine ist `cb2674bb1f97d36104388cda9d2dc96724650e48`. Der Aufrufer verwendet die Overlay-Dateien des auslösenden Commits. Änderungen an gemeinsamem Code in native68 oder native69 erfordern auch einen neuen G70-Lauf. Die Prüfung in Checks ändert die Originalquellen nicht.

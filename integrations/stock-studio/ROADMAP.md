@@ -2,6 +2,27 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G71 · Abnahme und nächste Entwicklung
+
+[Implementierung, Originalquellen und Messbedingungen](G71.md) · [Prüfstatus](STATUS.md) · [Verifiziertes Paket](PORTABLE.md)
+
+| Arbeit | Stand im Code | Maß für die nächste Entscheidung |
+|---|---|---|
+| Nano mit MTP, BF16 und einem Slot | Gemeinsamer Uploadplan, gezählter Betriebsbedarf, Wachstum, HIP- und Windows-Grenzen, separate Cache-Grenze | Auf der 8060S die zwei Pläne, hochgeladene Bytes, WDDM-Minimum und maximale Shared-Belegung zusammen prüfen. |
+| Alltagstest | `Nano-Plus.cmd` mit Kurztest, Bild, Folgefrage, lokaler Werkzeugwirkung, Rücklesung, Streamabbruch, Wiederaufnahme und zwei Ruhephasen | Erst bei vollständigem Bericht, passender Antwort, aktiven MTP-Runden und stabilen Hostwerten weiter. Bei `cache_limits` Ursache und Wiederverwendung gesondert untersuchen. |
+| Gleiche Arbeit bei anderem Kontext | `Nano-6001.cmd` und separater `Nano-131k.cmd` mit je 6.001 frischen Positionen und ausgeschalteten RAM-Checkpoints | Nach Plus erst 8.192, danach 131.072 Plätze. Kein automatischer Wechsel. Eingabe, Ausgabelänge, Taktprofil und Cachezustand für mindestens drei wechselnde Paare abgleichen. |
+| Windows-Ladezeit | HIP 10.2.0 mit Compiler 10.1.0, neue Fehlerdiagnose, aktuelle RAM- und Commit-Grenzen | `load.elapsed_ms` separat von erster Antwort und Decode betrachten. Bei einer Abweichung denselben Quellstand nur mit getauschter, neu gebundener Laufzeit messen. G70 bleibt die Rückfallversion. |
+| Qwen4 | Q4 MTP und mit G71 auch DFlash2, Q8 DFlash2 nur bei 8.192 Plätzen im strikten Testprofil | Neue Zweige ausdrücklich anfordern. Für jedes Profil getrennt Plan und gemessene Höchstwerte aufnehmen. Keine Ausweitung allein wegen eines rechnerisch passenden Plans. |
+| Flash Next | Ausschließlich Offline-Bestandsaufnahme mit Q5_0, N-Gramm-Zeilen, Promotion, Host- und Gerätebedarf nach Phasen | Es fehlen gleichzeitige Höchstwerte, echte Pfadwahl, Cache- und Rückfallverhalten. Vor einer Entscheidung über GPU-Tests Ablehnung vor der jeweiligen Zuteilung bei knapper Reserve nachweisen. |
+| Aktualisierungen | Gufo 3eeeacf6, Laufzeitversuch #2604 und gezielte Übernahme von #2615 | Nach Integration upstream die eigenen Anpassungen mit dem tatsächlich gemergten Code abgleichen. Doppelte Schutz- und Zähllogik entfernen, Grenzen und Gegenproben bewahren. |
+
+### Nach den ersten Messungen
+
+1. **Rückkehr zur echten Agentenlast.** Erst nach den kontrollierten Läufen vorhandene 130k-Sitzung mit Bildern und Werkzeugen abnehmen. Kalten und warmen Präfix, Cache-Wiederherstellung und Entwurfsverlauf getrennt belegen. Ein aktiver Cache ist noch kein Restore-Nachweis. Den echten Langprefill, neun Bilder sowie 262k erst mit stabiler Reserve vorsehen.
+2. **Speicher und Prefill.** Nach [Crucible #457](https://github.com/jaedync/crucible-strix-halo/pull/457) zuerst Längen und Überschneidungen der größten Gufo-Arbeitsbereiche bestimmen. Nur nachgewiesen disjunkte Bereiche versuchsweise teilen. Für [#465](https://github.com/jaedync/crucible-strix-halo/pull/465) die teuersten Lade- und Gather-Kernel bei 4K, 16K und 128K gegen #2583 profilieren. Abnahme über Gesamtlauf, gleiche Antworten, Logit-Abweichung, TTFT und Spitzenbedarf.
+3. **Decode.** Bei bestätigter Lücke zum Ziel Zeit für Vorzählung, Speicher, Warten, Entwurf und Verifikation trennen. Unter Windows nur bei passendem HIP-Pfad einen isolierten A/B-Versuch zum Queue-Start planen. Keinen weiteren globalen Warte- oder Queue-Schalter einführen. Lookup-Ertrag und neue Draftbreiten nach gewonnenen Tokens je Millisekunde bewerten.
+4. **Upstream.** Windows-Commit-Fehler, Warteschutz und Speicherzählung gegen den dann aktuellen Gufo-Stand prüfen. Nur reproduzierbare verbleibende Fehler als kleine getrennte Beiträge vorbereiten. Keine Veröffentlichung ohne Freigabe.
+
 ## G70 · Abnahme und nächste Reihenfolge
 
 [Umsetzung, Vergleichsbasis und Grenzen](G70.md). Aktuelles geprüftes Paket unter [PORTABLE](PORTABLE.md). Die Reihenfolge schützt zuerst den Windows-Host. Ziel bleibt ein vollständig nutzbarer lokaler Agent mit schneller Textausgabe, Bildverarbeitung und verlässlichen Werkzeugantworten.
