@@ -1,0 +1,17 @@
+name: OwnGufo G72 native
+on:
+  push:
+    branches: [studio]
+    paths:
+      - '.github/workflows/studio-g72.yml'
+      - '.github/workflows/windows-g72.yml'
+      - 'integrations/stock-studio/native72/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    uses: ./.github/workflows/windows-g72.yml
+    with:
+      part: bundle

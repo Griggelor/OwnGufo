@@ -1,0 +1,167 @@
+{
+  "src/families/qwen/qwen4exp_engine/continuation_adapter.cpp": [
+    "e2f650ca4dfde751c5960c2882e10eef53ae3a633cebb652942eddf94eaba7dc",
+    1,
+    0
+  ],
+  "src/families/qwen/qwen4exp_engine/dflash2.cpp": [
+    "e8dcf7c33f66d0ac04a1710a260b6b297232cd684146145b12872f249cc83216",
+    2,
+    0
+  ],
+  "src/families/qwen/qwen4exp_engine/rocm/device_model.cpp": [
+    "a589eb8155535f58c6adfd5ed6c3b790e22c7f3d092ec069bef54bf5d89b75da",
+    2,
+    0
+  ],
+  "src/families/qwen/qwen4exp_engine/rocm/executor.cpp": [
+    "b5101dced64dfb9188a878c46241d9932d11abed2502e1059ca48a58e297f74c",
+    1,
+    0
+  ],
+  "src/families/qwen/qwen4exp_engine/rocm/executor_internal.hpp": [
+    "95235e8dea1688c030ca1ed3905a889b97ed286a2921c24e0e3b6518478dfcae",
+    0,
+    0
+  ],
+  "src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp": [
+    "b6b1d9c4a9d8f9b2db5de8738ed5684c732cda16b39f1fe9602b604eeb6b3830",
+    1,
+    0
+  ],
+  "src/models/nemochonk_nano/nemochonk_coupled.cpp": [
+    "908aea148386efc4f13c2e9225ad1782122283bb40bec2870dfd75bef8114fad",
+    0,
+    0
+  ],
+  "src/models/nemochonk_nano/nemochonk_engine.cpp": [
+    "06f818e884ca0c5f2c717190a947065b2b76a95e35ca13f84b90ca8081d256bc",
+    2,
+    0
+  ],
+  "src/models/nemochonk_nano/nemochonk_speculative.cpp": [
+    "5bf57e0b78e0e79be64bd60554b69f6081fd03544dbc65bbcd71827ddf10ad57",
+    1,
+    0
+  ],
+  "src/runtime/hip/expert_stream/store.cpp": [
+    "ccc3ffae3b6a7f5fe4a3eddb658d31d416f8f90c797719783cabe1140f114aa5",
+    6,
+    1
+  ],
+  "src/runtime/hip/managed_alloc.hpp": [
+    "60370e08ae58d3c3c62827fc2c2286ef9ddc6728aaffb7662ce9ebf85bc45111",
+    1,
+    0
+  ],
+  "src/runtime/hip/scratch_arena.cpp": [
+    "f4daf54f3bba22f21a3a4750b5de15fec4435543a4a0846fbfedb4e9484ee4e0",
+    0,
+    1
+  ],
+  "src/runtime/hip/state_page_pool.cpp": [
+    "11f141e69778febf4a7c21c80d9e9dec4e92fcdfa6bd9693047b2a72ee283605",
+    0,
+    2
+  ],
+  "src/runtime/hip/state_region.cpp": [
+    "9749c2f6f1ba5800091f8c089461eca32fcb44d34a380b23f10372e1aac50462",
+    1,
+    0
+  ],
+  "src/families/qwen/qwen4exp_engine/engine.cpp": [
+    "d3cee263b9f33db92edaa5e3d3ccbc9669d4895e3b7b69838d9ad0cda60c2d4d",
+    0,
+    0
+  ],
+  "src/families/qwen/vision/encoder.hip": [
+    "01e939f81a1216e6066e9d06a805da9d7e3593bea34fadc061325844a6aabb4f",
+    2,
+    0
+  ],
+  "src/runtime/hip/buffer_sink.cpp": [
+    "78cd86fb2010955f357f363eae5726b9b11b64783e16beb670479f6d831627ae",
+    1,
+    0
+  ],
+  "src/models/nemochonk_nano/nemochonk_runner.cpp": [
+    "94e4717badd4cf22b6e0dcf2d9fe6835934a131429cb6b7ac0dfcb134f804879",
+    0,
+    0
+  ],
+  "src/platform/os/os_info.cpp": [
+    "cfd9a17c5c237ad648de70c8d040433ef17ee9f72a2ff438fe586c3508755551",
+    0,
+    0
+  ],
+  "src/runtime/hip/host_allocations.cpp": [
+    "12ccde82a39522a1f2b2a48b96075ca25e783693704a4a0797ba0b9c2c52a8dc",
+    0,
+    0
+  ],
+  "src/models/nemochonk_nano/hip/nemochonk_head_screen.hip": [
+    "b3d8cd50c5be745fbf8818fb9104172c4f868e9dfec9586832ab0ed7f14bca0f",
+    1,
+    0
+  ],
+  "src/models/nemochonk_nano/hip/nemochonk_kernels.hip": [
+    "5a106e82d7c98d2c6968bf707ffb54ab4cfb99810ef0de7ac201ed8fcdbc936d",
+    3,
+    0
+  ],
+  "src/models/nemochonk_nano/hip/nemochonk_prefetch.hip": [
+    "18ce27a18210ed73662af45d8b0f62064547b52e724f107ad291dc8723828fcf",
+    1,
+    0
+  ],
+  "src/models/nemochonk_nano/hip/nemochonk_prefill.hip": [
+    "63a1c2ba1049b9dbea5bac6e43c6356dae300722dafdc6896fe035784d757ed3",
+    1,
+    0
+  ],
+  "src/serving/launch/serve_host/cpp/serve_host.cpp": [
+    "08f0a6ae78cbf12885ef69c87cd0c63c2fa3c8a16ed2eb3c3561db5cb1082d38",
+    0,
+    0
+  ],
+  "src/serving/launch/serve_host/cpp/serve_host.hpp": [
+    "3a01ea4825c160c3a76a51ecebbfcbaf446a20ca29848edc0ff67cd88896d86f",
+    0,
+    0
+  ],
+  "src/serving/text/launch/src/launch.rs": [
+    "163f35e9cabc2f6f4a9cbc15497f1ed43a6d87a4c1bddc7ee67241793bbdc777",
+    0,
+    0
+  ],
+  "src/serving/text/launch/src/tests.rs": [
+    "822b543e5509c9714a75a4268d8a97e0e5434a2a994803caa6cbb60419b69d7b",
+    0,
+    0
+  ],
+  "src/runtime/hip/component_cache_resources.cpp": [
+    "41fb236cf1fd5fdabd1a125c34a80497e74214b0515acaef2f3d8aea2219da93",
+    0,
+    0
+  ],
+  "src/runtime/hip/committed_backing.cpp": [
+    "ec2a95c2dc8e56e5da07536581452f6df6d1094f7831739c46d7dcce0595a461",
+    0,
+    0
+  ],
+  "src/platform/os/page_pin_windows.cpp": [
+    "230ee211875ba9de11537dd77279798b393c2d72ff8ba48a77a189bbc93ac7ee",
+    0,
+    0
+  ],
+  "src/runtime/hip/transfer_pool.cpp": [
+    "68357bbfc2626b615efb0e087d2b18b96aa50564a8cd0dff62e593d1d1f58474",
+    0,
+    0
+  ],
+  "src/ext/memory_need.hpp": [
+    "c2750969aa06c0623e6e86d10d68a5c24f5e0f5da51cccc01944c48596d77236",
+    0,
+    0
+  ]
+}
