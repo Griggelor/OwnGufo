@@ -2,6 +2,20 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G72 · Prüfung der gebundenen Engine
+
+[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52008645437/artifacts/17936190825) · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52008645437) · [Build der Engine](https://github.com/Griggelor/OwnGufo/actions/runs/52000564868) · [Technik](G72.md) · [Prüfsummen](PORTABLE.md)
+
+| Ebene | Befund |
+|---|---|
+| Windows | 246 Tests im letzten Lauf bestanden. 24 weitere im Paketbau erneut ausgeführte Tests sind eine Teilmenge. Fünf isolierte MCP-Szenarien, beide MSVC-Starter, alle sechs CMDs, tatsächliche Gufo-CLI, vier Profil-/Drafter-Kombinationen sowie Ablehnung einer falschen HIP-Datei und eines defekten Merkmalsindex geprüft. [Vorprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52002220738) mit G71 diente nur dem Versionswechsel. |
+| Linux | Lokal 246 Tests, davon 243 bestanden und drei Windows-Tests übersprungen. Diese drei liefen in der Windows-Pipeline. Fünf isolierte Werkzeugfälle mit Rücklesung. Fünf Rust-Tests des Launchers im CI. Im [ersten Endlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52008359918) scheiterte die Paarbildung unter Windows mit dem Fehlercode `metric`. Identische monotone Zeitticks reproduzieren das Problem. Der fehlgeschlagene Lauf zeichnete den Einzelwert nicht auf. Nach Umstellung auf den hochauflösenden Leistungszähler sind auch 0,401 ms unterscheidbar. Die vollständige Nix-Prüfung war lokal nicht verfügbar. |
+| Native Kontrollfälle | 33 verifizierte Eingaben, Guard und Kapazitätsgrenzen, Linux- und Windows-Puffer mit nachgebildetem HIP und OS, 960 simulierte Wartefälle und fünf Wiederherstellungsfälle. 37.968 gleiche Lookup-Ergebnisse. ASan und UBSan im CI bestanden. Lokal war LeakSanitizer unter ptrace nicht ausführbar, deshalb dort zusätzlich ohne Leak-Erkennung geprüft. Alle neun gezielten Fehler in isolierten Kopien von Lookup, Windows-Puffer und Kapazität brachten die vorgesehenen Tests zum Scheitern. |
+| Datenträger | Beide heruntergeladenen GitHub-Artefakte und das Innenarchiv verifiziert. 443 Einträge, 442 Prüfsummen im Manifest, 374 unverändert übernommene Engine-Dateien. Laufzeitmodule gegen den Quellstand, sechs x64-Programme bzw. DLLs auf PE-Architektur, sämtliche 18 Engine-Merkmale und Ablehnung von Byteänderungen an EXE und HIP-DLL geprüft. |
+| Startkosten | Neun wechselnde Paare mit derselben G72-EXE und HIP-DLL im Linux-Dateicache. Median der Identitätsprüfung mit voller Merkmalssuche 213,521 ms, mit Index 57,654 ms. Beide lesen weiterhin beide Dateien für SHA-256. Kein Modellstart in dieser Messung. |
+
+**Offene Gerätemessung.** Zuerst `Nano-Plus.cmd`. Bis zum vollständigen Nachweis von Geräteupload, MTP, Bild, Werkzeugrücklesung, Erholung und Speicherreserve keine Langlast. Kein Nachweis der physischen WDDM-Residenz, der echten Ladezeit oder der Tokenrate aus diesem Build. Flash Next bleibt offline. Gufo #2619 wurde nach dem Pin gemergt. Die spätere Änderung betrifft den Expertencache bei Streaming und ist in G72 nicht enthalten.
+
 ## G71 · Betriebsbedarf, Cache und Feldprüfung
 
 [Technik und Quellen](G71.md) · [Native Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions/runs/51985145305) · [Adapterprüfung gegen die bekannte G70-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/51986710427)

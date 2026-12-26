@@ -1,6 +1,22 @@
 # Windows-Pakete für Studio
 
-Die historische [G64-Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) erzeugt das vollständige ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
+Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
+
+## G72 · 26.12.2026 · Nano und Studio
+
+**[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52008645437/artifacts/17936190825)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52008645437) · [Native Engine](https://github.com/Griggelor/OwnGufo/actions/runs/52000564868) · [Anleitung](README.md) · [Technik](G72.md)
+
+GitHub liefert eine Hülle mit `OwnGufo-Windows-x64.zip`. Die separat bereitgestellte Datei `OwnGufo-G72-StrictVRAM-Windows-x64.zip` ist das unveränderte innere Archiv mit 146.489.545 Bytes. Nach dem Entpacken liegen **Adapter** und **gufo** nebeneinander. Studio auf den Ordner **Adapter** verweisen. Die Version des gebundenen Paares ist `OwnGufo-G72-9f626137`. G71 separat aufheben. Das frühere Kompatibilitätspaket mit G71-Engine ist für die G72-Feldtests ungeeignet.
+
+| Bestandteil | SHA-256 |
+|---|---|
+| Vollpaket, inneres ZIP | `318fc06ba9d4830a7331c22483ae1ad464c50c7554da17e82bfec5d6b4b6965c` |
+| GitHub-Hülle 17936190825 | `58973b593a6d6d6df2cbec24ac916d21eeb5193d567102872f790044962d5ab8` |
+| Native Eingabe 17935069283 | `e3a412af583ebeee6b834d3b0f48e87cba9448583ab6469f86d36fca21b2f052` |
+| `gufo.exe` | `37fec58f6cd01bf2fcde7596acba2a6674ba197161305fd61b771f4d1a5104e0` |
+| `amdhip64_7.dll` | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+
+[Integration aaa261df](https://github.com/Griggelor/OwnGufo/commit/aaa261dfadb11ad59e9398e99316df7adeb72aa4) · [Overlay 20067bc9](https://github.com/Griggelor/OwnGufo/commit/20067bc9a5b3e6f39165cf9d7f443a4d413cb5cf) · [Gufo 9f626137](https://github.com/gufo-org/gufo/commit/9f6261379c770427c89c20dbbfa8837af3118571). AMD-HIP-DLL aus dem 10.2.0-Wheel ohne eingebettete Authenticode-Signatur, mit SHA-256-Bindung. Compiler TheRock 10.1.0. GitHub-Artefakte haben eine begrenzte Lebensdauer. Gewichte und private Protokolle sind nicht Teil des Archivs.
 
 ## G71 · 26.12.2026 · Windows-Commit und Kontextwachstum
 
