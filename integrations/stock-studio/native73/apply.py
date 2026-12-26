@@ -16,6 +16,7 @@ def module(path):
 
 prev = module(HERE.parent / "native72/apply.py")
 prefill = module(HERE / "prefill.py")
+host = module(HERE / "host.py")
 FILES = prev.FILES = prev.prev.FILES = prev.prev.base.FILES = json.loads((HERE / "blobs.json").read_text())
 MANAGED, HEADER, SPEC, once = prev.MANAGED, prev.HEADER, prev.SPEC, prev.once
 DRAFT = SPEC[:-3] + "hpp"
@@ -60,6 +61,20 @@ def speculative(src):
 
 
 def runner(src):
+    # Interruption of the single-session verifier cancels the credit, even
+    # if a caller changes batching modes in the middle of a request.
+    for anchor in ("        auto& st = Require(a.state.get());",
+                   "        auto& st = Require(d.state.get());",
+                   "g::TextRunnerToken token) const override {\n    auto& st = Require(state);"):
+        indent = "        " if anchor.startswith(" ") else "    "
+        src = once(src, anchor, anchor + "\n" + indent + "if (st.drafter) st.drafter->feedback73 = {};")
+    fall = "      return g::TextModelRunner::DecodeStep(state, max_tokens, sampler);"
+    src = once(src, fall, """    {
+      if (spec_) {
+        auto& single = Require(state);
+        if (single.drafter) single.drafter->feedback73 = {};
+      }
+""" + fall + "\n    }")
     src = once(src, "    st.prompt = std::move(prompt);", """    if (st.drafter) st.drafter->feedback73 = {};
     st.prompt = std::move(prompt);""")
     src = once(src, "    (void)adapter_->Invalidate(*slot_);", """    if (drafter) drafter->feedback73 = {};
@@ -94,6 +109,17 @@ def transform(name, raw):
   }
 """ + anchor)
     src = prefill.transform(name, prev.transform(name, raw))
+    if name == "src/runtime/hip/scratch_arena.cpp":
+        anchor = "    if (!announced || !ok || plan || bytes >= (1ull << 30)) {"
+        src = once(src, anchor, """    // An optional width probe can decline a wider pass while the
+    // floor remains intact. Unknown devices, host pressure and actual
+    // allocation failures always retain their hard failure diagnostics.
+    if (!ok && plan && std::string_view(phase) == "nano_wide_probe" &&
+        usable >= kDispatchReserve && host->available_bytes >= kHostFloor)
+      return false;
+""" + anchor)
+    if name == prev.prev.NANO:
+        return host.transform(src, once)
     if name == SPEC:
         return speculative(src)
     if name == prev.prev.RUNNER:
