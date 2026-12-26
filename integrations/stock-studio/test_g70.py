@@ -6,6 +6,7 @@ from unittest.mock import patch
 import adapter_config as cfg
 import bridge
 import budget67
+import probe70
 import gufo_model as g
 from checks.field64 import summarize
 from test_flash70 import shard
@@ -62,7 +63,11 @@ class Wave70(unittest.TestCase):
                 for extra in ([], ["--allow-flash-next"], ["--memory-check"]):
                     with self.assertRaisesRegex(ValueError, "paused"):
                         bridge.main(args + extra, None, direct)
+            data = probe70.flash_plan(paths[0])
+            self.assertEqual(data["ngram_encoded_bytes"], 1620)
+            self.assertTrue(data["flash_hold"])
             paths[2].write_bytes(shard(2, kind=6)[0])
+            self.assertEqual(probe70.flash_plan(paths[0])["verdict"], "unknown")
             self.assertEqual(bridge.main(args + ["--memory-plan"], None), 0)
             proc.assert_not_called()
             live.assert_not_called()

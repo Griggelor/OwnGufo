@@ -73,7 +73,7 @@ def summarize(lines):
         elif event == "model_need" and f.get("kind") == "llm":
             model_needs.append(model_need(f))
         elif event in ("memory_window", "memory_summary") and f.get("phase") in phases:
-            row = {k:int(f[k]) for k in ("samples","gpu_pairs",*extrema)
+            row = {k:int(f[k]) for k in ("samples","gpu_pairs","min_gpu_dedicated_mib",*extrema)
                    if re.fullmatch(r"[0-9]{1,14}", f.get(k,""))}
             if event == "memory_summary":
                 summaries.append(row)

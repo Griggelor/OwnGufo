@@ -82,8 +82,13 @@ def _format(fields):
 def plan67(args, parts):
     offline = copy(args)
     offline.allow_flash_next = False
-    fields = _estimate(parts, args.ctx_size)
-    if fields.get("offline_only") and args.memory_plan:
+    fields = offline_fields(parts, args.ctx_size) if args.memory_plan else _estimate(parts, args.ctx_size)
+    return plan(offline, parts) + " " + _format(fields)
+
+
+def offline_fields(parts, context):
+    fields = _estimate(parts, context)
+    if fields.get("offline_only"):
         paths = _splits(parts)
         table = offline_flash(paths)
         fields.update(table)
@@ -93,7 +98,7 @@ def plan67(args, parts):
         if ngram:
             fields["weights_excluding_ngram_bytes"] = fields["weights_bytes"] - ngram
             fields["ngram_host_if_resident_bytes"] = ngram
-    return plan(offline, parts) + " " + _format(fields)
+    return fields
 
 
 _U, _P = c.c_uint32, c.c_void_p

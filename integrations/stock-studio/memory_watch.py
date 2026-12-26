@@ -183,6 +183,7 @@ class _Watch:
         self.window_start = 0
         self.window_count = self.window_pairs = 0
         self.window = [None] * len(_FIELDS)
+        self.device_low = None
 
     def phase(self, name):
         if name in ("load", "ready", "prepare", "chat", "idle", "direct") and name != self.current:
@@ -212,6 +213,8 @@ class _Watch:
         for i, (name, value) in enumerate(zip(_FIELDS, self.window)):
             if value is not None:
                 fields.append(("min_" if i < 2 else "max_") + name + "=" + str(value))
+        if self.device_low is not None:
+            fields.append(f"min_gpu_dedicated_mib={self.device_low}")
         try:
             self.note(f"event=memory_window phase={self.window_phase} samples={self.window_count} "
                       f"gpu_pairs={self.window_pairs} " + " ".join(fields))
@@ -219,6 +222,7 @@ class _Watch:
             pass
         self.window_count = self.window_pairs = 0
         self.window = [None] * len(_FIELDS)
+        self.device_low = None
 
     def record(self, phase, values, now):
         if self.guard:
@@ -226,6 +230,8 @@ class _Watch:
                 self.flush_window()
                 self.window_phase, self.window_start = phase, now
             self.window_count += 1
+            if values[4] is not None:
+                self.device_low = values[4] if self.device_low is None else min(self.device_low, values[4])
             self.window_pairs += int(values[4] is not None and values[5] is not None)
         self.count += 1
         for i, value in enumerate(values):

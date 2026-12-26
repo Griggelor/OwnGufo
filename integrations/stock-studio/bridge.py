@@ -67,7 +67,8 @@ VERSION = "version: Gufo Studio G70, MTP, DFlash2 and vision"
 
 
 def note(message):
-    print("G70 " + message, file=sys.stderr, flush=True)
+    sys.stderr.write("G70 " + message + "\n")
+    sys.stderr.flush()
 
 
 def parse(argv, *, require_model=False):

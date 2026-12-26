@@ -29,7 +29,7 @@ class Stop(Exception):
     """Fixed diagnostic codes only."""
 
 
-def select_model():
+def select_model(*, flash=False, check=False):
     from ctypes import wintypes as w
 
     class Dialog(c.Structure):
@@ -51,6 +51,11 @@ def select_model():
     d = Dialog(size=c.sizeof(Dialog), file=c.cast(name, w.LPWSTR), limit=len(name),
                title="G70 - Nano 95B UD-Q4_K_XL (Teil 1 von 2)",
                filter="Nano 95B\0*Nano*00001-of-00002.gguf\0\0", index=1, flags=0x81808)
+    if flash:
+        d.title = "G70 - Flash Next Offline-Plan (Teil 1 von 4)"
+        d.filter = "Flash Next\0*Flash-Next*00001-of-00004.gguf\0\0"
+    if check:
+        return
     if api.GetOpenFileNameW(c.byref(d)):
         return name.value
     if api.CommDlgExtendedError():
@@ -110,6 +115,20 @@ def now_ms():
     return time.time_ns() // 1000000
 
 
+def idle_start(lines):
+    # CPython <3.13 on Windows can lag the embedded 3.14 clock by
+    # one timer tick. Wait for a measured timestamp, never backdate it.
+    anchor = next((re.fullmatch(r"G70 event=chat_end unix_ms=([0-9]{1,20})", s)
+                   for s in reversed(lines) if s.startswith("G70 event=chat_end ")), None)
+    if anchor:
+        for _ in range(10):
+            t = now_ms()
+            if t >= int(anchor[1]):
+                return t
+            time.sleep(.01)
+    raise Stop("clock_order")
+
+
 def exercise(proc, port, key, lines, ended, idle):
     deadline = time.monotonic() + 390
     while time.monotonic() < deadline:
@@ -127,7 +146,7 @@ def exercise(proc, port, key, lines, ended, idle):
     request(proc, port, key)
     if not ended.wait(5):
         raise Stop("missing_end")
-    lines.append(f"event=field_idle begin=1 unix_ms={now_ms()}")
+    lines.append(f"event=field_idle begin=1 unix_ms={idle_start(lines)}")
     print("Antwort korrekt. Messe den Leerlauf.", flush=True)
     try:
         proc.wait(timeout=idle)
@@ -208,15 +227,44 @@ def run(argv, folder, port, *, idle=65):
     return report
 
 
+def flash_plan(model):
+    # The offline path has no process or hardware dependency.
+    from budget67 import offline_fields
+    first, profile = first_split(model)
+    if profile.name != "gufo-flash-next":
+        raise Stop("flash_only")
+    parts = resolve(str(first), studio=True)
+    data = offline_fields(parts, 131072)
+    data.update(profile=profile.name, draft=parts.mode, flash_hold=True, context=131072,
+                verdict="offline" if data.get("ngram_encoded_bytes") else "unknown", reasons=[])
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser()
     arg = parser.add_mutually_exclusive_group()
     arg.add_argument("--model")
     arg.add_argument("--check-install", action="store_true")
+    parser.add_argument("--flash-plan", action="store_true")
     args = parser.parse_args()
+    if args.flash_plan:
+        if args.check_install:
+            select_model(flash=True, check=True)
+            print("Flash dialog OK")
+            return 0
+        model = args.model or select_model(flash=True)
+        if not model:
+            return 0
+        data = flash_plan(model)
+        name = time.strftime("Flash-G70-%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
+        with (ADAPTER / name).open("x", encoding="utf-8") as output:
+            json.dump(data, output, indent=2, allow_nan=False)
+        print("Nur Offline-Plan. Kein GPU-Start.", data["verdict"], name)
+        return 0
     if os.name != "nt" or not (ADAPTER / "llama-server.exe").is_file() or identity(engine_home(ADAPTER))[0] != NATIVE70:
         raise Stop("matching_G70_required")
     if args.check_install:
+        select_model(check=True)
         print("G70 install OK")
         return 0
     model = args.model or select_model()
@@ -241,7 +289,7 @@ if __name__ == "__main__":
     except Stop as exc:
         print("Abbruch", exc)
     except (ValueError, OSError):
-        print("Bitte Paket, Schreibrechte, Nano-Splits, MTP und BF16-Projektor pruefen.")
+        print("Bitte Paket, Schreibrechte, Modellteile, Drafter und BF16-Projektor pruefen.")
     except KeyboardInterrupt:
         print("Test abgebrochen.")
     raise SystemExit(2)

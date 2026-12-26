@@ -14,6 +14,9 @@ def exercise(folder):
     native = bool(info["native_overlay"])
     rt = folder / "Adapter/runtime"
     probe = [rt / "python.exe", "-I", "-B", "-u", rt / "probe70.py"]
+    check = subprocess.run(probe+["--flash-plan", "--check-install"], capture_output=True, timeout=20)
+    if check.returncode or check.stdout.strip() != b"Flash dialog OK":
+        raise ValueError(f"Missing file dialog {check!r}")
     valid = info.get("native_generation") == 70
     check = subprocess.run(probe+["--check-install"], capture_output=True, timeout=20)
     if (check.returncode, check.stdout.strip()) != ((0, b"G70 install OK") if valid else
@@ -27,6 +30,17 @@ def exercise(folder):
                 (base / profile.first.replace("00001", f"{i:05d}")).write_bytes(b"GGUF")
             (base / profile.mtp).write_bytes(b"GGUF")
             write_projector(base / g.MMPROJ, nano=nano)
+            if not nano:
+                offline = subprocess.run(probe+["--flash-plan", "--model", base/profile.first],
+                                         capture_output=True, timeout=20)
+                out = list((folder/"Adapter").glob("Flash-G70-*.json"))
+                if offline.returncode or len(out) != 1:
+                    raise ValueError("Offline runner broke")
+                data = json.loads(out[0].read_bytes())
+                if not data["flash_hold"] or data["verdict"] != "unknown" or data["gpu_est_bytes"] is not None:
+                    raise ValueError("Invalid metadata became a known Flash estimate")
+                out[0].unlink()
+                print("G70 offline runner PASS")
             if valid and not nano:
                 bad = subprocess.run(probe+["--model", base/profile.first], capture_output=True, timeout=20)
                 if bad.returncode != 2 or bad.stdout.strip() != b"Abbruch nano_only":

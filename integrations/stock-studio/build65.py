@@ -129,7 +129,7 @@ def build(work, target, old=None, engine=None, revision=None):
     for name in MODULES:
         compile((HERE / name).read_bytes(), name, "exec")
         shutil.copyfile(HERE / name, rt / name)
-    for name in ("host.cpp", "README.md", "Nano-Test.cmd"):
+    for name in ("host.cpp", "README.md", "Nano-Test.cmd", "Flash-Plan.cmd"):
         shutil.copyfile(HERE / name, a / name)
     shutil.copyfile(HERE.parents[1] / "LICENSE", a / "LICENSE")
     shutil.copyfile(HERE / "checks/field64.py", a / "diagnose.py")

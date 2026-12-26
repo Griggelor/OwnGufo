@@ -6,7 +6,7 @@ on:
       - '.github/workflows/studio-adapter.yml'
       - 'integrations/stock-studio/*.py'
       - 'integrations/stock-studio/host.cpp'
-      - 'integrations/stock-studio/Nano-Test.cmd'
+      - 'integrations/stock-studio/*.cmd'
       - 'integrations/stock-studio/checks/*.py'
       - 'integrations/stock-studio/engine67.json'
   workflow_dispatch:

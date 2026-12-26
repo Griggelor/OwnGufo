@@ -126,6 +126,33 @@ class Field70(unittest.TestCase):
         for cut in range(len(lines)):
             self.assertNotEqual(field70.evaluate(lines[:cut])["verdict"], "pass")
 
+    def test_short_residency_dip_below_weight_floor(self):
+        floor = 51_000_000_000 // (1 << 20)
+        marker = "min_gpu_dedicated_mib=65000"
+        def dip(low):
+            lines = [line.replace(marker, f"min_gpu_dedicated_mib={low}")
+                     if "phase=idle" in line else line for line in self.lines]
+            return field70.evaluate(lines)
+        self.assertEqual(dip(floor)["verdict"], "pass")
+        r = dip(floor-1)
+        self.assertEqual(r["verdict"], "incomplete")
+        self.assertIn("below_weight_footprint", r["reasons"])
+        self.assertEqual(r["phases"]["idle"]["min_gpu_dedicated_mib"], floor-1)
+        self.assertEqual(r["phases"]["idle"]["max_gpu_shared_mib"], 480)
+        self.assertEqual(dip(65001)["verdict"], "fail")
+        self.assertEqual(dip("unknown")["verdict"], "incomplete")
+
+    def test_window_keeps_dips_below_log_threshold_and_resets(self):
+        log = []
+        w = memory_watch._Watch(SimpleNamespace(pid=112), log.append, strict=True)
+        for t, value in enumerate((65000, 64800, 65000, 65100)):
+            w.record("chat" if t < 3 else "idle", (9200, 10000, 50, 20, value, 100), t)
+        w.flush_window()
+        windows = [l for l in log if "event=memory_window" in l]
+        self.assertEqual(len(windows), 2)
+        self.assertIn("min_gpu_dedicated_mib=64800", windows[0])
+        self.assertIn("min_gpu_dedicated_mib=65100", windows[1])
+
     def test_missing_evidence(self):
         for before, after in [
             ("draft_proposed=20", "draft_proposed=0"), ("draft_rounds=6", ""),

@@ -92,6 +92,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
     summary = False
     chats, memory = [], []
     paired = {"chat": 0, "idle": 0}
+    phases = {}
     active_phase = None
     idle_windows = 0
     for line in lines:
@@ -227,6 +228,25 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
                 if phase != active_phase or windows + n < samples:
                     failed.add("window_order")
                 windows += n
+                bucket = phases.setdefault(phase, {})
+                for key in ("min_gpu_dedicated_mib", "max_gpu_dedicated_mib", "max_gpu_shared_mib",
+                            "min_ram_free_mib", "min_commit_free_mib"):
+                    value = _number(f, key)
+                    if value is not None:
+                        fn = min if key.startswith("min_") else max
+                        bucket[key] = fn(bucket.get(key, value), value)
+                if phase in paired and generation == 70:
+                    low = _number(f, "min_gpu_dedicated_mib")
+                    high = _number(f, "max_gpu_dedicated_mib")
+                    if low is None:
+                        missing.add("dedicated_floor")
+                    elif high is not None and low > high:
+                        failed.add("counter_range")
+                    elif plan and all(plan) and low < sum(plan) // (1 << 20):
+                        # Windows counters are truncated to whole MiB. A low
+                        # reading contradicts the expected footprint. A high
+                        # reading cannot prove which allocations are resident.
+                        missing.add("below_weight_footprint")
                 if phase == "idle":
                     idle_windows += 1
                 if phase in paired:
@@ -279,4 +299,4 @@ def evaluate(lines, *, context=8192, idle_seconds=60):
             missing.add(phase + "_window")
     _coverage(chats, memory, idle_begin, idle_end, idle_windows, idle_seconds, counts, failed, missing)
     return dict(verdict="fail" if failed else "incomplete" if missing else "pass",
-                reasons=sorted(failed | missing), **counts)
+                reasons=sorted(failed | missing), phases=phases, **counts)

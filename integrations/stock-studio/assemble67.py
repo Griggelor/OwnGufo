@@ -78,8 +78,9 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
             info["sha256"] == hashes(root), "Bad adapter manifest")
     a = root / "Adapter"
     require(digest(a / HOSTS[0]) == digest(a / HOSTS[1]), "Host mismatch")
-    require((a / "Nano-Test.cmd").read_text(encoding="ascii") ==
-            Path(__file__).with_name("Nano-Test.cmd").read_text(encoding="ascii"), "Different field launcher")
+    for launcher in ("Nano-Test.cmd", "Flash-Plan.cmd"):
+        require((a / launcher).read_text(encoding="ascii") ==
+                Path(__file__).with_name(launcher).read_text(encoding="ascii"), "Different field launcher")
     for n in MODULES:
         code = (a / "runtime" / n).read_text(encoding="utf-8")
         compile(code, n, "exec")
