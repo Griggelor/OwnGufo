@@ -2,7 +2,28 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
-## G81 · 27.12.2026 · Aktuelles Windows-Vollpaket
+## G81R1 · 27.12.2026 · Aktuelles Windows-Vollpaket
+
+**[Geprüftes Windows-Archiv](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288/artifacts/17994362121)** · [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288) · [Bericht](G81R1.md) · [Testanleitung](README.md)
+
+Bei GitHub die Hülle einmal öffnen. Das enthaltene `OwnGufo-Windows-x64.zip` ist bytegleich mit der unter `OwnGufo-G81R1-StrictVRAM-Windows-x64.zip` übergebenen Datei. Das innere ZIP hat 151.677.005 Bytes und 472 Dateien. In einen neuen beschreibbaren Ordner entpacken. `Adapter`, `gufo`, `reference`, `lab82` und die zwei Dateien im Stamm zusammenlassen. Modelle und GPU-Treiber separat bereitstellen. Die vorhandenen Nano-Gewichte, der BF16-Projektor und MTP bleiben erforderlich.
+
+| Bestandteil | SHA-256 |
+|---|---|
+| Vollpaket, inneres ZIP | `7ebe55714d407df9441f0d8a20b351ab4a8dc1455bdef36feae78f6f93225b3f` |
+| [GitHub-Hülle 17994362121](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288/artifacts/17994362121) | `88a347d46bbdbe95367e00568a94d960b609b40083f87670bdd694978f25ec43` |
+| Adapter, inneres ZIP | `6c0ce7b25a8121817a79914bbc4b60db1609f070c7588921263443d2d220bf3e` |
+| [Adapter-Hülle 17994637032](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288/artifacts/17994637032) | `323539754a1496f51f6486d49b691ba46ee7096e819dc8663b44d16be4dbe701` |
+| [G81-Engine 17989657573](https://github.com/Griggelor/OwnGufo/actions/runs/52136086919/artifacts/17989657573) | `63e3d3948f582f1b83d755a6e810603a9cca690f07151d2987162da99f3791c4` |
+| gufo.exe | `d8d839faeed94ad3557363323d74e6a8a4c79a67c46aebf7b1563ff31da80c29` |
+| HIP 10.2 Standard | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+| HIP 10.1 Referenz | `6fba9cc7a96d778037b4e43215ee18500eef82fa78eac48ba86c097ac631358a` |
+| [Operator-Archiv 17993848216](https://github.com/Griggelor/OwnGufo/actions/runs/52154231515/artifacts/17993848216) | `7cbf1ee8ecf3dfd765d632b427173287c22c86c4d3252928650de2766dff7a17` |
+| lab82/prefill82.exe | `e272c367ad53ab46d12d1027a858d47e76b12b370a9a1bab6114826a02cf3cb7` |
+
+Der erste Lauf erfolgt über `Adapter/Nano-Serie.cmd`. Die optionale GPU-Probe `Adapter/Nano-Prefill.cmd` bleibt ein separater Versuch ohne Modell. Kein automatischer Wechsel auf eine andere HIP-Laufzeit. **Flash Next bleibt gesperrt.** Das vorangegangene G81-Paket getrennt aufbewahren.
+
+## G81 · 27.12.2026 · Vorheriges Windows-Vollpaket
 
 **[Geprüftes Archiv bei GitHub](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261/artifacts/17989408493)** · [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261) · [Adapter](https://github.com/Griggelor/OwnGufo/commit/1a47ad40389be0f6fa74128a3d915e2dbd33e436) · [Nativer Quellstand](https://github.com/Griggelor/OwnGufo/commit/07a7c55c5005ae3f83aae07803eeb4d0fea5c423) · [Änderungen](G81.md) · [Bedienung](README.md)
 

@@ -2,6 +2,41 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G81R1 · Windows-Adapter mit separatem Operatorversuch
+
+[Adapterrevision](https://github.com/Griggelor/OwnGufo/commit/655e4c1f7c502a6b4fa6ebf3d7388bd6fcc3f3c4) · [Native Eingabe G81](https://github.com/Griggelor/OwnGufo/actions/runs/52136086919) · [Operator-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52154231515) · [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288) · [Prüfsummen](PORTABLE.md)
+
+Für die exakte Auslieferung die angegebene Adapterrevision verwenden. Die Berichte und Hilfsprogramme in `lab81r1` stammen aus der nachfolgenden Dokumentation. Der Ablauf im [Workflow](../../.github/workflows/studio-adapter.yml) prüft Quelle, Branch, erfolgreiche Läufe und gebundene Artefakte. Ein neuer HIP-Build braucht eine neue Prüfung der EXE, des Quellstands und der Bindung in `engine67.json` und `prefill82.py`. Eine geänderte Prüfsumme nicht blind ersetzen.
+
+In `integrations/stock-studio` mit einem sauberen Gufo-Checkout unter `$CLEAN` wie bei G81. Für den Vergleich zeigt `$BASE` auf das Unterverzeichnis `integrations/stock-studio` aus [G81](https://github.com/Griggelor/OwnGufo/commit/93ccc5e98d62acad56df56a5c0ed3068b9b2af74). Die Befehle setzen Python 3.12 oder neuer für die Werkzeuge, G++ mit C++20 und für die Codeobjektprüfung die Module msgpack und zstandard voraus.
+
+```bash
+set -eo pipefail
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I -B checks/mcp61.py
+python3 -B checks/native81_test.py "$CLEAN"
+ASAN_OPTIONS=detect_leaks=0 python3 -I -B lab82/prefill.py "$CLEAN" --sanitize
+python3 -I -B lab81/flash_fixture.py | cmp - lab81/flash_fixture.csv
+python3 -I -B lab81/flash_fixture.py "$BASE" --g81 | cmp - lab81/flash_fixture.csv
+python3 -I -B checks/wire81r1_bench.py "$BASE"
+```
+
+Zum unabhängigen Zusammenbau das innere Adapter-ZIP als `adapter.zip` verwenden. Die drei unentpackten Actions-Eingaben im gleichen Verzeichnis speichern. `engine.zip`, `reference.zip` und `lab82.zip` stammen aus den in [engine67.json](engine67.json) angegebenen Builds. `fresh` und `rebuilt.zip` müssen neue Ziele sein. `$BUNDLE` bezeichnet das innere Windows-Vollpaket. Diese Prüfungen benötigen weder Modell noch laufende GPU.
+
+```bash
+set -eo pipefail
+REV=655e4c1f7c502a6b4fa6ebf3d7388bd6fcc3f3c4
+python3 -I -B lab81r1/kernel_report.py lab82.zip | cmp - lab81r1/kernel-report.json
+python3 -B checks/archive73.py "$BUNDLE" engine.zip "$REV"
+python3 -B assemble67.py adapter.zip engine.zip fresh rebuilt.zip "$REV" \
+  63e3d3948f582f1b83d755a6e810603a9cca690f07151d2987162da99f3791c4 \
+  81:07a7c55c5005ae3f83aae07803eeb4d0fea5c423
+python3 -I -B lab81/flash_fixture.py fresh/Adapter/runtime | cmp - lab81/flash_fixture.csv
+python3 -I -B lab81r1/loopback.py fresh/Adapter/runtime
+```
+
+Die letzte Probe verwendet Linux mit `/proc`, einen echten HTTP-Server und eine simulierte native Gegenstelle. Beim Archivvergleich die Nutzdateien byteweise und das Manifest als JSON vergleichen. ZIP-Zeitstempel und Textzeilenenden des Manifests können sich unterscheiden. Windows prüft über [installed67.py](checks/installed67.py) zusätzlich den Ladevorgang der isolierten EXE und den Abbruch vor dem GPU-Aufruf.
+
 ## G81 · Quellstand für das geprüfte Archiv
 
 [Engine](https://github.com/Griggelor/OwnGufo/commit/07a7c55c5005ae3f83aae07803eeb4d0fea5c423) · [Windows-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52136086919) · [Adapter](https://github.com/Griggelor/OwnGufo/commit/1a47ad40389be0f6fa74128a3d915e2dbd33e436) · [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261) · [Bindung](engine67.json) · [Labor und Gegenproben](lab81/README.md)

@@ -2,7 +2,17 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
-## G81 · Entscheidung anhand einer kalten Bildanfrage
+## G81R1 · Prioritäten für die 8060S
+
+[Rundenbericht](G81R1.md) · [Vergleichsprojekte](lab81r1/upstream.md) · [Versuchsaufbau](lab82/README.md)
+
+1. **Eine Serie als Entscheidungshilfe.** Frisches G81R1, 96 GiB dediziert, gleiche Gewichte und Energiestufe. Nach den Schutz- und Funktionstests nur die kalte Bildanfrage mit 130.000 frischen Eingabepositionen für die Zielwertung verwenden. Beide Geschwindigkeiten, Qualität, Reserven und Abbruchfähigkeit gemeinsam bewerten. Cache- und Kapazitätsvergleich bleiben getrennt. Das kleine Bild misst den Vorteil großer HTTP-Anfragen nicht.
+2. **Prefill nach Häufigkeit aufteilen.** `filter80.overflows` und tatsächlich eingereichte Gruppen prüfen. Bei null Überläufen kann selektive Nacharbeit für diesen Lauf keinen Vorteil bringen. Dann `Nano-Filter.cmd`, `q8_dispatch80` und den Anteil des abschließenden Prefills priorisieren. Bei relevanten Überläufen nach unauffälliger Serie und entladenem Modell `Nano-Prefill.cmd` ausführen. Erst nach gültigem Gerätevergleich die Zahl zusammenhängender Bereiche im realen Pfad messen. Eine eventuelle Umschaltung auf volle Gruppen muss den Rücktransfer und die Starts bei vielen kleinen Bereichen berücksichtigen. Keine Vergrößerung des festen Scratch-Budgets.
+3. **Decode nach verifizierter Nutzarbeit.** `cold_image_sample.time_budget81`, Wörterbuch-, Baum- und MTP-Anteil sowie tatsächlich eingesparte Barrieren prüfen. Ist die Lücke größer als die gesamte erfasste Baumwartezeit, reichen Änderungen an dieser Wartezeit allein rechnerisch nicht. Aus Basalt #4057 die Idee eines Vergleichs je angenommener Präfixlänge prüfen. Dafür Kosten einschließlich Ablehnung und Rücksetzung pro ausgegebenem Token bei gleicher Sampling- und Werkzeuglogik messen. Den vorhandenen Hostvergleich nur bei belegter Beteiligung verwenden. Keine Auswahl nach Akzeptanzrate allein.
+4. **Flash Next bleibt offline.** Vorhandene historische Windows-Ereignisse und echtes vierteiliges Inventar mit den phasenbezogenen Grenzen vergleichen. Bei künftigen sicheren Nano-Läufen `probe81`, `resource_steps81`, tatsächlich geladenes Backend und Commit-Reserve gemeinsam prüfen. Die neuen Diagnosewerte können einen Flash-Stillstand nicht rückwirkend erklären. G64 bleibt offen.
+5. **Weiterentwicklung nur mit Vergleichsbasis.** HIP 10.2, Referenz 10.1 und native G81-EXE unverändert aufbewahren. Bei Abweichungen die vorherigen G81-Prüfungen zur Binär- und Reduktionsreihenfolge verwenden. Vor einem nativen G82 ein Gerätelauf mit ausreichender Evidenz oder ein unabhängig nachgewiesener korrektheitsrelevanter Fehler.
+
+## G81 · Vorherige Entscheidung anhand einer kalten Bildanfrage
 
 [Umgesetzt](G81.md) · [Messregeln](README.md) · [Nachweise](lab81/README.md) · [Upstream](lab81/upstream.md)
 

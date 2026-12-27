@@ -2,6 +2,22 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G81R1 · Vollpaket geprüft, Feldmessung offen
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288/artifacts/17994362121)** · [Prüfsummen](PORTABLE.md) · [Entscheidungen und Messungen](G81R1.md) · [Upstream](lab81r1/upstream.md) · [Gegenprobe](lab82/README.md)
+
+| Prüfung vom 27.12.2026 | Ergebnis |
+|---|---|
+| [Windows-Vertrag](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288/job/161276818325) | 569 von 569 Tests in 136,371 s. Fünf isolierte MCP-Szenarien mit zwei verlorenen Antworten, Neustart und Rücklesen bestanden. |
+| Arbeitsbereich | 569 Tests in 184,088 s. 564 bestanden und fünf systemspezifische Windows-Prüfungen ausgelassen. Alle fünf in der Windows-CI enthalten. Fünf MCP-Szenarien bestanden. |
+| [Linux-CI](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288/job/161276818084) | Kumulative native Prüfungen, G81-Transformation mit CRLF- und Fehlerfällen, 25 Flash-Szenarien, fünf Rust-Tests des Textstarters und neuer CPU-Vergleich für Labor 82 mit ASan und UBSan bestanden. |
+| [Windows-Bau und Installation](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288/job/161277809635) | 26 zusätzliche Adaptertests. Beide Starter melden G81R1 mit nativer G81-EXE. Nano-MTP, Qwen4-MTP/DFlash2, isolierte HIP-Kopien A/B, Negativfälle für Index und Laufzeit, Diagnose, Flash-Sperre, Laden und Abwählen der separaten EXE sowie native Hilfe bestanden. |
+| Archiv und unabhängiger Zusammenbau | SHA-256 und CRC für beide Hüllen und beide inneren ZIPs geprüft. 472 Dateien, darunter 374 native Dateien, 30 Python-Module und 18 CMD-Starter. Alle 471 Nutzdateien bytegleich. Manifest als JSON identisch. ZIP-Hülle und Manifest-Zeilenenden sind plattformabhängig. |
+| Frisch entpacktes Vollpaket | Import ausschließlich aus dem Paket. EXE und sechs Laufzeitdateien mit insgesamt 141.733.344 Bytes isoliert kopiert und geprüft. Erneut 25 Flash-Zeilen bytegleich. [HTTP-Test](lab81r1/loopback.py) auf Linux mit simulierter Engine und 65 geprüften Übertragungen. Abbruch nach 49,78 ms beim blockierten Senden, Folgeanfrage erfolgreich, offene Deskriptoren vor und nach dem Test jeweils sechs. |
+| [HIP-Programm](https://github.com/Griggelor/OwnGufo/actions/runs/52154231515) | Für Windows gfx1151 kompiliert. [Zehn Wave32-Kernel](lab81r1/kernel-report.json) in einer separaten EXE. Nur der Lader wurde auf Windows ausgeführt. Der Vergleich von vollständiger und selektiver Nacharbeit steht auf der 8060S aus. |
+
+Die vorangegangenen Versuche [52155314536](https://github.com/Griggelor/OwnGufo/actions/runs/52155314536) und [52155588936](https://github.com/Griggelor/OwnGufo/actions/runs/52155588936) blieben wegen der alten Flash-Testkennung bzw. des Windows-Umgebungsschlüssels rot. Nur der [abschließende Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288) ist Lieferstand. Für die Bedienung gilt die [Anleitung](README.md). StrictVRAM und die Flash-Next-Sperre bleiben aktiv. Weder der reale Nano-Durchsatz bei 130.000 frischen Eingabepositionen noch eine Behebung des G64-Stillstands ist nachgewiesen.
+
 ## G81 · Windows-Vollpaket geprüft, Messung mit Nano auf der 8060S offen
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261/artifacts/17989408493)** · [Prüfsummen](PORTABLE.md) · [Änderungsbericht](G81.md) · [Versuchsprotokoll](lab81/README.md) · [Externe Befunde](lab81/upstream.md)
