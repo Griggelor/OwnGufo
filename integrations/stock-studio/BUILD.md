@@ -2,6 +2,43 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G81 · Quellstand für das geprüfte Archiv
+
+[Engine](https://github.com/Griggelor/OwnGufo/commit/07a7c55c5005ae3f83aae07803eeb4d0fea5c423) · [Windows-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52136086919) · [Adapter](https://github.com/Griggelor/OwnGufo/commit/1a47ad40389be0f6fa74128a3d915e2dbd33e436) · [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261) · [Bindung](engine67.json) · [Labor und Gegenproben](lab81/README.md)
+
+Für die Reproduktion des ausgelieferten Pakets die Adapterrevision aus dem Manifest auschecken. Die später ergänzten Vergleichsskripte aus `lab81` gehören zur Dokumentation. Aus `integrations/stock-studio` mit einem separaten, sauberen Checkout von [Gufo 4da5cd87](https://github.com/gufo-org/gufo/commit/4da5cd873eee8af0baa9ff267770fa9ea1119518) in `$CLEAN` arbeiten. Die [CI](../../.github/workflows/studio-checks.yml) enthält auch die Regressionen früherer Generationen.
+
+```bash
+set -e
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I -B checks/mcp61.py
+python3 -B checks/native81_test.py "$CLEAN"
+export ASAN_OPTIONS=detect_leaks=0
+for test in lookup settle guided gap
+do
+  python3 -B "checks/${test}81_test.py" "$CLEAN" --sanitize
+done
+python3 -B lab81/prefill.py "$CLEAN"
+python3 -I -B lab81/flash_fixture.py | cmp - lab81/flash_fixture.csv
+python3 -B native81/apply.py "$CLEAN"
+(cd "$CLEAN" && cargo test --locked -p gufo-text-launch)
+```
+
+Der letzte Python-Aufruf verändert die Arbeitskopie kumulativ. Kein älteres Overlay voranstellen. Der [native Einstieg](../../.github/workflows/studio-g81.yml) beauftragt den vollständigen [Windows-Build](../../.github/workflows/windows-g81.yml). Engine und Referenz-HIP müssen aus demselben erfolgreichen Lauf stammen. Bei einem Neubau nach Ablauf der Artefakte zuerst alle Werte in `engine67.json` neu bestimmen und die [Paketprüfung](../../.github/workflows/studio-adapter.yml) erneut durchführen. Der [isolierte Operator](../../.github/workflows/studio-gpu-lab81.yml) ist ein eigener Test ohne Einfluss auf diese Bindung.
+
+Zur unabhängigen Kontrolle des bestehenden Pakets beide **unveränderten** nativen GitHub-Archive als `engine.zip` und `reference.zip` nebeneinander ablegen. Aus den zwei Hüllen des Adapterlaufs jeweils das innere ZIP holen. Keine DLL austauschen. Frisches Ausgabeverzeichnis wählen.
+
+```bash
+ADAPTER_COMMIT=1a47ad40389be0f6fa74128a3d915e2dbd33e436
+NATIVE_COMMIT=07a7c55c5005ae3f83aae07803eeb4d0fea5c423
+NATIVE_SHA256=63e3d3948f582f1b83d755a6e810603a9cca690f07151d2987162da99f3791c4
+python3 -B checks/archive73.py OwnGufo-Windows-x64.zip engine.zip "$ADAPTER_COMMIT"
+python3 -B assemble67.py OwnGufo-Adapter-G81.zip engine.zip neu lokal.zip "$ADAPTER_COMMIT" "$NATIVE_SHA256" "81:$NATIVE_COMMIT"
+python3 -I -B lab81/flash_fixture.py neu/Adapter/runtime | cmp - lab81/flash_fixture.csv
+```
+
+Beim Vergleich die Manifeste als JSON lesen und alle übrigen Nutzdateien einzeln abgleichen. ZIP-Zeitstempel können abweichen. Erst bei vorliegenden Serien optional `python3 -B checks/compare79.py "$G80R2_SERIE_JSON" "$G81_SERIE_JSON"` ausführen. Die Messdaten privat halten.
+
 ## G80R2 · Wiederaufbau des Windows-Pakets
 
 [Code](https://github.com/Griggelor/OwnGufo/commit/de52b36b9b7d17c53b56ae1cd6b088600d4cbf37) · [CI](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326) · [Prüfsummen](PORTABLE.md)

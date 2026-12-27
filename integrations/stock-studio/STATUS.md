@@ -2,7 +2,25 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
-## G80R2 · Vollpaket geprüft, 8060S-Abnahme offen
+## G81 · Windows-Vollpaket geprüft, Messung mit Nano auf der 8060S offen
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261/artifacts/17989408493)** · [Prüfsummen](PORTABLE.md) · [Änderungsbericht](G81.md) · [Versuchsprotokoll](lab81/README.md) · [Externe Befunde](lab81/upstream.md)
+
+| Prüfung vom 27.12.2026 | Ergebnis |
+|---|---|
+| [Native Engine](https://github.com/Griggelor/OwnGufo/actions/runs/52136086919) | Build für Windows x64 und gfx1151 erfolgreich. Anwendung, Testprogramme und HIP-Referenz stammen aus demselben Lauf. Die nativen Testprogramme wurden hier gebaut. Der Bundle-Auftrag überspringt die getrennten CPU- und Rust-Teststufen. |
+| [Linux-CI](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261/job/161239626886) | Allokator, kumulative Transformation und native Hostvergleiche einschließlich ASan und UBSan bestanden. Fünf Rust-Tests im Textstart-Modul bestanden. 78.850 Fälle der geführten Tokenwahl stimmten mit der Referenz überein. |
+| Arbeitsbereich | 535 Tests in 118,550 s, davon 530 bestanden und fünf Windows-Prüfungen ausgelassen. Fünf getrennte MCP-Szenarien bestanden. |
+| [Windows-CI](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261/job/161239627239) | 535 von 535 Tests in 136,910 s bestanden. Fünf isolierte MCP-Szenarien mit Antwortverlust, Neustart und Rücklesen bestanden. |
+| [Frische Windows-Installation](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261/job/161240689108) | 25 zusätzliche Tests bestanden. Beide EXE-Starter melden G81 und OwnGufo-G81-4da5cd87. Feldstarter einschließlich Nano-Host, Offline-Prüfungen und Flash-Sperre bestanden. Native CLI mit minimalem Suchpfad gestartet. |
+| Unabhängiger Wiederaufbau | Herkunft, ZIP-CRC und SHA-256 der Eingaben und Lieferarchive geprüft. 469 Dateien, 374 native Nutzdateien, 29 Module und 17 Feldstarter. Alle 468 Nutzdateien bytegleich, Manifest als JSON identisch. |
+| Prüfung direkt aus dem entpackten ZIP | Identität, zwei Bildanfragen mit je 4 MiB Base64-Nutzlast, Streambündelung und synthetische Diagnose für Auswahl, Wartezähler, Handles und PAL bestanden. Linux weist den Windows-Start erwartungsgemäß ab. Alle 25 synthetischen Flash-Zeilen stimmen mit der Referenz überein. |
+| [Prefill-Versuch](https://github.com/Griggelor/OwnGufo/actions/runs/52134932493) | Vier HIP-Kernel separat für Windows kompiliert und gelinkt. CPU-Vergleich über 72 Zeilen und sieben erkannte Mutationen. Keine Geräteausführung und kein Austausch der produktiven Prefill-Kernel. |
+| [Geräteobjekte](lab81/images.json) | Alle 14 Nano-Objekte identisch. Zwei gemeinsam verwendbare Module weichen vom Vorgänger ab, darunter acht Spezialisierungen mit anderer Codelänge. Auswirkung offen. |
+
+**Ausstehend.** Frische G81-Serie mit StrictVRAM, 130.000 frischen Eingabepositionen und Bild. Antwort, Rücklesen, Speicherverlauf und Durchsatz am selben Gerät prüfen. Der [Feldversuch](README.md) trennt Kapazität, neue Arbeit und Wiederverwendung. Ohne diese Daten ist weder der Gewinn der Hoständerungen noch das Erreichen der Zielraten belegt. Flash Next bleibt nach dem G64-Stillstand gesperrt. Nur `Flash-Plan.cmd` offline verwenden.
+
+## G80R2 · Archivierter Vergleichsstand
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326/artifacts/17984425673)** · [Quellstand](https://github.com/Griggelor/OwnGufo/commit/de52b36b9b7d17c53b56ae1cd6b088600d4cbf37) · [CI](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326) · [Hash und Paketaufbau](PORTABLE.md) · [Befunde](G80R2.md) · [Messdaten](lab80/R2.md)
 

@@ -2,7 +2,17 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
-## G80R2 · Nächste Entscheidungen mit der 8060S
+## G81 · Entscheidung anhand einer kalten Bildanfrage
+
+[Umgesetzt](G81.md) · [Messregeln](README.md) · [Nachweise](lab81/README.md) · [Upstream](lab81/upstream.md)
+
+1. **Zuerst die Serie auf der 8060S.** Gleiche Nano-Gewichte, BF16, 96 GiB dediziert, gleiche Leistungsstufe. Erst Speicher und Antwort prüfen, dann `cold_image_sample` mit 130.000 frischen Positionen. 2.500 bzw. 3.000 t/s entsprechen 52,00 bzw. 43,33 Sekunden Prefill. 100 bzw. 130 t/s entsprechen 10,00 bzw. 7,69 ms je Ausgabetoken. Bildzeit, TTFT und wiederverwendete Positionen getrennt bewerten. Vorhandene vollständige G80R2-Serie als Vergleich erhalten.
+2. **Decode nach tatsächlicher Auswahl priorisieren.** Bei Baumrunden die Reichweite der Hoständerungen über `host81` und bei Bedarf `Nano-Host.cmd` prüfen. Bei überwiegend geführter Auswahl muss jede zukünftige Bündelung Budget, Grammatik, Stoppmenge und Rücksetzung von MTP/KV erhalten. Bei reiner Greedy-Auswahl liefert `possible81` einen Anhaltspunkt für einen Geräteversuch. Ohne passende Übergänge die Verkettung zurückstellen. Wenn `exceeds_all_recorded_tree_wait` gilt, reichen selbst alle gemessenen Baumwartezeiten rechnerisch nicht. Dann Verifikationsbreiten, Annahmen je Runde und Rechenzeit gemeinsam untersuchen. Für längere Kopierketten vorerst die Grenze von acht Zeilen beachten.
+3. **Prefill.** Vier Operatoren sind für Windows kompiliert. Als Nächstes [Referenzvergleich](lab81/README.md) auf gfx1151 ausführen. Vor Änderungen an Kacheln oder LDS müssen Einzelzeilen und Gruppen bei Überlauf, kausaler Grenze und gleichen Werten übereinstimmen. Reale Anteile von `filter80` und `q8_dispatch80` entscheiden über den passenden Vergleich. Eine schnellere Teilfunktion allein begründet keine neue Voreinstellung.
+4. **Binärabweichungen.** Bei einer geänderten Antwort zuerst die beiden Hostmodi derselben EXE vergleichen, dann die Ausführung der acht abweichenden gemeinsamen K-Quant-Spezialisierungen eingrenzen. SDK und HIP dabei festhalten. Keine pauschale Compiler- oder Laufzeitumstellung.
+5. **Flash Next bleibt gesperrt.** Phasenschätzung für Host und Gerät ist vorhanden. Nur das Offline-Inventar mit den echten vier Dateien auswerten. Vorhandene Windows-Ereignisse mit Commit-Reserve, Handleverlauf und tatsächlich geladenem Backend abgleichen. ROCm #19145 auf Übertragbarkeit prüfen. Lebensdauer der spekulativen KV-Region unter DFlash2 einschließlich Wiederherstellung klären. Keine Freigabe aus einer einzelnen Teilrechnung und keine Wiederholung des Stillstands auf dem betroffenen Gerät.
+
+## G80R2 · Frühere Planung für die 8060S
 
 [Implementierter Stand](G80R2.md) · [Versuchsprotokoll](lab80/R2.md) · [Paket](PORTABLE.md)
 

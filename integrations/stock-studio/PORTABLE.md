@@ -2,7 +2,27 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
-## G80R2 · 27.12.2026 · Empfohlen für den ersten Test
+## G81 · 27.12.2026 · Aktuelles Windows-Vollpaket
+
+**[Geprüftes Archiv bei GitHub](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261/artifacts/17989408493)** · [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261) · [Adapter](https://github.com/Griggelor/OwnGufo/commit/1a47ad40389be0f6fa74128a3d915e2dbd33e436) · [Nativer Quellstand](https://github.com/Griggelor/OwnGufo/commit/07a7c55c5005ae3f83aae07803eeb4d0fea5c423) · [Änderungen](G81.md) · [Bedienung](README.md)
+
+Die äußere Hülle enthält genau `OwnGufo-Windows-x64.zip`. Das innere ZIP entspricht bytegenau `OwnGufo-G81-StrictVRAM-Windows-x64.zip` mit 151.596.674 Byte und 469 Dateien. Modellgewichte bleiben lokal. Das Manifest sowie `Adapter`, `gufo` und `reference` zusammen entpacken. G80R2 separat lassen. Andere Server schließen und Modelle entladen. Zuerst `Adapter/Nano-Serie.cmd` starten. Flash Next bleibt nach G64 gesperrt. Dafür nur `Adapter/Flash-Plan.cmd` ohne Modellstart verwenden.
+
+| Bestandteil | SHA-256 |
+|---|---|
+| Vollpaket, inneres ZIP | `d339c8392fd561b5b1351f2f8daec75c9db50ce189741c4a4f83df761e3e8734` |
+| [GitHub-Hülle 17989408493](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261/artifacts/17989408493) | `8df9342c23061a5f4d395701e5313de868f7d3aeaa666ef74bff3c0c5afb23bc` |
+| Adapter, inneres ZIP | `6e22c6e19a0ec7a4acf5548c781c03134ee201917242d8050838bc618e9b3897` |
+| [Adapter-Hülle 17989987973](https://github.com/Griggelor/OwnGufo/actions/runs/52144116261/artifacts/17989987973) | `73045538930f2a826d0d9c0f3d06cf2d15422ce63dbc197d6743077064ddf898` |
+| [Native Eingabe 17989657573](https://github.com/Griggelor/OwnGufo/actions/runs/52136086919/artifacts/17989657573) | `63e3d3948f582f1b83d755a6e810603a9cca690f07151d2987162da99f3791c4` |
+| gufo.exe | `d8d839faeed94ad3557363323d74e6a8a4c79a67c46aebf7b1563ff31da80c29` |
+| Standard-HIP 10.2 | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+| [Referenzarchiv 17987260427](https://github.com/Griggelor/OwnGufo/actions/runs/52136086919/artifacts/17987260427) | `7c34bcb3d6dab7f5b88c78c86840dbf2f4fb3ad4f2eea0a7426cf37982d2d4cb` |
+| Referenz-HIP 10.1 | `6fba9cc7a96d778037b4e43215ee18500eef82fa78eac48ba86c097ac631358a` |
+
+Der Compiler ist TheRock 10.1. Die Referenz-DLL liegt außerhalb des normalen Suchpfads. Keine Dateien aus Vorgängern einmischen. [Wiederaufbau](BUILD.md) nach Ablauf der GitHub-Artefakte. Die Geräteabnahme bleibt offen.
+
+## G80R2 · 27.12.2026 · Vergleichsstand
 
 **[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326/artifacts/17984425673)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326) · [Quellstand](https://github.com/Griggelor/OwnGufo/commit/de52b36b9b7d17c53b56ae1cd6b088600d4cbf37) · [Bedienung](README.md) · [Änderungen](G80R2.md)
 
