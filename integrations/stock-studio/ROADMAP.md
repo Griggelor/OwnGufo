@@ -2,6 +2,18 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G81R3 · Entscheidungen für den nächsten nativen Umbau
+
+[Ergebnisse](G81R3.md) · [Herleitung und Fremdquellen](lab84/upstream.md) · [Versuchsgrenzen](lab84/README.md) · [Betrieb](README.md)
+
+1. **Bestehende Daten zuerst.** Eine vollständige G81R2- oder G81R3-Serie mit `python3 -I -B lab84/screen84.py SERIE.json` prüfen. Wenn keine Serie vorliegt, nur `Adapter/Nano-Serie.cmd` auf freier 8060S mit dem ersten Nano-Teil starten. Für den Leistungsvergleich zählen 130.000 frische Eingabepositionen mit Vision in Stufe fünf sowie korrekte Antworten und Werkzeugrücklesen. Bei Speicherstopp oder Systemauffälligkeiten keine weiteren Lastversuche.
+2. **Prefill auch bei null Überläufen.** Bei eingereichten Filtergruppen zuerst die Arbeitsmenge aus den echten Zählern bestimmen. Nach unauffälliger Serie und entladenem Modell ist `Nano-Reuse.cmd` der erste Kandidat. Den Vergleich bei ungünstiger Ausrichtung und ohne Überläufe wiederholen. Vor Integration müssen IDs, Auswahl bei Gleichstand, Split-Zähler, Überlaufpfad, reale FP16-Eingaben und Laufzeiten stimmen. Den Einfluss des gemeinsamen umgebauten Stichproben-Kernels gesondert gegen G81 messen. Nur bei beobachteten Überläufen kommen die selektive Nachberechnung und die GPU-Liste aus Labor 82/83 als weitere Hebel infrage.
+3. **MTP mit Vision und Tools.** Der Werkzeugkatalog bleibt für alle drei Dialogschritte aktiv. Greedy-Verkettung nur bei `eligible_handoffs > 0` untersuchen. Für geführte Anfragen zuerst Häufigkeit, Breite, Rang des ersten erlaubten Treffers und Zahl vollständiger Ablehnungen datensparsam messen. [Frühe Auswahl](lab84/guide/README.md) kann bei frühen Treffern helfen, bei vollständiger Ablehnung Zeit kosten. Weitere Verkettung braucht einen äquivalenten Grammatikübergang samt vollständiger Stoppmenge, Budget, Abbruch, Rücknahme und Folgeanfrage. Niemals den Werkzeugkatalog für den Benchmark entfernen.
+4. **Adaptiver Drafter.** Verifikationszeit pro Route, vollständig verworfene Vorschläge und `exceeds_verification_only` prüfen. Nur bei vergleichbarem Ablauf und unverändertem Präfix auf kürzere Breiten testen. Korrektur und tatsächlich ausgegebene Tokens mitmessen. Gekoppelte, erzwungene und verzweigte Runden brauchen gesonderte Vergleichspaare. Das Wörterbuch zuerst nach vermiedenen MTP-Köpfen und angenommenen Präfixen beurteilen. Die AVX2-Vorsuche bleibt wegen des geringen bisherigen Anteils nachrangig.
+5. **Speicher und andere Modelle.** Die Stichprobe darf keine Kandidatenplätze verdrängen. Keine größeren reservierten Puffer ohne gemessenen Bedarf. Qwen4 Q4/Q8 mit DFlash2 und Q4 mit MTP getrennt halten. H128-KV8 und neue Formate erst nach Qualitäts-, Speicher- und Gerätetest erwägen. Für Flash Next ausschließlich Offline-Prüfung und Auswertung vorhandener Ereignisse bis zu geklärter und nachweislich behobener Ursache des G64-Systemstillstands.
+
+Die bisherige G81-Entscheidung bleibt gültig. Für eine geänderte Standardengine zunächst vergleichbare Gerätedaten oder einen konkreten Korrektheitsfehler belegen. Die folgenden Stände dokumentieren die Vorgeschichte.
+
 ## G81R2 · Nächste Entscheidungen für Nano 95B Q4_K_XL
 
 [Umgesetzt](G81R2.md) · [Versuchsaufbau](lab83/README.md) · [Neue Funde](lab83/upstream.md) · [Feldanleitung](README.md)

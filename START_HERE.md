@@ -2,7 +2,19 @@
 
 **Arbeitszweig [studio](https://github.com/Griggelor/OwnGufo/tree/studio).** Dieser Fork enthält das vollständige Projekt für Windows, die Studio-Integration, die eigene Gufo-Engine, Prüfszenarien, Build-Workflows und Messhistorie. Zur Fortsetzung reicht dieses Repo. Vorherige Chats, lokale Pfade und das frühere Entwicklungsrepo sind entbehrlich. Private Gewichte, der reale Chatverlauf sowie Feldlogs bleiben außerhalb des Repos.
 
-**27.12.2026 · [G81R2](integrations/stock-studio/G81R2.md)** ist das aktuelle portable Windows-Testpaket für Nano 95B Q4_K_XL. [Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52166995271/artifacts/17998819151) · [Prüfsummen](integrations/stock-studio/PORTABLE.md) · [Status](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bau](integrations/stock-studio/BUILD.md).
+**27.12.2026 · [G81R3](integrations/stock-studio/G81R3.md)** ist das aktuelle portable Windows-Testpaket für Nano 95B UD-Q4_K_XL. [Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52170486295/artifacts/18000670976) · [Prüfsummen](integrations/stock-studio/PORTABLE.md) · [Teststatus](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bauanleitung](integrations/stock-studio/BUILD.md) · [Neue Funde](integrations/stock-studio/lab84/upstream.md)
+
+**Zuerst den Feldstand klären.** Eine vollständige G81R2- oder G81R3-Serie ab `integrations/stock-studio` mit `python3 -I -B lab84/screen84.py SERIE.json` auswerten. Sonst G81R2 separat erhalten, G81R3 frisch entpacken und alle sechs Ordner zusammen lassen. Andere Modelle entladen, laufende Server schließen, `Adapter/Nano-Serie.cmd` starten, `ja` bestätigen und den ersten Nano-Teil auswählen. Der Sammelbericht `Adapter/Nano-G81-Serie-*.json` trägt `adapter_revision=G81R3`. Auch bei Abbruch aufheben. Bei Speicherstopp oder auffälligem System keine weitere Last starten.
+
+**Aktiv** ist die SSE2-Prüfung großer Studio-Bildanfragen. Das kleine Bild der Serie löst sie nicht aus. Alle 374 nativen G81-Dateien sind bytegleich. 609 Windows-Tests und 26 Pakettests bestanden. Für 2.500 bis 3.000 t/s Prefill und 100 bis 130 t/s Decode auf der Radeon 8060S zählt die erste kalte Bildanfrage mit 130.000 frischen Eingabepositionen und Werkzeugen. Weiterhin kein Nachweis auf der Zielhardware.
+
+**Labor 84** enthält den [optionalen Prefill-Vergleich](integrations/stock-studio/lab84/README.md) für gefilterte Pässe, auch ohne Überläufe. `Adapter/Nano-Reuse.cmd` erst nach unauffälliger Serie und mit entladenen Modellen ausführen. Die [geführte Auswahl und die zusätzliche MTP-Variante](integrations/stock-studio/lab84/guide/README.md) sind CPU-Versuche im Repo. Der Werkzeugkatalog begrenzt die Verkettung. Gerätelauf, Rücknahme und Modellqualität stehen aus.
+
+**StrictVRAM bleibt aktiv, SSD-Streaming aus und Flash Next gesperrt.** Nur die Offline-Inventur verwenden. G64-Systemstillstand ungeklärt. Keine neue Standardengine ohne konkreten Korrektheitsfehler oder vergleichbare Gerätedaten.
+
+### Ausgangsstand G81R2
+
+**27.12.2026 · [G81R2](integrations/stock-studio/G81R2.md)** war der vorherige portable Windows-Teststand für Nano 95B Q4_K_XL. [Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52166995271/artifacts/17998819151) · [Prüfsummen](integrations/stock-studio/PORTABLE.md) · [Status](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bau](integrations/stock-studio/BUILD.md).
 
 **Einstieg.** G81R1 vollständig getrennt aufheben. Das G81R2-ZIP frisch entpacken und alle fünf Ordner zusammen lassen. Andere Modelle entladen, laufende Server schließen, `Adapter/Nano-Serie.cmd` starten, `ja` bestätigen und den ersten Nano-Teil auswählen. Der Sammelbericht `Adapter/Nano-G81-Serie-*.json` trägt `adapter_revision=G81R2`. Auch bei einem Abbruch aufheben. Bei Speicherstopp oder Systemauffälligkeiten keine weiteren Lastversuche.
 

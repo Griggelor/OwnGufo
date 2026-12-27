@@ -2,6 +2,44 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G81R3 · Reproduktion des Windows-Vollpakets
+
+[Quellen des Pakets](https://github.com/Griggelor/OwnGufo/commit/dfd62c6e1b2a3f7f9fa60aa3e04aee0c53aab328) · [Ergänzende Offline-Prüfungen](https://github.com/Griggelor/OwnGufo/commit/c78acb7072aa4eb6989aacc1c80aa073c316e438) · [HIP-Bau](https://github.com/Griggelor/OwnGufo/actions/runs/52169856967) · [Paketpipeline](https://github.com/Griggelor/OwnGufo/actions/runs/52170486295)
+
+Die aktuelle [Windows-Pipeline](../../.github/workflows/studio-adapter.yml) kompiliert den eingebetteten x64-Host mit MSVC 2022 frisch. Das exportierte Symbol `OwnGufoAscii84` ist Teil der EXE. Die Importbibliothek liegt außerhalb des Pakets. Den früheren Wiederverwendungsweg mit G64 für diesen geänderten Host nicht benutzen. Der dortige Vergleich mit `host.cpp` verlangt absichtlich Quellgleichheit. Beide Windows-Starter aus dem neuen Paket starten im Integrationstest denselben gepinnten G81-Modellserver oder das isolierte Testdouble je nach Prüfphase. Echte Gewichte werden in CI nicht geladen.
+
+Für die folgenden Linux-Prüfungen den aktuellen `studio`-Stand einschließlich Offline-Werkzeugen verwenden. Ab `integrations/stock-studio` ausführen. `CLEAN` ist der absolute Pfad zu einem unveränderten Gufo-Checkout `4da5cd873eee8af0baa9ff267770fa9ea1119518` mit LF. `BUNDLE` ist das innere Windows-Vollpaket. Fünf unveränderte Actions-ZIPs nach [engine67.json](engine67.json) als `engine.zip`, `reference.zip`, `lab82.zip`, `lab83.zip` und `lab84.zip` nebeneinanderlegen. Das innere Adapter-ZIP heißt hier `adapter.zip`. `fresh` und `rebuilt.zip` müssen unbenutzte Ziele sein. Verwendet wurden Linux x64, Python 3.12.16 mit msgpack und zstandard, GCC 14.2 und C++20. ASan und UBSan liefen ohne Leckprüfung.
+
+```bash
+set -eo pipefail
+REV=dfd62c6e1b2a3f7f9fa60aa3e04aee0c53aab328
+export ASAN_OPTIONS=detect_leaks=0
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I -B checks/mcp61.py
+python3 -I -B lab83/check_caps.py
+python3 -I -B lab84/check_screen.py
+python3 -I -B lab84/host84.py --bench
+python3 -I -B lab84/reuse_budget.py
+python3 -I -B lab84/reuse.py "$CLEAN" --sanitize
+python3 -I -B lab84/wave84.py
+python3 -I -B lab84/guide/guide84.py "$CLEAN" --sanitize
+(ulimit -c 0 && LC_ALL=C python3 -I -B lab84/guide/faults.py "$CLEAN")
+python3 -I -B lab84/kernel_report.py lab84.zip | cmp - lab84/kernels.json
+python3 -I -B lab83/kernel_report.py lab83.zip | cmp - lab83/kernels.json
+python3 -B checks/archive73.py "$BUNDLE" engine.zip "$REV"
+python3 -B assemble67.py adapter.zip engine.zip fresh rebuilt.zip "$REV" \
+  63e3d3948f582f1b83d755a6e810603a9cca690f07151d2987162da99f3791c4 \
+  81:07a7c55c5005ae3f83aae07803eeb4d0fea5c423
+python3 -I -B lab81/flash_fixture.py fresh/Adapter/runtime | cmp - lab81/flash_fixture.csv
+python3 -I -B lab83/repack.py fresh
+python3 -I -B lab81r1/loopback.py fresh/Adapter/runtime
+python3 -I -B lab84/loopback84.py fresh/Adapter/runtime
+```
+
+Der Wiederaufbau aus den geprüften Binäreingaben erfordert keine Modellgewichte. [repack.py](lab83/repack.py) prüft alle Nutzdateien und rekonstruiert Windows-Sortierung, CRLF und ZIP-Erstellerkennung. Die unveränderte Linux-Hülle hat einen anderen Hash. Die Windows-Hülle des inneren ZIPs wurde samt SHA-256 reproduziert. Ein neuer Compiler- oder Kompressorlauf kann andere Bytes liefern.
+
+[studio-gpu-lab84.yml](../../.github/workflows/studio-gpu-lab84.yml) erzeugt und kompiliert den Einzelversuch mit TheRock 10.1.0 für gfx1151. Bei Neubau Commit, Lauf, Artefakt-ID, Digest und EXE-Hash in `engine67.json`, `labcheck84.py` und dem statischen Bericht gemeinsam prüfen und aktualisieren. Die [historische G64-Paketierung](../../.github/workflows/studio-package.yml) wird nur noch bei Änderungen an `engine64.json` oder `package.py` bzw. manuell angefordert. Das frühere G64-Archiv fehlt. Die alte Anleitung weiter unten gilt für den damaligen Quellstand. Keine Herkunftsprüfung umgehen.
+
 ## G81R2 · Reproduktion des Windows-Vollpakets
 
 [Quellstand des Pakets](https://github.com/Griggelor/OwnGufo/commit/1de482aad87feeff56039cfac241ea41778b9bfd) · [Vorheriger HIP-Bau für Labor 83](https://github.com/Griggelor/OwnGufo/actions/runs/52166633190) · [Paketpipeline](https://github.com/Griggelor/OwnGufo/actions/runs/52166995271)

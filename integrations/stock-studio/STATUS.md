@@ -2,6 +2,25 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G81R3 · Windows-Vollpaket freigegeben für den Nano-Test
+
+**[Geprüftes Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52170486295/artifacts/18000670976)** · [Bericht und Messdaten](G81R3.md) · [Prüfsummen](PORTABLE.md) · [Labor](lab84/README.md) · [Übernahmeentscheidungen](lab84/upstream.md)
+
+| Prüfung vom 27.12.2026 | Ergebnis |
+|---|---|
+| [Windows Server 2022](https://github.com/Griggelor/OwnGufo/actions/runs/52170486295/job/161324239665) | 609 von 609 Tests in 141,084 s. Reguläres Python meldet `scanner=python`. Fünf isolierte MCP-Szenarien mit zwei verlorenen Antworten, Neustart und Rücklesen bestanden. |
+| Arbeitsbereich | 604 bestanden, fünf Windows-Prüfungen lokal übersprungen, 67,085 s. Fünf MCP-Szenarien bestanden. Drei neue Testfehler wegen eines Booleschen Werts anstelle einer Rückruffunktion vor der abschließenden Wiederholung korrigiert. |
+| [Linux-CI](https://github.com/Griggelor/OwnGufo/actions/runs/52170486295/job/161324240071) | Bestehende native Prüfungen, MTP-, Wörterbuch-, Prefill- und KV8-Vergleiche, fünf Rust-Tests, 90.720 Scannerpositionen, 256 Byteklassen, sechs ungültige Bereiche und 56 JSON-Gegenproben bestanden. Vollständiger CPU-Vergleich des neuen Filters über 1.026 Zeilen mit sechs gewollten Überläufen und 2.088.960 IDs unter ASan und UBSan. |
+| [Windows-Bau und frische Installation](https://github.com/Griggelor/OwnGufo/actions/runs/52170486295/job/161325480012) | Weitere 26 Adaptertests in 44,429 s. `scanner=sse2` bei zwei großen Anfragen. Beide Starter, minimales PATH, Programmversionen, Nano-MTP, Qwen4 Q4 mit MTP und DFlash2, Qwen4 Q8 mit DFlash2, unpassende Laufzeit, Flash-Diagnose und Sperre geprüft. Ladetest und Abbruch aller vier optionalen Programme. |
+| [HIP-Bau](https://github.com/Griggelor/OwnGufo/actions/runs/52169856967) | [Erster Versuch](https://github.com/Griggelor/OwnGufo/actions/runs/52169552681) durch Aufruf einer Gerätefunktion in der Host-Gegenprobe gescheitert. Separate skalare Ordnungsfunktion ergänzt. Elf Wave32-Kernel ohne gemeldete Registerauslagerung. Kein GPU-Lauf. |
+| Archiv und Installation | SHA-256 und CRC geprüft. 481 Dateien mit 33 Laufzeitmodulen und 21 CMD-Startern. Alle 480 Nutzdateien unabhängig rekonstruiert. 374 native Dateien, Referenz und Labore 82/83 unverändert. Kein Wegfall gegenüber R2. [Windows-ZIP reproduziert](lab83/repack.py), für G81R2 ebenfalls wiederholt. Jedes Laborprogramm einzeln mit genau sechs Abhängigkeiten bereitgestellt. Beide Kernelberichte und alle 25 Offline-Flash-Szenarien bytegleich. |
+| HTTP im entpackten Adapter | Linux-Test mit simuliertem Modellserver. Je 65 exakte Übertragungen, Abbruch nach 49,84 ms mit Python bzw. 50,07 ms mit neu kompiliertem SSE2-Helfer. Folgeanfrage erfolgreich und jeweils sechs offene Dateideskriptoren vor und nach dem Test. Elf SSE2-Meldungen aggregiert und fünf absichtlich fehlerhafte Meldungen zurückgewiesen. |
+| Zusätzliche CPU-Prüfungen | 1.132 simulierte Blöcke und fünf erkannte Fehler. 19.440 geführte Einzelentscheidungen, 36.000 Baumabläufe, 56 zusätzliche Stoppfälle und sieben erkannte Fehler. 24.640 Kürzungsvergleiche sowie 1.024 Passfolgen, G81R2- und G81R3-Serien aus Testdaten und sieben Ablehnungen im neuen Auswerter. Keine Aussage zur Leckfreiheit bei deaktiviertem LeakSanitizer. |
+
+**Getrennter historischer Lauf.** Die gemeinsame `host.cpp` löste auch das alte [G64-Paket](https://github.com/Griggelor/OwnGufo/actions/runs/52170486264/job/161325498210) aus. Dort waren beide Prüfjobs erfolgreich, das frühere Eingangsarchiv 17560916763 fehlte bei GitHub (HTTP 404). Der Lauf 51078662506 listete keine Artefakte. Die G64-Paketierung ist jetzt auf explizite historische Eingaben und manuellen Start begrenzt. Die Prüfungen bleiben erhalten. [Der aktuelle Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52170486295) bestand alle drei Jobs.
+
+**Zielhardware offen.** Kein Windows-11-Modelllauf, keine Aussage zum 130k-Durchsatz, zur GPU-Wirksamkeit oder zur Ursache des Systemstillstands. StrictVRAM aktiv, kein SSD-Streaming, Flash Next bleibt gesperrt.
+
 ## G81R2 · Vollpaket und identischer Wiederaufbau geprüft
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52166995271/artifacts/17998819151)** · [Prüfsummen](PORTABLE.md) · [Rundenbericht](G81R2.md) · [Übernahmeentscheidungen](lab83/upstream.md) · [GPU- und CPU-Versuche](lab83/README.md)
