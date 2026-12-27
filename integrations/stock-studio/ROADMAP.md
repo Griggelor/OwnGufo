@@ -2,6 +2,19 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G81R2 · Nächste Entscheidungen für Nano 95B Q4_K_XL
+
+[Umgesetzt](G81R2.md) · [Versuchsaufbau](lab83/README.md) · [Neue Funde](lab83/upstream.md) · [Feldanleitung](README.md)
+
+1. **Messen und mögliche Ursachen ausschließen.** Die aktuelle Serie auf einer freigeräumten 8060S mit denselben Gewichten, 96 GiB dediziert, 32 GiB verbleibendem RAM und dokumentierter Leistungsstufe ausführen. Zuerst Speicherverlauf, Abbruch, semantische Antworten und Werkzeugrücklesen prüfen. Maßgeblich ist die erste Bildanfrage in Stufe fünf mit 130.000 frischen Positionen. 2.500 bis 3.000 t/s entsprechen 52,00 bis 43,33 s Prefill. 100 bis 130 t/s entsprechen 10,00 bis 7,69 ms je Ausgabetoken. Bei einer Abweichung zuerst die beiden Hostmodi derselben EXE isolieren.
+2. **Decode nach tatsächlicher Route.** `time_budget81` und `verification_profile` prüfen. Wenn die Lücke schon größer als alle erfassten Wartezeiten ist, kann deren Beseitigung allein das Ziel nicht erreichen. Bei ausreichenden Greedy-Übergängen und unauffälligem System den [MTP-Einzelversuch](lab83/MTP.md) messen. Bei überwiegend geführter Auswahl zuerst Budget-, Grammatik- und Stoppzustand mit vollständiger Rücknahme prüfen. Vor einer Produktintegration echte Hidden-States und KV-Zeilen, Abbruch nach Teilfortschritt und nächste Anfrage gegen den Einzelpfad prüfen.
+3. **Adaptive Prüfung.** [Kürzungsgrenzen](lab83/caps.py) getrennt für kalten Text und kaltes Bild bestimmen. Unzulässige oder aussichtslose Änderungen aussortieren. Bei verbleibenden Kandidaten erst kontrollierte Paare mit identischem Präfix und festgehaltener Qualität prüfen. Korrektur, Entwurf, Verifikation, Rücknahme und messbar ausgegebene Tokens zuordnen. Keine Rückkopplung des gerade geschätzten Werts in seine eigene Messung. Den Planner nur gegen unabhängige Aufgaben und mit Rückfall auf die jetzige Regel ändern.
+4. **Prefill nach Häufigkeit.** Bei null `filter80.overflows` haben die neuen Überlaufpfade für diese Anfrage keinen Nutzen. Dann `Nano-Filter.cmd`, `Nano-Q8.cmd` und den abschließenden Prefill untersuchen. Breitere Top-K-Aufteilung erst bei nachgewiesenen passenden Gruppen. Bei Überläufen zuerst selektiv gegen vollständig und dann GPU-Liste gegen Host-Auswahl vergleichen. Die bereits beobachtete Zeigerbildung vor dem nächsten nativen Umbau in den analogen Scorern prüfen. Die geänderte Adressierung auf gültige Zeilen beschränken, vor einer Übernahme Ressourcen und Ausgaben des dichten Pfads vergleichen.
+5. **Wörterbuch und Qwen4.** AVX2 nur bei messbarem Suchanteil weiterverfolgen. Für Qwen4 die Budgetführung mit `Qwen4-Budget.cmd` absichern. H128-KV8 zunächst in einem getrennten Versuch gegen FP16 vergleichen. Index, Positionen, Rücknahme und DFlash2-Ring erhalten. Die Projekte anderer Engines liefern Anhaltspunkte für Tests. Ihre Rate ist keine Zielhardwaremessung dieses Pakets.
+6. **Flash Next bleibt gesperrt.** Nur Offline-Inventur und vorhandene Windows-Ereignisse auswerten. Vor einer Freigabe den G64-Systemstillstand kausal erklären, Abhilfe nachweisen und die Zulässigkeit eines kontrollierten Wiederanlaufs entscheiden. Keine automatische Lastprobe. Kein SSD-Streaming.
+
+Die ursprüngliche G81-Entscheidung bleibt maßgeblich. Eine Änderung der Standardengine braucht einen belegten Korrektheitsfehler oder vergleichbare Gerätedaten. Die folgenden Einträge sind die Historie.
+
 ## G81R1 · Prioritäten für die 8060S
 
 [Rundenbericht](G81R1.md) · [Vergleichsprojekte](lab81r1/upstream.md) · [Versuchsaufbau](lab82/README.md)

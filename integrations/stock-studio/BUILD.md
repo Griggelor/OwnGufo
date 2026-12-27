@@ -2,6 +2,44 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G81R2 · Reproduktion des Windows-Vollpakets
+
+[Quellstand des Pakets](https://github.com/Griggelor/OwnGufo/commit/1de482aad87feeff56039cfac241ea41778b9bfd) · [Vorheriger HIP-Bau für Labor 83](https://github.com/Griggelor/OwnGufo/actions/runs/52166633190) · [Paketpipeline](https://github.com/Griggelor/OwnGufo/actions/runs/52166995271)
+
+Die vier unveränderten Actions-Archive nach [engine67.json](engine67.json) in ein Arbeitsverzeichnis als `engine.zip`, `reference.zip`, `lab82.zip` und `lab83.zip` legen. Das Adapter-Artefakt einmal öffnen und sein inneres ZIP als `adapter.zip` verwenden. `BUNDLE` ist der Pfad zum inneren Vollpaket. `CLEAN` ist das unveränderte Gufo-Checkout `4da5cd873eee8af0baa9ff267770fa9ea1119518`. Die folgenden Befehle ab `integrations/stock-studio` ausführen. `fresh` und `rebuilt.zip` müssen unbenutzte Ziele sein. Für den statischen Kernelbericht werden die in [resources.py](lab80/resources.py) verwendeten Python-Pakete benötigt.
+
+```bash
+set -eo pipefail
+REV=1de482aad87feeff56039cfac241ea41778b9bfd
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I -B checks/mcp61.py
+python3 -B checks/native81_test.py "$CLEAN"
+export ASAN_OPTIONS=detect_leaks=0
+python3 -B lab83/check_source.py "$CLEAN"
+g++ -std=c++20 -ffp-contract=off -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie lab83/host83.cpp -o /tmp/mtp83
+/tmp/mtp83
+python3 -I -B lab83/compact.py "$CLEAN" --sanitize
+python3 -I -B lab83/faults.py "$CLEAN"
+python3 -I -B lab83/kv83.py
+python3 -I -B lab83/check_caps.py
+python3 -I -B lab83/kernel_report.py lab83.zip | cmp - lab83/kernels.json
+python3 -B checks/archive73.py "$BUNDLE" engine.zip "$REV"
+python3 -B assemble67.py adapter.zip engine.zip fresh rebuilt.zip "$REV" \
+  63e3d3948f582f1b83d755a6e810603a9cca690f07151d2987162da99f3791c4 \
+  81:07a7c55c5005ae3f83aae07803eeb4d0fea5c423
+python3 -I -B lab81/flash_fixture.py fresh/Adapter/runtime | cmp - lab81/flash_fixture.csv
+python3 -I -B lab83/repack.py fresh
+python3 -I -B lab81r1/loopback.py fresh/Adapter/runtime
+```
+
+[repack.py](lab83/repack.py) reproduziert das Windows-ZIP aus den erneut zusammengesetzten Nutzdateien mit Windows-Pfadsortierung, CRLF im Manifest und Windows-Kennung im ZIP. Python 3.12.16 lieferte hier denselben Archivhash. Unterschiedliche Kompressorversionen können andere ZIP-Bytes erzeugen.
+
+`check_caps.py`, [caps.py](lab83/caps.py) und `repack.py` sind nachgelagerte Offline-Werkzeuge im Zweig `studio`. Für diese Aufrufe den aktuellen Dokumentationsstand verwenden. Für die isolierte AVX2-Prüfung auf einem geeigneten Host zusätzlich `python3 -B lab83/lookup83.py "$CLEAN" --sanitize` ausführen. Die Leckprüfung ist wegen des Prozessmonitors deaktiviert.
+
+**Neue HIP-Archive erzeugen.** [studio-gpu-lab83.yml](../../.github/workflows/studio-gpu-lab83.yml) erzeugt den GPU-Code aus geprüftem Gufo-Quelltext und dem lokalen G80-Transformationsschritt. Die Windows-CI verwendet TheRock 10.1.0, gfx1151, C++20 und deaktivierte FP-Kontraktion. Die fertigen Bilder in einer eigenen Pipeline prüfen. Bei einem neuen Build Quellstand, Lauf, Artefakt-ID, beide EXE-Hashes und Archivhash neu ermitteln. Die Bindungen in `engine67.json` und `labcheck83.py` sowie den geprüften Bericht gemeinsam aktualisieren. Ein erneuter Link kann trotz identischer Gerätedaten andere EXE-Hashes ergeben. Bei abgelaufenen Artefakten nur identisch geprüfte Kopien verwenden oder neu bauen und erneut qualifizieren. Keine Prüfung entfernen.
+
+Die nachfolgenden historischen Befehle beziehen sich jeweils auf die dort verlinkte Revision.
+
 ## G81R1 · Windows-Adapter mit separatem Operatorversuch
 
 [Adapterrevision](https://github.com/Griggelor/OwnGufo/commit/655e4c1f7c502a6b4fa6ebf3d7388bd6fcc3f3c4) · [Native Eingabe G81](https://github.com/Griggelor/OwnGufo/actions/runs/52136086919) · [Operator-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52154231515) · [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288) · [Prüfsummen](PORTABLE.md)

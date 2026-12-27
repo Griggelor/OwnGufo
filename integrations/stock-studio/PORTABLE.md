@@ -2,7 +2,29 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
-## G81R1 · 27.12.2026 · Aktuelles Windows-Vollpaket
+## G81R2 · 27.12.2026 · Windows x64, StrictVRAM
+
+**[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52166995271/artifacts/17998819151)** · [Build und Installation](https://github.com/Griggelor/OwnGufo/actions/runs/52166995271) · [Quellstand](https://github.com/Griggelor/OwnGufo/commit/1de482aad87feeff56039cfac241ea41778b9bfd) · [Ergebnisse](G81R2.md) · [Anleitung](README.md)
+
+Die Actions-Hülle enthält genau `OwnGufo-Windows-x64.zip`. Dieses innere ZIP entspricht bytegenau der separat bereitgestellten Datei `OwnGufo-G81R2-StrictVRAM-Windows-x64.zip`. Größe 151.790.644 Byte. Das [Adapter-Artefakt](https://github.com/Griggelor/OwnGufo/actions/runs/52166995271/artifacts/17999180901) allein ist kein vollständiges Testpaket.
+
+| Datei oder Archiv | SHA-256 |
+|---|---|
+| Inneres Vollpaket | `0f2d1e7bf8434e20e2d65e3f201d66cea83c4f2ccdf783a7c40e305ba1b7c043` |
+| GitHub-Hülle 17998819151 | `11f7eb5760cb09f76acddbe3e541d3112ca6cc1c93bb9a7d485c9b3f5eab28bf` |
+| Adapter-ZIP im Artefakt 17999180901 | `72ab61bbe306881625305146fe763e439440343651f2189dc72e230f89a29412` |
+| GitHub-Hülle 17999180901 | `a7fdc9064dfe97a90e4928d43b33bbd6df14642031e7baec09464fc0df41689f` |
+| [Labor 83, Archiv 17999295499](https://github.com/Griggelor/OwnGufo/actions/runs/52166633190/artifacts/17999295499) | `1bc69baa975bc12affb76a8a0a903ea49e528254288b42586294559ac61dfd47` |
+| `lab83/mtp83.exe` | `6080ee1bb95328fba891c4fdfaa095eeec770a83880462ce88a867770a3c3f47` |
+| `lab83/compact83.exe` | `e2fbf25d5826d25ce55f05bc657982e17b906d920b3a539a1b2000bee4a3e32a` |
+| `gufo/gufo.exe` | `d8d839faeed94ad3557363323d74e6a8a4c79a67c46aebf7b1563ff31da80c29` |
+| `gufo/amdhip64_7.dll` | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+
+[Alle gebundenen Eingaben](engine67.json) · [Wiederaufbau](BUILD.md). Die Actions-Artefakte haben eine begrenzte Aufbewahrungsdauer. Für Vergleiche das geprüfte ZIP aufbewahren. G81R1 getrennt erhalten.
+
+Das gesamte ZIP in ein neues beschreibbares Verzeichnis entpacken. `Adapter`, `gufo`, `reference`, `lab82` und `lab83` sowie beide Manifestdateien zusammen lassen. Modellgewichte sind nicht enthalten. Die Studio-Installation bleibt unangetastet. Zuerst `Adapter/Nano-Serie.cmd` verwenden. Bei Fehler keine Folgeversuche starten. Die Zusatzprogramme laufen nur mit ausdrücklicher Bestätigung und ausschließlich ohne geladenes Modell. **Flash Next bleibt gesperrt.**
+
+## G81R1 · 27.12.2026 · Vorheriges Windows-Vollpaket
 
 **[Geprüftes Windows-Archiv](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288/artifacts/17994362121)** · [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288) · [Bericht](G81R1.md) · [Testanleitung](README.md)
 

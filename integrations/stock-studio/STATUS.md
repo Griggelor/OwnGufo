@@ -2,6 +2,24 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G81R2 · Vollpaket und identischer Wiederaufbau geprüft
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52166995271/artifacts/17998819151)** · [Prüfsummen](PORTABLE.md) · [Rundenbericht](G81R2.md) · [Übernahmeentscheidungen](lab83/upstream.md) · [GPU- und CPU-Versuche](lab83/README.md)
+
+| Prüfung vom 27.12.2026 | Ergebnis |
+|---|---|
+| [Windows 2022](https://github.com/Griggelor/OwnGufo/actions/runs/52166995271/job/161312964397) | 597 von 597 Tests in 153,870 s. Fünf isolierte MCP-Szenarien mit zwei verlorenen Antworten, Neustart und Rücklesen bestanden. |
+| Arbeitsbereich | Vorher 569 Tests, davon 564 grün. Abschließende Wiederholung mit den endgültigen Pins in 71,506 s. 592 bestanden und fünf systemspezifische Prüfungen nur auf Windows ausgeführt. Alle fünf MCP-Szenarien bestanden. |
+| [Linux-CI](https://github.com/Griggelor/OwnGufo/actions/runs/52166995271/job/161312964733) | Kumulative native Prüfungen, MTP-Referenz, Prefill-Gegenprobe unter ASan und UBSan, drei absichtliche Adressfehler erkannt, KV8-Test, 25 Flash-Szenarien und fünf Rust-Tests bestanden. |
+| [Windows-Bau](https://github.com/Griggelor/OwnGufo/actions/runs/52166995271/job/161314088048) | 26 zusätzliche Adaptertests in 46,251 s. Beide Starter tragen G81R2 und die erwartete G81-Engine. Nano-MTP, Qwen4 Q4 mit MTP und DFlash2, Qwen4 Q8 mit DFlash2, falsche Laufzeiten und Indexfehler geprüft. Flash offline und Sperre beider Starter bestanden. |
+| Frische Installation | Prefill und Kompakt starteten den Ladetest. MTP führte die vollständige Hostprüfung ohne GPU durch. Alle drei CMD-Starter brachen bei negativer Antwort korrekt ab. Nativer CLI-Vertrag auf minimalem PATH geprüft. Kein Modellstart auf der Radeon. |
+| [HIP-Bau](https://github.com/Griggelor/OwnGufo/actions/runs/52166633190) | Beide EXEs auf gfx1151 kompiliert. [14 Kernel](lab83/kernels.json) mit Wave32 und ohne gemeldete Registerauslagerung. Vorbauten [52165719354](https://github.com/Griggelor/OwnGufo/actions/runs/52165719354) und [52166477615](https://github.com/Griggelor/OwnGufo/actions/runs/52166477615) durch überarbeitete Adressierung und unterscheidbare Abfragezeilen ersetzt. |
+| Unabhängige Paketprüfung | SHA-256 und CRC beider GitHub-Hüllen und innerer ZIPs geprüft. 478 Dateien, darunter 374 native Dateien, 32 Python-Module und 20 CMD-Starter. Alle 477 Nutzdateien aus den getrennten Eingaben bytegleich rekonstruiert. Mit Windows-Sortierung, Zeilenenden und ZIP-Kennung auch das gesamte Windows-ZIP [bytegleich reproduziert](lab83/repack.py). |
+| Frisch entpackter Adapter | Alle drei Programme mit je sechs Laufzeitdateien separat bereitgestellt und gegen die Bindungen geprüft. 25 Offline-Flash-Szenarien bytegleich. [HTTP-Test](lab81r1/loopback.py) mit simuliertem Modellserver, 65 exakte Übertragungen, vorbereitete IDs, Abbruch in 50 ms, Folgeanfrage erfolgreich und unverändert sechs offene Dateideskriptoren. |
+| Weitere lokale Prüfungen | [Wörterbuch](lab83/lookup83.md) mit 45.483 Vergleichen und 432 zusätzlichen Historien unter ASan und UBSan. [Kürzungsrechnung](lab83/check_caps.py) mit 24.640 exakten Vergleichen, synthetischer Serie und sechs Ablehnungen. Keine Aussage zur Leckfreiheit bei deaktiviertem LeakSanitizer. |
+
+**Feldstatus.** Kein neuer G81R2-Lauf mit echten Gewichten auf der Radeon 8060S. StrictVRAM, der unveränderte native G81-Pfad, BF16-Vision und die Sperre von Flash Next bleiben erhalten. [Nächster Versuch](ROADMAP.md) ist eine normale Nano-Serie. Die früheren Ergebnisse folgen zur Einordnung.
+
 ## G81R1 · Vollpaket geprüft, Feldmessung offen
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52155723288/artifacts/17994362121)** · [Prüfsummen](PORTABLE.md) · [Entscheidungen und Messungen](G81R1.md) · [Upstream](lab81r1/upstream.md) · [Gegenprobe](lab82/README.md)
