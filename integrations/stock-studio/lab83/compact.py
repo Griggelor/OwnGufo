@@ -1,0 +1,69 @@
+"""One ordered GPU list per overflow group. Generate from the pinned G82 replay."""
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from lab82 import prefill as ref
+
+once = ref.once
+
+
+def generate(root, hip):
+    src = ref.generate(root, hip)
+    dense = ref.cut(src, "__global__ __launch_bounds__(256, 3) void IndexerScoreMmaKernel(",
+                    "\n}\n") + "\n}\n"
+    mapped = once(dense, "IndexerScoreMmaKernel(", "MappedScore83(const int* map, ")
+    mapped = once(mapped, "int pos0, int rows,", "int pos0, int bound,")
+    mapped = once(mapped, "  const int last_key = pos0 + min(t0 + kIdxTileTokens - 1, rows - 1);",
+                  """  const int rows = map[0];
+  if (rows <= t0 || rows > bound) return;
+  const int last_key = pos0 + map[1 + min(t0 + kIdxTileTokens - 1, rows - 1)];""")
+    # Keep packed scratch contiguous. Load the original sparse query and
+    # weight rows, cap each result at its own original causal frontier.
+    for old, new in (("min(t0 + tt, rows - 1)", "map[1 + min(t0 + tt, rows - 1)]"),
+                     ("key > pos0 + t ?", "key > pos0 + map[1+t] ?")):
+        if mapped.count(old) != 2:
+            raise ValueError("mapped score source drift")
+        mapped = mapped.replace(old, new)
+    if hip:
+        pick = ref.cut(src, "__global__ __launch_bounds__(kTopKThreads) void TopKKernel(",
+                       "\n}\n") + "\n}\n"
+        pick = once(pick, "TopKKernel(", "MappedTop83(const int* map, ")
+        pick = once(pick, "  const int t = blockIdx.x;", """  const int packed = blockIdx.x;
+  if (packed >= map[0]) return;
+  const int t = map[1 + packed];""")
+        pick = once(pick, "static_cast<std::size_t>(t) * ld", "static_cast<std::size_t>(packed) * ld")
+        pivot = "constexpr int kTopKSplits = 32;"
+        src = once(src, pivot, pick + pivot)
+    src = once(src, dense, dense + mapped)
+    decl, method, tests = (HERE / "compact.inc").read_text().split("// @section")
+    src = once(src, "struct Trial {", decl + "\nstruct Trial {" + method)
+    src = src[:src.index("  void run(")] + tests
+    return src
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--emit-hip", type=Path)
+    parser.add_argument("--sanitize", action="store_true")
+    args = parser.parse_args()
+    data = generate(args.root, bool(args.emit_hip))
+    if args.emit_hip:
+        args.emit_hip.parent.mkdir(parents=True, exist_ok=True)
+        args.emit_hip.write_text(data, encoding="utf-8")
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = Path(tmp) / "compact"
+        flags = ["-fsanitize=address,undefined","-fno-sanitize-recover=all","-no-pie"] if args.sanitize else []
+        subprocess.run(["g++", "-std=c++20", "-O2", "-fno-strict-aliasing", "-ffp-contract=off",
+                        *flags, "-x", "c++", "-", "-o", exe], text=True, input=data, check=True, timeout=120)
+        subprocess.run([exe], check=True, timeout=180)
+
+
+if __name__ == "__main__":
+    main()
