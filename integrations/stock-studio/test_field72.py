@@ -69,7 +69,8 @@ class Field72(unittest.TestCase):
     def observe(self, usage, extra=""):
         lines = [line + extra if "event=completed " in line else line for line in self.lines]
         state = {}
-        with patch.object(probe70, "request", return_value={"usage": usage}):
+        with patch.object(probe70.time, "perf_counter_ns", side_effect=[0,400_000_000]), \
+                patch.object(probe70, "request", return_value={"usage": usage}):
             probe70.chat(None, None, None, state, "copy", b"")
         return probe70.evidence(lines, state)
 

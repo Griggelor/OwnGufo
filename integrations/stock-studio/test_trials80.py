@@ -62,11 +62,14 @@ class FilterTrial(unittest.TestCase):
             r = deepcopy(self.grouped if mode else self.original if q8 else self.single)
             cold = r["requests"][0]
             cold["prefill_ms"] = [70000, 64000, 66000, 72000][len(calls)-1]
+            ms = cold["prefill_ms"]
+            cold.update(prefill_tps=round(130000000/ms, 1), ttft_ms=ms+11,
+                        duration_ms=ms+500, client_ms=ms+510)
             if len(calls) == 2 and problem:
                 problem(r)
             return r
         with patch.object(p,"ADAPTER", self.root),patch.object(p.config,"engine_home"), \
-                patch("pairs72.time.time_ns",side_effect=[i*100_000_000_000 for i in range(1,9)]), \
+                patch("pairs72.time.time_ns",side_effect=[i*200_000_000_000 for i in range(1,9)]), \
                 patch.object(p.config,"identity",return_value=(p.config.NATIVE80,"a"*64)), \
                 patch("driver79.version",return_value="1.2.3.4"),patch.object(p.pairs72,"power",return_value="balanced"), \
                 patch.object(p,"run",side_effect=run),redirect_stdout(StringIO()):
@@ -116,12 +119,60 @@ class FilterTrial(unittest.TestCase):
         with self.assertRaisesRegex(p.Stop,"overlap"):
             trials80.check(data)
 
+    def test_conflicting_measurements_cannot_reenter_a_trial(self):
+        _, good = self.compare(q8=True)
+        for label, change in (
+                ("milliseconds", lambda r: r["requests"][0].update(prefill_ms=1)),
+                ("decode", lambda r: r["requests"][0].update(decode_tps=200)),
+                ("client", lambda r: r["requests"][0].update(client_ms=45)),
+                ("duration", lambda r: r["requests"][0].update(duration_ms=1)),
+                ("cancelled", lambda r: r["requests"][0].update(finish="cancelled")),
+                ("metadata", lambda r: r["run_info"].update(ended_ms=r["run_info"]["started_ms"]+1)),
+                ("growth", lambda r: r.update(peak_since_ready_mib=r["initial_shared_mib"]+512)),
+                ("prefix", lambda r: r["requests"][1].update(cached_tokens=0, cache="miss")),
+                ("warmup", lambda r: r["q8_dispatch80"].update(first={"f32_add":1})),
+                ("absent", lambda r: r["q8_dispatch80"]["first"].pop("f16_write"))):
+            damaged = deepcopy(good)
+            for run in damaged["runs"]:
+                change(run)
+            with self.subTest(label=label), self.assertRaises(p.Stop):
+                trials80.check(damaged)
+        for invalid in (dict(generation=79), dict(order="BAAB"), dict(runs=None), dict(runs=[None]),
+                        dict(verdict="fail"), dict(stage=3), dict(verdict="incomplete",stage="complete")):
+            with self.subTest(invalid=invalid), self.assertRaises(p.Stop):
+                trials80.check({**good, **invalid})
+
+    def test_optional_cold_diagnostics_do_not_erase_measured_work(self):
+        _, good = self.compare()
+        fields = ("cache_miss_reason", "common_prefix_tokens", "nearest_checkpoint_tokens")
+        for mask in range(1,8):
+            trial = deepcopy(good)
+            for run in trial["runs"]:
+                for i,key in enumerate(fields):
+                    if mask & (1<<i):
+                        del run["requests"][0][key]
+            if mask == 7:
+                result = trials80.check(trial)
+                self.assertEqual(result["metrics"], good["summary"]["metrics"])
+                self.assertNotIn("cache_miss_reason",trial["runs"][0]["requests"][0])
+            else:
+                with self.assertRaises(p.Stop):
+                    trials80.check(trial)
+        for key in ("cache_restore_ms", "cache_restore_bytes", "cache_reuse"):
+            damaged = deepcopy(trial)
+            del damaged["runs"][0]["requests"][0][key]
+            with self.assertRaises(p.Stop):
+                trials80.check(damaged)
+        del trial["runs"][1]["long_test"]["empty_fixture_tokens"]
+        with self.assertRaises(p.Stop):
+            trials80.check(trial)
+
     def test_isolated_q8_controller(self):
         calls, trial = self.compare(q8=True)
         self.assertEqual(calls, [0,1,1,0])
         summary = trial["summary"]
         self.assertEqual(summary["experiment"], "Q8")
-        self.assertEqual(summary["first_q8_submission"], {"f16_add":1, "f32_write":1})
+        self.assertEqual(summary["first_q8_submission"], {"f16_add":1, "f16_write":1, "f32_write":1})
         self.assertEqual(summary["paired_q8_split"], calls)
         self.assertEqual(summary["paired_checks"], [16]*4)
         self.assertEqual(summary["metrics"]["prefill_ms"]["split_change_pct"], -8.4507)

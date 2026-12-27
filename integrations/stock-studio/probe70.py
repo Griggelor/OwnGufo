@@ -326,6 +326,9 @@ def evidence(lines, state, *, live=False):
                     reasons.add("usage_timing_mismatch")
             else:
                 row[name] = value
+        if (observed["step"] != "cancel" and not observed.get("usage_missing")
+                and not pairs72.clock_valid(row)):
+            reasons.add("request_clock")
     if reasons != set(report["reasons"]):
         report.update(verdict="fail", reasons=sorted(reasons))
     if report["requests"]:
@@ -345,18 +348,7 @@ def check_plus(report, errors, expected):
 
 
 def check_growth(report):
-    # The watcher's reporting threshold is 512 MiB. Treat this much shared
-    # growth after readiness as a reason to investigate before more work.
-    base = report.get("initial_shared_mib")
-    high = max(report["phases"].get(phase, {}).get("max_gpu_shared_mib", 0)
-               for phase in ("ready", "prepare", "chat", "idle"))
-    # When a poll spans a phase transition its result cannot be counted
-    # in either window. Preserve that peak for the escalation decision.
-    peak = report.get("peak_since_ready_mib")
-    if peak is None and report.get("phase_overlaps"):
-        peak = report.get("max_gpu_shared_mib", 0)
-    high = max(high, peak or 0)
-    if base is None or high - base >= 512:
+    if not pairs72.growth_ok(report):
         raise Stop("shared_growth")
 
 
@@ -632,6 +624,14 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
         errors.add("filter80_mode")
     if (q8_base or "q8_dispatch80" in report) and report.get("q8_dispatch80", {}).get("split") != int(not q8_base):
         errors.add("q8_mode")
+    if long_test and report["verdict"] == "pass":
+        # A peak after the last reply must still disqualify the measurement,
+        # even when there will be no further stage to protect.
+        if not pairs72.growth_ok(report):
+            errors.add("shared_growth")
+        import trials80
+        if not trials80.q8_evidence(report, int(not q8_base), cold=False):
+            errors.add("q8_dispatch")
     if (report.get("generation") != 80 or report["chats"] != (len(smoke71.STEPS) if plus else len(long73.STEPS) if long_test else 2 if prefill_cancel else 1) or
             lines.count("G80 event=field_stopped") != 1 or
             sum("event=memory_summary " in line for line in lines) != 1):
@@ -937,7 +937,8 @@ def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequ
                  long_test=long_test, multimodal=multimodal, switch_test=switch_test,
                  **({"prefill_cancel": True} if prefill_cancel else {"boundary": True} if boundary else {"single": True} if single else
                     {"q8_base": True} if q8_base else {}))
-    journal.finish(report)
+    baseline = sequence["runs"][0]["run_info"]["scheme"] if sequence and sequence["runs"] else None
+    journal.finish(report, series_scheme=baseline)
     if sequence is not None:
         sequence["runs"].append(report)
     print(report["verdict"].upper(), name, *report.get("preflight", ()), *report["reasons"])
@@ -952,9 +953,6 @@ def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequ
     if sequence is not None:
         # A bare functional PASS is insufficient to step up the load.
         check_plus(report, set(), len(smoke71.STEPS) if plus else 3 if long_test else 1)
-        if (report["run_info"]["scheme"] != report["run_info"]["scheme_end"] or
-                report["run_info"]["scheme"] != sequence["runs"][0]["run_info"]["scheme"]):
-            raise Stop("power_changed")
     return 0
 
 

@@ -23,6 +23,7 @@ def short_evidence(run):
                                  saved_checks=0, overflows=0, rejected=0)
         if scope is not run:
             scope["prefill_tokens"] = 1
+            scope["cached_tokens"] = 0
 
 
 def series(g, cases):
@@ -111,6 +112,24 @@ class HistoricalComparison(unittest.TestCase):
         self.assertEqual(result["image"]["filter80"]["saved_checks"], 992)
         self.assertEqual(result["image"]["filter80"]["groups"], 1008)
         self.assertNotIn("private", result["text"]["filter80"])
+
+    def test_missing_or_unrelated_q8_first_submission(self):
+        for first in ({"f16_add":1, "f32_write":1}, {"f32_add":1},
+                      {"f16_add":0, "f32_write":1, "f16_write":1}):
+            c = series(80, self.cases)
+            c["runs"][4]["q8_dispatch80"]["first"] = first
+            with self.assertRaisesRegex(diff.Invalid, "q8_dispatch"):
+                diff.compare(self.b, c, PIN80)
+
+    def test_missing_optional_cold_diagnostics(self):
+        c = series(80, self.cases)
+        row = c["runs"][4]["requests"][0]
+        for key in ("cache_miss_reason", "common_prefix_tokens", "nearest_checkpoint_tokens"):
+            del row[key]
+        self.assertEqual(diff.compare(self.b,c,PIN80)["image"]["status"],"paired")
+        row["common_prefix_tokens"] = 0
+        with self.assertRaisesRegex(diff.Invalid, "cache"):
+            diff.compare(self.b,c,PIN80)
 
     def test_generation80_identity(self):
         c = series(80, self.cases)

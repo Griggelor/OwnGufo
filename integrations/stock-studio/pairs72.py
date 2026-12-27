@@ -80,15 +80,24 @@ class Journal:
         replace_report(self.path, dict(verdict="incomplete", generation=80, reasons=["interrupted_or_running"],
                                        requested_context=self.context, run_info=self.info, last_stage=stage))
 
-    def finish(self, report):
+    def finish(self, report, *, series_scheme=None):
         try:
             same = model_stat(self.parts) == self.info["model_stat"]
         except OSError:
             same = False
-        if not same:
-            report.pop("cold_image_sample", None)
-            report.update(verdict="fail", reasons=sorted(set(report["reasons"]) | {"model_changed"}))
         self.info.update(ended_ms=time.time_ns()//1000000, scheme_end=power(), unchanged=same)
+        changed = set()
+        if not same:
+            changed.add("model_changed")
+        if (self.info["scheme_end"] != self.info["scheme"] or
+                series_scheme is not None and self.info["scheme"] != series_scheme):
+            changed.add("power_changed")
+        if changed:
+            report.pop("cold_image_sample", None)
+            report.update(verdict="fail", reasons=sorted(set(report["reasons"]) | changed))
+            if "verification_profile" in report:
+                import metrics79
+                report["verification_profile"] = metrics79.summarize(report)
         report["run_info"] = self.info
         replace_report(self.path, report)
 
@@ -105,6 +114,47 @@ def require(condition, reason):
 def number(value, lower=0, upper=10**9, *, integer=False):
     require(type(value) in ((int,) if integer else (int, float)) and lower <= value <= upper, "metric")
     return value
+
+
+def growth_ok(report):
+    # The watcher's reporting threshold is 512 MiB. Treat this much shared
+    # growth after readiness as a reason to investigate before more work.
+    base = report.get("initial_shared_mib")
+    high = max(report["phases"].get(phase, {}).get("max_gpu_shared_mib", 0)
+               for phase in ("ready", "prepare", "chat", "idle"))
+    # When a poll spans a phase transition its result cannot be counted
+    # in either window. Preserve that peak for the escalation decision.
+    peak = report.get("peak_since_ready_mib")
+    if peak is None and report.get("phase_overlaps"):
+        peak = report.get("max_gpu_shared_mib", 0)
+    high = max(high, peak or 0)
+    return base is not None and high - base < 512
+
+
+def clock_valid(row):
+    """The non-streaming client encloses each measured phase, even on a cache hit.
+
+    Keep scopes separate. Native logs round to 0.1 ms, the client and JSON
+    timers to 0.001 ms. Never add intervals that may overlap.
+    """
+    try:
+        client = number(row["client_ms"], .001)
+        duration = number(row["duration_ms"], .001)
+        first = number(row["ttft_ms"], .001)
+        work = max(number(row[k]) for k in ("prefill_ms", "decode_ms"))
+        return (first <= duration and first <= client + .050501
+                and work <= client + .001001 and work <= duration + .050501
+                and number(row["count_ms"]) <= client + .050501
+                and number(row["cache_restore_ms"]) <= client + .050501)
+    except (Invalid, KeyError, TypeError):
+        return False
+
+
+def rate_valid(row, phase, tokens):
+    """Reconcile the native one-decimal rate with the persisted HTTP duration."""
+    ms = number(row[phase+"_ms"], .001)
+    rate = number(row[phase+"_tps"], .000001)
+    return abs(rate * ms - 1000*tokens) <= .050001*ms + .000501*rate
 
 
 def normalized(data, context):
@@ -142,12 +192,10 @@ def normalized(data, context):
            number(data["mtp_bytes"], 1, 2**64, integer=True))
     values = {k: number(row[k], .000001) for k in ("ttft_ms", "prefill_tps", "decode_tps", "client_ms")}
     values["count_ms"] = number(row["count_ms"])
+    require(clock_valid(row), "clock")
     for phase, tokens in (("prefill", fixture.TARGET), ("decode", generated)):
-        ms = number(row[phase+"_ms"], .001)
-        values[phase+"_ms"] = ms
-        rate = values[phase+"_tps"]
-        # Native log rounds to 0.1 t/s, JSON time to 0.001 ms.
-        require(abs(rate * ms - 1000*tokens) <= .050001*ms + .000501*rate, "timing")
+        require(rate_valid(row, phase, tokens), "timing")
+        values[phase+"_ms"] = row[phase+"_ms"]
     values.update(load_ms=number(load["elapsed_ms"], .001),
                   shared_mib=number(data["max_gpu_shared_mib"], 0, 4095),
                   dedicated_mib=number(data["max_gpu_dedicated_mib"], 1),

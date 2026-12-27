@@ -14,7 +14,7 @@ import bridge
 import long73
 import memory_watch
 import probe70 as probe
-from test_evidence73 import COUNT, DRAFTS, prefill80 as prefill
+from test_evidence73 import COUNT, prefill80 as prefill
 from test_long73 import response, tokens
 from test_probe70 import free_port
 
@@ -65,7 +65,8 @@ def serve(port, scenario):
 
     def sample(phase, t):
         clock.ms = t
-        shared = 612 if scenario == "switch_growth" and phase == "idle" and len(history) == 2 else 100
+        shared = 612 if phase == "idle" and ((scenario == "switch_growth" and len(history) == 2)
+                       or (scenario == "agent_late_growth" and len(history) == 3)) else 100
         watch.record(phase, (9500, 10000, 50, 20, 65000, shared), t/1000)
 
     def phase(name):
@@ -158,7 +159,9 @@ def serve(port, scenario):
                 if not turn:
                     print("event=nano_wide result=allocated bytes=10000000000")
                     split = int(os.environ.get("OWNGUFO_Q8_CONTROL80") != "original")
-                    print(f"event=nano_q8_80 split={split} xh=1 add=1 stage=submitted")
+                    if scenario != "agent_missing_add":
+                        print(f"event=nano_q8_80 split={split} xh=1 add=1 stage=submitted")
+                    print(f"event=nano_q8_80 split={split} xh=1 add=0 stage=submitted")
                     print(f"event=nano_q8_80 split={split} xh=0 add=0 stage=submitted")
                     pos = 0
                     for n in ((32768, 32760) if target == 65528 else (32768, 32768, 32768, 31696)):
@@ -178,7 +181,10 @@ def serve(port, scenario):
                     print(prefill(48 if turn == 1 else 207 if scenario == "lost_row" else 208,
                                   pos=usage["prompt_tokens"]-metrics["prefill_tokens"], enabled=mode))
                 print("event=nano_wait final_us=7")
-                print(*DRAFTS, sep="\n")
+                from test_metrics79 import measured
+                for event in measured():
+                    if event.startswith(("event=nano_cost79 ", "event=nano_drafts ")):
+                        print(event)
                 line = (f"event=completed method=POST path={bridge.CHAT} status=200 outcome=completed "
                         f"prompt_tokens={usage['prompt_tokens']} prefill_tokens={metrics['prefill_tokens']} "
                         f"generated_tokens={usage['completion_tokens']} finish=stop cache={'memory' if metrics['cache_hit'] else 'miss'} "
@@ -227,8 +233,15 @@ class LongController(unittest.TestCase):
         port = free_port()
         script = Path(__file__).resolve()
         cmd = [sys.executable, "-B", "-u", script, "--serve", str(port), scenario, "-c", "131072"]
-        end = schedule(scenario)[1][-1]
-        with patch.object(probe, "now_ms", side_effect=[end + 1, end + 65001]):
+        starts, ends = schedule(scenario)
+        end = ends[-1]
+        # The child uses a simulated native clock. Give the measuring client
+        # a matching enclosing interval, or inject a contradictory observation.
+        ticks = [t * 1_000_000 for a, b in zip(starts, ends) for t in (a-1, b+1)]
+        if scenario == "agent_bad_clock":
+            ticks[1] = ticks[0] + 45_000_000
+        with patch.object(probe.time, "perf_counter_ns", side_effect=ticks), \
+                patch.object(probe, "now_ms", side_effect=[end + 1, end + 65001]):
             report = probe.run(cmd, script.parent, port, idle=.08, context=131072, long_test=True,
                                multimodal=scenario.startswith("agent"), switch_test=scenario.startswith("switch"),
                                boundary=scenario == "boundary", single=single, q8_base=q8_base)
@@ -293,12 +306,24 @@ class LongController(unittest.TestCase):
             if case == "agent":
                 sample = r["cold_image_sample"]
                 self.assertEqual(sample["mtp_first_dispatch"], ["top"])
+                self.assertEqual(r["verification_profile"][0]["planner80"]["tree_draft_calls"], 9)
                 self.assertEqual(sample["verified_rounds"], dict(tree=2, mtp=2, lookup=1, guided=1))
                 self.assertNotIn("mtp_first_dispatch", r["requests"][1])
                 self.assertEqual((sample["prefill_tps"], sample["decode_tps"],sample["generated"]), (2080,50,140))
                 self.assertTrue(sample["at_least_2000_50"])
                 self.assertFalse(sample["at_least_2000_70"])
             else:
+                self.assertNotIn("cold_image_sample", r)
+
+    def test_impossible_image_time_and_missing_q8_do_not_score(self):
+        for case, reason in (("agent_bad_clock", "request_clock"), ("agent_missing_add", "q8_dispatch"),
+                             ("agent_late_growth", "shared_growth")):
+            with self.subTest(case=case):
+                r = self.simulate(case)
+                self.assertEqual(r["long_test"]["codes_verified"], 32)
+                self.assertTrue(r["long_test"]["readback"])
+                self.assertEqual(r["verdict"], "fail")
+                self.assertIn(reason, r["reasons"])
                 self.assertNotIn("cold_image_sample", r)
 
     def test_long_completed(self):

@@ -15,6 +15,8 @@ sys.path.insert(0, str(ROOT))
 import cache73
 import filter80
 import probe70
+import pairs72
+import trials80
 from pairs72 import Invalid, SCHEMES, number, require
 
 ENGINE73 = "ce99bd7f5198539806bffa74384e5ea0ee65e69d63eef2ba05f1e2601abae3bb"
@@ -102,6 +104,8 @@ def stages(data, g, engine, ids):
             require(run["loaded_hip_sha256"]==RUNTIME and run["hip_module_status"]=="verified", "runtime")
         if g == 80:
             grouped(run, i >= 3)
+            if i >= 3:
+                require(trials80.q8_evidence(run, 1, cold=True), "q8_dispatch")
         else:
             require("filter80" not in run and all("filter80" not in r for r in run["requests"]), "filter80_generation")
         probe70.check_growth(run)
@@ -126,17 +130,16 @@ def long_case(run, image):
     if image:
         require(test["codes_verified"]==32 and test["readback"] is True and test["tool_cleanup"] is True, "tool")
     cache = cache73.summarize(run)
-    require(cache["status"]=="observed", "cache")
+    require(cache73.work_observed(cache), "cache")
     row = run["requests"][0]
     require(row["finish"] in ("stop","stop_sequence") and row["cache"]=="miss" and
             row["prompt_tokens"]==row["prefill_tokens"]==130000 and row["cached_tokens"]==0, "fresh")
     output = number(row["generated_tokens"],65 if image else 1, 8192,integer=True)
     stats = {k:number(row[k],.000001) for k in ("ttft_ms","prefill_ms","decode_ms","client_ms","prefill_tps","decode_tps")}
     stats["count_ms"] = number(row["count_ms"])
-    require(max(stats[k] for k in ("ttft_ms","prefill_ms","decode_ms","count_ms")) <= stats["client_ms"]+.051, "clock")
+    require(pairs72.clock_valid(row), "clock")
     for phase, tokens in (("prefill",130000),("decode",output)):
-        ms, tps = stats[phase+"_ms"], stats[phase+"_tps"]
-        require(abs(ms*tps-1000*tokens) <= .050001*ms + .000501*tps, "timing")
+        require(pairs72.rate_valid(row, phase, tokens), "timing")
     if image:
         sample = run["cold_image_sample"]
         require(row["vision_encoded"]==1 and sample["fresh"]==130000 and sample["generated"]==output

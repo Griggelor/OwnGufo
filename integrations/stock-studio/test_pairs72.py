@@ -27,7 +27,7 @@ def make(index):
     rate = (50, 60)[index % 2] + index//2
     report["requests"][0].update(step="compare_6001", generated_tokens=120, client_ms=5800,
         input_tokens=6001, prompt_tokens=6001, prefill_tokens=6001, prefill_ms=3000.5,
-        ttft_ms=3100, decode_ms=round(120000/rate, 3), cache_restore_bytes=0, prefill_tps=2000, decode_tps=rate)
+        ttft_ms=3100, duration_ms=5600, decode_ms=round(120000/rate, 3), cache_restore_bytes=0, prefill_tps=2000, decode_tps=rate)
     return report
 
 
@@ -144,6 +144,41 @@ class Offline(unittest.TestCase):
         output, = self.root.glob("Vergleich-G80-*.json")
         self.assertEqual(json.loads(output.read_text()), result)
         self.assertNotIn("719406", output.read_text())
+
+    def test_non_streaming_clock_boundaries(self):
+        row = dict(prefill_ms=20, decode_ms=20, duration_ms=25, ttft_ms=24,
+                   client_ms=25, count_ms=1, cache_restore_ms=0)
+        # Clocks have different scopes. An unjustified sum would reject this.
+        self.assertTrue(pairs.clock_valid(row))
+        for field in ("ttft_ms", "count_ms", "cache_restore_ms"):
+            self.assertTrue(pairs.clock_valid(dict(row, duration_ms=26, **{field:25.05})))
+            self.assertFalse(pairs.clock_valid(dict(row, duration_ms=26, **{field:25.051})))
+        for field in ("prefill_ms", "decode_ms"):
+            self.assertTrue(pairs.clock_valid(dict(row, **{field:25.001})))
+            self.assertFalse(pairs.clock_valid(dict(row, **{field:25.002})))
+        for value in (True, float("nan"), -1, 0, None, "180", float("inf")):
+            self.assertFalse(pairs.clock_valid(dict(row, client_ms=value)))
+
+    def test_setup_change_revokes_cold_score_and_cost_profile_on_disk(self):
+        for reason in ("power_changed", "model_changed", "series_power"):
+            path = self.root / (reason+".json")
+            end = "saver" if reason == "power_changed" else "balanced"
+            digest = "b"*64 if reason == "model_changed" else "a"*64
+            report = dict(verdict="pass", reasons=[], requests=[], cold_image_sample={"at_least_2500_100": True},
+                          verification_profile=[dict(status="matched", planner80={})])
+            with patch.object(pairs, "power", side_effect=["balanced", end]), \
+                    patch.object(pairs, "model_stat", side_effect=["a"*64, digest]):
+                journal = pairs.Journal(path, 131072, "c"*64, None)
+                if reason == "series_power":
+                    journal.finish(report, series_scheme="performance")
+                else:
+                    journal.finish(report)
+            stored = pairs.read(path)
+            self.assertEqual(stored, report)
+            self.assertEqual(stored["verdict"], "fail")
+            self.assertIn("power_changed" if reason == "series_power" else reason, stored["reasons"])
+            self.assertNotIn("cold_image_sample", stored)
+            self.assertEqual(stored["verification_profile"], [])
 
     def test_journal_preserves_previous_phase(self):
         model = self.root / "private-00001-of-00002.gguf"

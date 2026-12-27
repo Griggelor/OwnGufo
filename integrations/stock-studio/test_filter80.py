@@ -171,6 +171,55 @@ class FilterEvidence(unittest.TestCase):
         damaged["requests"][0]["prefill_passes"]["wide"]["fallback_rows"] += 1
         self.assertFalse(filter80.validate_run(damaged, 1))
 
+    def test_persisted_filter_position(self):
+        def sample(start, dense, filtered, *, cancelled=False):
+            # One or two short passes. Rebuild both levels together so a
+            # mismatch is detectable only from the actual prefix position.
+            rows = dense + filtered
+            passes = int(bool(dense)) + int(bool(filtered))
+            groups = 8 if filtered else 0
+            stats = dict(enabled=1, passes=passes, groups=groups, submitted=groups,
+                         checks=groups, overflows=0, rejected=0, saved_checks=0)
+            widths = dict(narrow=dict(rows=rows, passes=passes, dense_rows=8*dense,
+                          identity_rows=0, filtered_rows=8*filtered, fallback_rows=0))
+            row = dict(prefill_tokens=rows, cached_tokens=start, finish="stop",
+                       prefill_passes=widths, filter80=stats)
+            if cancelled:
+                row.update(finish="cancelled", prefill_tokens=0)
+                del row["cached_tokens"]
+            return dict(generation=80, chats=1, requests=[row],
+                        filter80=deepcopy(stats), prefill_passes=deepcopy(widths))
+
+        for start, dense, filtered in ((49151, 48, 0), (49151, 1, 47), (49151, 2, 46),
+                                       (49152, 0, 48), (130016, 0, 48), (131024, 0, 48)):
+            with self.subTest(start=start, dense=dense):
+                self.assertTrue(filter80.validate_run(sample(start, dense, filtered), 1))
+        self.assertTrue(filter80.validate_run(sample(0, 0, 48, cancelled=True), 1))
+        for start, dense, filtered in ((49104, 0, 48), (49150, 1, 47), (49152, 48, 0),
+                                       (130016, 48, 0), (131025, 0, 48)):
+            with self.subTest(start=start, dense=dense):
+                self.assertFalse(filter80.validate_run(sample(start, dense, filtered), 1))
+        # A narrow pass may carry at most 5631 extra rows past the
+        # threshold. Splitting into two passes cannot prolong that route.
+        self.assertTrue(filter80.validate_run(sample(49151, 5632, 0), 1))
+        data = sample(49150, 5633, 0)
+        for scope in (data, data["requests"][0]):
+            scope["filter80"]["passes"] = 2
+            scope["prefill_passes"]["narrow"]["passes"] = 2
+        self.assertTrue(filter80.validate_run(data, 1))
+        data["requests"][0]["cached_tokens"] = 49151
+        self.assertFalse(filter80.validate_run(data, 1))
+        # Even two short unfiltered passes need two distinct starts.
+        data["requests"][0]["prefill_tokens"] = 48
+        for scope in (data, data["requests"][0]):
+            scope["prefill_passes"]["narrow"].update(rows=48, dense_rows=384)
+        self.assertFalse(filter80.validate_run(data, 1))
+        for key in ("dense_rows", "identity_rows"):
+            bad = sample(49152, 0, 48)
+            for scope in (bad, bad["requests"][0]):
+                scope["prefill_passes"]["narrow"][key] = 8
+            self.assertFalse(filter80.validate_run(bad, 1))
+
     def test_persisted_bad_shape(self):
         for value in (None, {}, [], "private", True, 2**128):
             self.assertFalse(filter80.validate_run(value, 1))

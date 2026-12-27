@@ -287,7 +287,8 @@ class Comparison(unittest.TestCase):
     def simulate(self, scenario, context=8192):
         port = free_port()
         cmd = [sys.executable, "-B", "-u", Path(__file__).resolve(), "--serve", str(port), scenario, "-c", str(context)]
-        with patch.object(probe, "now_ms", side_effect=[101001,166001]):
+        with patch.object(probe.time, "perf_counter_ns", side_effect=[0,5_800_000_000]), \
+                patch.object(probe, "now_ms", side_effect=[101001,166001]):
             result = probe.run(cmd, Path(__file__).resolve().parent, port, idle=.1, compare=True, context=context)
         for private in ("secret", "private", "pid", "719406", "RUSH", "manifest", "Authorization"):
             self.assertNotIn(private, json.dumps(result, allow_nan=False))

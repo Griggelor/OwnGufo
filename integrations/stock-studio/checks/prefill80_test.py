@@ -63,6 +63,10 @@ def main(root):
                " else if (!sc.prefill && FilterDecode")
     loop = p.once(loop, "          const int kv =", "          cur = r0; length = nr;\n          const int kv =")
     loop = p.once(loop, "sc.overflow80[slot]", "sc.overflow80[wrong_replay ? 0 : slot]")
+    loop = p.once(loop, "const auto drain = hipStreamSynchronize(st);",
+                  "const auto drain = skip_drain && base ? hipSuccess : hipStreamSynchronize(st);")
+    loop = p.once(loop, "sc.overflow80, sc.score + hipk::kFilterStart80,",
+                  "sc.overflow80 + (stale_copy && base ? 1 : 0), sc.score + hipk::kFilterStart80,")
     trace = cut(engine, "    const auto& f = sc.filter80;", "\n  }")
     source = (ROOT / "checks/prefill80_cpu.inc").read_text()
     for key, body in {
@@ -78,7 +82,7 @@ def main(root):
         subprocess.run(["g++", "-std=c++20", "-O1", "-fno-strict-aliasing",
                         "-fsanitize=undefined", "-fno-sanitize-recover=all",
                         str(cpp), "-o", str(exe)], check=True, timeout=60)
-        for arg in ("ok", "alias", "replay"):
+        for arg in ("ok", "alias", "replay", "drain", "stale"):
             result = subprocess.run([str(exe), arg], capture_output=True, text=True, cwd=tmp, timeout=30)
             if arg != "ok":
                 assert result.returncode and "Assertion" in result.stderr, result.stderr
@@ -89,7 +93,7 @@ def main(root):
                 f"submitted={sent} checks={checks} overflows={failed} rejected={8-sent} stage=checked"
                 for on in (False, True) for sent, checks, failed in ((8, 1 if on else 8, 1), (0, 0, 0))
             ], result.stderr
-    print("G80 host filter PASS: 1232 strict cases, non-strict, six HIP faults, two mutations")
+    print("G80 host filter PASS: 1232 strict cases, non-strict, 12 HIP faults, six reuse checks, four mutations")
 
 
 if __name__ == "__main__":

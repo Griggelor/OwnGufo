@@ -7,6 +7,7 @@ import re
 
 LAYERS = 8  # Nano 95B trunk. MtpFollow stores KV only, without an index scan.
 WIDTH = 512  # G80 field contexts are below the 393216 switch to 256.
+FILTER_START = 49152
 LIMIT = 131072
 COUNTERS = ("groups", "submitted", "checks", "overflows", "rejected")
 PENDING = "_filter80_pending"
@@ -40,7 +41,7 @@ def _bounds(pass_data, v):
         skip = identity // LAYERS
         if dense != rows * LAYERS or skip >= rows or skip > 2048:
             raise ValueError
-        return (2048 - skip, 2048 - skip) if skip else (2048, 49151)
+        return (2048 - skip, 2048 - skip) if skip else (2048, FILTER_START - 1)
 
     chunks = (rows + WIDTH - 1) // WIDTH
     if (groups != chunks * LAYERS or dense != fallback or identity
@@ -57,7 +58,7 @@ def _bounds(pass_data, v):
             raise ValueError
     elif deficit:
         raise ValueError
-    return 49152, LIMIT - rows
+    return FILTER_START, LIMIT - rows
 
 
 def record(event, f, chat, counts, failed):
@@ -172,7 +173,29 @@ def _summary(scope, mode):
     if (low > high or groups < low*LAYERS
             or WIDTH*groups-filtered-fallback > high*LAYERS*(WIDTH-1)):
         raise ValueError
-    return stats, by_width, rows
+    return stats, by_width, rows, passes - high
+
+
+def _position(row, buckets, rows, min_unfiltered_passes):
+    """Bound the unfiltered prefix even though the pass order was discarded."""
+    cached = _uint(row, "cached_tokens")
+    if cached + rows > LIMIT:
+        return False
+    gap = max(0, FILTER_START - cached)
+    routed = sum(filtered + fallback for _, _, filtered, fallback in buckets.values()) // LAYERS
+    # The last pass starting before the threshold may cross it. Only
+    # subsequent passes must use the filter, including dense retries.
+    if gap:
+        width = 32768 if "wide" in buckets else 5632
+        return min_unfiltered_passes <= gap and min(rows, gap) <= rows - routed <= gap + width - 1
+    if routed != rows:
+        return False
+    for key, (_, _, _, fallback) in buckets.items():
+        bucket = row["prefill_passes"][key]
+        if (("dense_rows" in bucket and _uint(bucket, "dense_rows") != fallback)
+                or ("identity_rows" in bucket and _uint(bucket, "identity_rows"))):
+            return False
+    return True
 
 
 def validate_run(run, mode):
@@ -183,7 +206,7 @@ def validate_run(run, mode):
         requests = run["requests"]
         if not isinstance(requests, list) or not requests or _uint(run, "chats") != len(requests):
             return False
-        reference, widths, _ = _summary(run, mode)
+        reference, widths, _, _ = _summary(run, mode)
         sums, totals = (0,) * len(reference), {}
         for row in requests:
             cancelled = row.get("finish") == "cancelled"
@@ -191,8 +214,9 @@ def validate_run(run, mode):
                 if row.get("prefill_passes") or _uint(row, "prefill_tokens") != 0:
                     return False
                 continue
-            stats, buckets, rows = _summary(row, mode)
-            if rows > LIMIT or (not cancelled and _uint(row, "prefill_tokens") != rows):
+            stats, buckets, rows, minimum = _summary(row, mode)
+            if rows > LIMIT or (not cancelled and (
+                    _uint(row, "prefill_tokens") != rows or not _position(row, buckets, rows, minimum))):
                 return False
             sums = tuple(a+b for a,b in zip(sums, stats))
             for key, values in buckets.items():

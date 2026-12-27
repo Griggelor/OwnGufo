@@ -1,8 +1,8 @@
 """One controlled 130k Nano filter or Q8 trial on synthetic text, same executable in A/B/B/A order."""
-from math import isfinite
 import re
 from statistics import median
 
+import cache73
 import pairs72
 import filter80
 from smoke71 import Stop
@@ -17,15 +17,21 @@ def require(ok, reason):
         raise Stop("trial_" + reason)
 
 
+def q8_evidence(run, mode, *, cold):
+    # Pinned Nano kF16 prefill. UpDownF16 stores from half, MoE latent_up
+    # adds from half, MQA writes from float. No FP32 Add on this path.
+    # A first launch during warmup (0) says nothing about a specific chat.
+    branch = run.get("q8_dispatch80")
+    shapes = branch.get("first") if isinstance(branch, dict) else None
+    return (isinstance(shapes, dict) and set(shapes) == {"f16_add", "f16_write", "f32_write"}
+            and all(type(i) is int and (i == 1 if cold else i in (0, 1)) for i in shapes.values())
+            and type(branch.get("split")) is int and branch["split"] == mode)
+
+
 def _same_run(run, mode, trial):
     q8 = trial["experiment"] == "Q8"
-    branch = run.get("q8_dispatch80", {})
-    shapes = branch.get("first", {}) if isinstance(branch, dict) else {}
-    require(isinstance(shapes,dict) and shapes and
-            shapes.keys() <= {"f16_add","f32_add","f16_write","f32_write"} and
-            all(type(i) is int and 0 <= i <= 3 for i in shapes.values()) and
-            1 in shapes.values() and type(branch.get("split")) is int and
-            branch["split"] == (mode if q8 else 1), "q8_dispatch")
+    require(q8_evidence(run, mode if q8 else 1, cold=True), "q8_dispatch")
+    shapes = run["q8_dispatch80"]["first"]
     if q8:
         mode = 1  # Same grouped filter in both Q8 arms.
     info, task, cold = run["run_info"], run["long_test"], run["requests"][0]
@@ -53,7 +59,22 @@ def _same_run(run, mode, trial):
             and f["submitted"] > 0 and f["checks"] > 0
             and f["saved_checks"] == f["submitted"] - f["checks"]
             and (f["saved_checks"] > 0 if mode else f["saved_checks"] == 0), "filter")
-    require(all(type(cold[k]) in (int,float) and isfinite(cold[k]) and cold[k] > 0 for k in METRICS), "timings")
+    require(cache73.work_observed(cache73.summarize(run))
+            and all(r["finish"] in ("stop", "stop_sequence") and pairs72.clock_valid(r)
+                    for r in run["requests"])
+            and all(r["cached_tokens"] > task["counts"][0] for r in run["requests"][1:]), "requests")
+    require(pairs72.growth_ok(run), "memory")
+    pairs72.number(run["max_gpu_shared_mib"], 0, 4095)
+    for k in ("min_ram_free_mib", "min_commit_free_mib"):
+        pairs72.number(run[k], 8192)
+    require(pairs72.rate_valid(cold, "prefill", 130000) and
+            pairs72.rate_valid(cold, "decode", cold["generated_tokens"]), "timings")
+    start = pairs72.number(info["started_ms"], 1, 10**14, integer=True)
+    end = pairs72.number(info["ended_ms"], start+60000, 10**14, integer=True)
+    elapsed = pairs72.number(run["load"]["elapsed_ms"], .001) + pairs72.number(run["idle_ms"], 60000, integer=True)
+    # Same two coarse wall-clock ticks as the HIP control. Each client
+    # request is serial and disjoint from model loading and final idle.
+    require(elapsed + sum(r["client_ms"] for r in run["requests"]) <= end-start+34, "timings")
     return (info["scheme"], run["loaded_hip_sha256"], run["load"]["draft_limit"],
             task["fixture_digest"], task["answer_digests"], [x["generated_tokens"] for x in run["requests"]],
             cold["prefill_passes"], shapes, tuple(f[k] for k in ("passes", "groups", "submitted", "overflows", "rejected")))
@@ -61,11 +82,17 @@ def _same_run(run, mode, trial):
 
 def check(trial):
     """Check all completed stages before proceeding, compare only four complete runs."""
-    require(trial.get("experiment") in ("Filter","Q8"),"experiment")
+    require(isinstance(trial, dict) and trial.get("experiment") in ("Filter","Q8"),"experiment")
+    require(type(trial.get("generation")) is int and trial["generation"] == 80
+            and trial.get("order") == "ABBA" and isinstance(trial.get("runs"), list)
+            and isinstance(trial.get("display_driver"), str), "setup")
     q8 = trial["experiment"] == "Q8"
     ids, last = set(), 0
     runs = trial["runs"]
     require(0 < len(runs) <= 4, "length")
+    require((trial.get("verdict") == "pass" and trial.get("stage") == "complete" and len(runs) == 4)
+            or (trial.get("verdict") == "incomplete" and type(trial.get("stage")) is int
+                and trial["stage"] == len(runs)), "stage")
     try:
         for i, run in enumerate(runs):
             setup = _same_run(run, ORDER[i], trial)
@@ -78,7 +105,7 @@ def check(trial):
             require(info["id"] not in ids and last <= info["started_ms"] < info["ended_ms"], "overlap")
             last = info["ended_ms"]
             ids.add(info["id"])
-    except (KeyError, TypeError, IndexError, ValueError, OverflowError) as exc:
+    except (AttributeError, KeyError, TypeError, IndexError, ValueError, OverflowError) as exc:
         raise Stop("trial_incomplete") from exc
     if len(runs) < 4:
         return None

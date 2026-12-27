@@ -179,7 +179,8 @@ class Loopback(unittest.TestCase):
     def simulate(self, scenario="ok"):
         port = free_port()
         cmd = [sys.executable, "-B", "-u", Path(__file__).resolve(), "--serve", str(port), scenario]
-        with patch.object(probe, "now_ms", side_effect=[101001,166001,172001,237001]):
+        with patch.object(probe.time, "perf_counter_ns", side_effect=range(0,14_000_000_000,1_000_000_000)), \
+                patch.object(probe, "now_ms", side_effect=[101001,166001,172001,237001]):
             result = probe.run(cmd, HERE, port, idle=.06, plus=True)
         safe = dict(result)
         # Only the loaded public SDK DLL has a permitted full file hash.

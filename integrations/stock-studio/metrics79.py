@@ -89,6 +89,47 @@ def _coverage(row, costs):
                     for k in ("rounds", "proposed", "accepted")))
 
 
+def _planner(costs, nbase, anchor):
+    """Match VerifyPlanner's axes for this request, without retuning it.
+
+    A row is not a draft call. The planner can stop early, truncate a
+    chain, or retain an alternative as its fourth row. A host wait is
+    already included in draft_us. These are observed single-pass costs,
+    not GPU idle times or predictions of other policies.
+    """
+    sources, verify = {}, {}
+    total = {field: 0 for field in TIMES}
+    calls = 0
+    for key, cell in costs.items():
+        source, rows, depth, mode = key.split("_")
+        bucket = sources.setdefault(source, {})
+        for field in ("rounds", "proposed", "accepted", *TIMES):
+            bucket[field] = bucket.get(field, 0) + cell[field]
+        for field in TIMES:
+            total[field] += cell[field]
+        if source != "tree":
+            continue
+        width = int(rows[1:])
+        calls += int(depth[1:]) * cell["rounds"]
+        name = f"linear_{width}" if mode == "m0" else "branch_" + mode[1:]
+        shape = verify.setdefault(name, dict(rounds=0, verify_us=0,
+            reference_factor=PASS_COST[width-1] if mode == "m0" else TREE_COST))
+        shape["rounds"] += cell["rounds"]
+        shape["verify_us"] += cell["verify_us"]
+    for shape in verify.values():
+        mean = shape["verify_us"] / shape["rounds"]
+        shape.update(mean_us=round(mean, 3), observed_factor=round(mean/anchor, 6) if anchor else None)
+    tree = sources.get("tree", {})
+    draft = tree["draft_us"]/calls if calls else None
+    return dict(scope="matched_single_pass_host", by_source=sources, verify=verify,
+                reference_rounds=nbase, reference_mean_us=round(anchor, 3) if nbase else None,
+                tree_draft_calls=calls, tree_wait_us=tree.get("wait_us"),
+                tree_draft_mean_us=round(draft, 3) if calls else None, reference_draft_factor=.04,
+                tree_draft_factor=round(draft/anchor, 6) if calls and anchor else None,
+                other_us=total["round_us"]-total["draft_us"]-total["verify_us"],
+                **{"total_"+field: value for field, value in total.items()})
+
+
 def summarize(report):
     """Compare observed shapes per request. No inferred output or GPU times.
 
@@ -122,4 +163,6 @@ def summarize(report):
                                   reference_rounds=nbase)
         out.append(dict(request=i, prompt=row.get("prompt_tokens"), fresh=row.get("prefill_tokens"),
                         status=status, cells=cells))
+        if status == "matched" and report.get("generation") == 80:
+            out[-1]["planner80"] = _planner(costs, nbase, anchor)
     return out

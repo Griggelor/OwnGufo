@@ -17,15 +17,16 @@ constexpr int hipSuccess = 0, hipMemcpyDeviceToHost = 2;
 bool strict = true;
 namespace gufo::hip::strict68 { bool Enabled() { return strict; } }
 int fault, copies, syncs, launches, pstart, mode;
-bool alias_slot, wrong_replay;
+bool alias_slot, wrong_replay, skip_drain, stale_copy;
+int fail_launch=2, fail_copy=1;
 struct Transfer { void* dst; const void* src; std::size_t n; } pending;
 int stage;
-int hipPeekAtLastError() { return launches == 2 && fault == stage; }
+int hipPeekAtLastError() { return launches == fail_launch && fault == stage; }
 int hipMemcpyAsync(void* dst, const void* src, std::size_t n, int kind, int stream) {
   assert(!pending.n && kind == 2 && stream == 17 && n && n <= 512);
   pending = {dst, src, n};
   ++copies;
-  return fault == 5;
+  return fault == 5 && copies == fail_copy;
 }
 int hipStreamSynchronize(int stream) {
   assert(stream == 17);
@@ -36,7 +37,7 @@ int hipStreamSynchronize(int stream) {
   std::memcpy(pending.dst, pending.src, pending.n);
   pending = {};
   ++syncs;
-  return fault == 6;
+  return fault == 6 && copies == fail_copy;
 }
 void Check(int code, const char* msg) {
   assert(!pending.n);
@@ -149,6 +150,8 @@ int main(int argc, char** argv) {
   assert(argc == 2);
   alias_slot = argv[1][0] == 'a';
   wrong_replay = argv[1][0] == 'r';
+  skip_drain = argv[1][0] == 'd';
+  stale_copy = argv[1][0] == 's';
   for (bool on : {false,true})
     for (mode=0; mode<4; ++mode)
       for (int pos : {49151,49152,65535,129000,196607,393216,655360})
@@ -164,5 +167,30 @@ int main(int argc, char** argv) {
     catch (const std::runtime_error&) { threw = true; }
     if (fault <= 4) assert(stage == fault && launches == 2);
     assert(threw && !pending.n && copies == (fault > 4 ? 1 : 0) && syncs == 1 && sc.dense_rows == 0);
+  }
+  // At >=393216 positions a window has 128 groups of 256. Succeed
+  // on the first window (including a dense retry that poisons the header).
+  // Fail on group 129 or its copy/wait. Never count that window as checked.
+  fail_launch = 129;
+  fail_copy = 2;
+  for (int which = 1; which <= 6; ++which) {
+    mode = 3;  // slot zero of the first window overflows
+    fault = which;
+    bool threw = false;
+    try { test(393216,33023,true,false); }
+    catch (const std::runtime_error&) { threw = true; }
+    if (which <= 4) assert(stage == which);
+    assert(threw && !pending.n && launches == 129 && syncs == 2);
+    assert(copies == (which > 4 ? 2 : 1));
+    assert(sc.filter80.checks == 1 && sc.filter80.submitted == 128);
+    assert(sc.filter80.overflows == 1 && sc.dense_rows == 256);
+    assert(sc.filtered_rows == 127*256 && sc.fallback_rows == 256);
+    // New host invocation on the same buffers after the simulated drain.
+    // No claim that a real HIP error permits continuing a GPU session.
+    fault = mode = 0;
+    std::fill_n(sc.overflow80,128,1u);
+    test(393216,33023,true,false);
+    assert(sc.filter80.submitted == 129 && sc.filter80.checks == 2);
+    assert(!sc.filter80.overflows && sc.filtered_rows == 33023);
   }
 }

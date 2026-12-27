@@ -97,7 +97,8 @@ print(last)
                       last=last, answer="SecretReply" if bad else p.WORDS)
         script = "\n".join(f"{n}={v!r}" for n, v in params.items())+"\n"+script
         port = free_port()
-        with patch.object(p, "now_ms", side_effect=[101001,166001]), \
+        with patch.object(p.time, "perf_counter_ns", side_effect=[0,400_000_000]), \
+                patch.object(p, "now_ms", side_effect=[101001,166001]), \
              patch.dict(os.environ, LLAMA_API_KEY="private", GUFO_PRIVATE="1", GPU_MAX_HW_QUEUES="3"):
             result = p.run([sys.executable, "-u", "-c", script, str(port)], HERE, port, idle=.05)
         for secret in ("secret", "private", "pid", p.WORDS):

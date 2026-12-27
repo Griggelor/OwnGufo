@@ -8,9 +8,9 @@ import metrics79
 from test_evidence73 import COUNT, DRAFTS, run73, run79
 
 
-def measured():
+def measured(lines=None):
     out = []
-    for line in run79():
+    for line in (run79() if lines is None else lines):
         if line == DRAFTS[0]:
             out.append("event=nano_index79 mode=dense tile=2 rows=1 stage=submitted")
         if line in DRAFTS:

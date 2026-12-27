@@ -171,6 +171,24 @@ def summarize(report):
     return out
 
 
+def work_observed(summary):
+    """Cold work can be known even when the reason for the miss is not.
+
+    result.rs writes all three diagnostics together only for a nonempty
+    reason. Preserve the incomplete diagnostic status and never synthesize
+    a reason. Require full timing, restore and follow-up evidence.
+    """
+    if summary["status"] == "observed":
+        return True
+    turns = summary["turns"]
+    return (summary["status"] == "incomplete" and len(turns) == 3
+            and turns[0].get("cached_tokens") == 0 and turns[0].get("reuse") == "none"
+            and set(turns[0].get("missing", ())) ==
+                {"cache_miss_reason", "common_prefix_tokens", "nearest_checkpoint_tokens"}
+            and all(t["status"] == "observed" and t.get("exceeds_empty_fixture") is True
+                    for t in turns[1:]) and summary["followups"] is not None)
+
+
 def summarize_switch(report):
     """Report A's return after an unrelated B. The middle turn never earns A credit.
 
