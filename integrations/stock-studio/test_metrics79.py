@@ -20,7 +20,7 @@ def measured():
             line = re.sub(r" us=\d+ ", " us=20 ", line)
             out.append(f"event=nano_cost79 source={source} proposed={p} accepted={a} rows={n} "
                        f"depth={depth} draft_us={depth*2} wait_us={depth} verify_us=7 round_us=20 "
-                       f"mode=0 direct={depth} inline_ids=1 private=SECRET")
+                       f"mode=0 direct={depth if source == 'mtp' else 0} inline_ids=1 private=SECRET")
         out.append(line)
     return out
 
@@ -62,7 +62,7 @@ class Evidence79(unittest.TestCase):
         def profile(lines):
             return metrics79.summarize(field70.evaluate(lines, measure=True))[0]
         zero = ("event=nano_cost79 source=tree proposed=0 accepted=0 rows=1 depth=1 draft_us=1 "
-                "wait_us=1 verify_us=5 round_us=7 mode=0 direct=1 inline_ids=1")
+                "wait_us=1 verify_us=5 round_us=7 mode=0 direct=0 inline_ids=1")
         lines = measured()
         k = "tree_r6_d5_m0"
         self.assertIsNone(profile(lines)["cells"][k]["observed_factor"])
@@ -87,8 +87,10 @@ class Evidence79(unittest.TestCase):
                 ("wait_us=5", "wait_us=11", "verify_cost_marker"),
                 ("round_us=20", "round_us=16", "verify_cost_marker"),
                 ("rows=6 depth=5", "rows=9 depth=5", "verify_cost_marker"),
-                ("depth=5", "depth=4", "verify_cost_marker"),
-                ("mode=0 direct=5", "mode=1 direct=5", "verify_cost_marker"),
+                ("direct=3", "direct=4", "verify_cost_marker"),
+                ("rows=6 depth=5", "rows=1 depth=5", "verify_cost_marker"),
+                ("mode=0 direct=0", "mode=0 direct=1", "verify_cost_marker"),
+                ("mode=0 direct=0", "mode=1 direct=0", "verify_cost_marker"),
                 ("accepted=2 rows", "accepted=6 rows", "verify_cost_marker"),
                 ("status=verified", "status=mismatch", "loaded_hip"),
                 ("a"*64, "a"*63, "loaded_hip")):
@@ -111,12 +113,21 @@ class Evidence79(unittest.TestCase):
         for n in range(1,9):
             with self.subTest(n=n):
                 chat, count, failed = {}, {}, set()
-                metrics79.record("nano_cost79", dict(source="tree", proposed="0", accepted="0", rows=str(n),
+                metrics79.record("nano_cost79", dict(source="tree", proposed=str(n-1), accepted="0", rows=str(n),
                                  depth="0", draft_us="0", wait_us="0", verify_us="20",
                                  round_us="21", mode="0", direct="0", inline_ids="1"), chat, count, failed)
                 self.assertFalse(failed)
                 self.assertEqual(count,chat)
                 self.assertIn(f"tree_r{n}_d0_m0", count["verify_costs"])
+
+    def test_branch_and_forced_tree(self):
+        for n, mode, depth, proposed, valid in ((4, 1, 2, 2, True), (4, 2, 3, 2, True),
+                (4, 1, 2, 3, False), (4, 2, 1, 2, False), (8, 0, 0, 7, True), (1, 0, 5, 0, True)):
+            chat, count, failed = {}, {}, set()
+            metrics79.record("nano_cost79", dict(source="tree", proposed=str(proposed), accepted="0", rows=str(n),
+                             depth=str(depth), draft_us="0", wait_us="0", verify_us="20",
+                             round_us="21", mode=str(mode), direct="0", inline_ids="1"), chat, count, failed)
+            self.assertEqual(not failed, valid)
 
     def test_cancel_then_recover(self):
         def evaluate(lines):

@@ -47,7 +47,9 @@ def record(event, f, chat, counters, failed):
                 or v["accepted"] > v["proposed"] or v["proposed"] > 7
                 or v["wait_us"] > v["draft_us"]
                 or v["draft_us"] + v["verify_us"] > v["round_us"]
-                or v["mode"] and (source != "tree" or v["rows"] != 4)):
+                or v["mode"] and (source != "tree" or v["rows"] != 4 or v["depth"] < 2)
+                or source == "tree" and (v["direct"] or
+                    v["proposed"] != (2 if v["mode"] else v["rows"] - 1))):
             raise ValueError
         # Depth counts actual head calls. Proposal length can be shortened by
         # the planner and is not a substitute for the target dispatch width.

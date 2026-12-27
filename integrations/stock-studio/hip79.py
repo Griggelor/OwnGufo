@@ -257,7 +257,8 @@ def _extract(data, engine, expected, variant, model_stat):
     _require(values["ttft_ms"] <= client + .050501
              and max(values["prefill_ms"], values["decode_ms"]) <= client + .001001
              and values["load_ms"] + idle + client <= end - start + 34, "timing")
-    return dict(variant=variant, loaded_hip_sha256=expected, power=info["scheme"], id=info["id"],
+    _require(re.fullmatch(r"[a-f0-9]{64}", data.get("copy_digest","")), "answer_digest")
+    return dict(variant=variant, copy_digest=data["copy_digest"], loaded_hip_sha256=expected, power=info["scheme"], id=info["id"],
                 start_ms=start, end_ms=end, prompt_tokens=row["prompt_tokens"], generated_tokens=row["generated_tokens"],
                 draft_limit=number(load["draft_limit"], 1, integer=True), metrics=values, **drafts)
 
@@ -271,6 +272,7 @@ def _model_stat(model):
 
 def series(root, model, model_stat):
     import pairs72
+    import driver79
     from smoke71 import Stop
 
     path = root / "Adapter" / (time.strftime("Nano-G79-ROCm-%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json")
@@ -281,7 +283,8 @@ def series(root, model, model_stat):
     pairs72.replace_report(path, summary)
     try:
         files = _manifest(root)
-        summary.update(engine_exe_sha256=files[ENGINE], hip_reference_sha256=files[REFERENCE],
+        driver = driver79.version()
+        summary.update(display_driver=driver, engine_exe_sha256=files[ENGINE], hip_reference_sha256=files[REFERENCE],
                        hip_runtime_sha256=files[DEFAULT])
         for i, variant in enumerate(ORDER, 1):
             print(f"Nano ROCm {i}/4: HIP {VERSIONS[variant]}", flush=True)
@@ -293,18 +296,29 @@ def series(root, model, model_stat):
                 summary.update(stage="short_probe")
                 pairs72.replace_report(path, summary)
                 _require(_model_stat(model) == model_stat, "model_changed")
+                _require(driver79.version() == driver, "driver_changed")
                 data = _short(folder, model)
+                _require(driver79.version() == driver, "driver_changed")
                 run = _extract(data, files[ENGINE], expected, variant, model_stat)
             if runs:
                 _require(all(run["id"] != old["id"] for old in runs)
                          and run["start_ms"] >= runs[-1]["end_ms"], "duplicate_or_overlap")
+                _require(run["copy_digest"] == runs[0]["copy_digest"], "output_changed")
                 _require(all(run[k] == runs[0][k] for k in ("power", "prompt_tokens", "generated_tokens",
                                                           "draft_limit")), "conditions_changed")
             runs.append(run)
         summary.update(verdict="pass", stage="complete", comparison="exploratory",
                        power_scheme_known=runs[0]["power"] != "unknown",
+                       exact_copy_match=True,
+                       same_draft_counts=all(all(run[k] == runs[0][k] for k in (
+                            "draft_proposed", "draft_accepted", "draft_rounds", "draft_sources"))
+                            for run in runs[1:]),
                        medians={v: {metric: median(r["metrics"][metric] for r in runs if r["variant"] == v)
                                     for metric in runs[0]["metrics"]} for v in VERSIONS})
+        # Reverse the second pair to retain the B-minus-A convention.
+        summary["paired_deltas"] = [
+            {key: round(runs[b]["metrics"][key] - runs[a]["metrics"][key], 4)
+             for key in runs[0]["metrics"]} for a,b in ((0,1), (3,2))]
     except (Invalid, pairs72.Invalid, Stop) as exc:
         summary.update(verdict="fail", reason=str(exc))
     except subprocess.TimeoutExpired:

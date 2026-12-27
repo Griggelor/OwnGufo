@@ -17,7 +17,7 @@ from pack_gufo import package_gufo
 from package import PY, PY_SHA, digest, hashes
 
 HERE = Path(__file__).resolve().parent
-MODULES = ("tool79.py", "metrics79.py", "cancel79.py", "hip79.py", "cache73.py", "agent73.py", "long73.py", "pairs72.py", "compare71.py", "smoke71.py", "field70.py", "probe70.py", "flash70.py", "policy67.py", "budget67.py", "launch_args.py", "bridge.py", "adapter_config.py", "gufo_model.py", "memory_watch.py", "vision.py", "win_guard.py")
+MODULES = ("driver79.py", "tool79.py", "metrics79.py", "cancel79.py", "hip79.py", "cache73.py", "agent73.py", "long73.py", "pairs72.py", "compare71.py", "smoke71.py", "field70.py", "probe70.py", "flash70.py", "policy67.py", "budget67.py", "launch_args.py", "bridge.py", "adapter_config.py", "gufo_model.py", "memory_watch.py", "vision.py", "win_guard.py")
 LAUNCHERS = ("Nano-Grenze.cmd", "Nano-Abbruch.cmd", "Nano-ROCm.cmd", "Nano-Test.cmd", "Nano-Plus.cmd", "Nano-6001.cmd", "Nano-131k.cmd", "Nano-Lang.cmd", "Nano-Agent.cmd", "Nano-Wechsel.cmd", "Nano-Serie.cmd", "Nano-Auswertung.cmd", "Flash-Plan.cmd")
 G64_ZIP = "fcf7335263f47ec20d6e1569f4e2a197a8b2005e179b60a574baa5c0c47b5871"
 GUFO_ZIP = "1d8f2193460ba5c84a8084939678a6407b8c58aff5b09f45ad4773dcd93ebcec"

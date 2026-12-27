@@ -1,6 +1,7 @@
 """Bounded, local Nano checks, via the installed Studio host."""
 import argparse
 import ctypes as c
+import hashlib
 import http.client
 import json
 import os
@@ -481,6 +482,9 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
         answer = smoke71.reply(chat(proc, port, key, state, "copy", BODY))["content"]
         if not isinstance(answer, str) or " ".join(answer.split()) != WORDS:
             raise Stop("answer")
+        # Only the public, synthetic copy fixture reaches this point.
+        # Compare byte-exact output across HIP runs, including whitespace.
+        state["copy_digest"] = hashlib.sha256(answer.encode("utf-8")).hexdigest()
     if not ended.wait(5):
         raise Stop("missing_end")
     stage(state, "idle")

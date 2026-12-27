@@ -123,7 +123,7 @@ class Package(unittest.TestCase):
                        mtp_first_dispatch=["top"], draft_proposed=20, draft_accepted=8, draft_rounds=6,
                        draft_sources={"tree": dict(rounds=5, proposed=17, accepted=6),
                                       "lookup": dict(rounds=1, proposed=3, accepted=2)})
-        return dict(verdict="pass", reasons=[], private="private", generation=79, loaded_hip_sha256=digest(expected),
+        return dict(verdict="pass", reasons=[], private="private", generation=79, copy_digest="4"*64, loaded_hip_sha256=digest(expected),
                     run_info=info, requests=[request], chats=1, plus=False, capacity_check=True,
                     mtp_sources=["top"], draft_proposed=20, draft_rounds=6,
                     hip_runtime_verified=True, idle_ms=65000, requested_context=8192, context=8192,
@@ -153,9 +153,26 @@ class Package(unittest.TestCase):
         self.assertEqual(data["medians"]["A"]["client_ms"], 408.5)
         self.assertEqual(data["medians"]["B"]["client_ms"], 406.5)
         self.assertTrue(data["power_scheme_known"])
+        self.assertTrue(data["exact_copy_match"] and data["same_draft_counts"])
+        self.assertEqual([x["client_ms"] for x in data["paired_deltas"]], [3, -7])
         self.assertEqual(data["runs"][0]["mtp_sources"], ["top"])
         self.assertEqual(data["runs"][0]["draft_sources"]["lookup"]["accepted"], 2)
         self.assertEqual({k:v for k,v in snapshot(self.root).items() if "Nano-G79-ROCm-" not in k}, self.before)
+
+    def test_same_length_changed_text_stops_series(self):
+        def changed(folder, model):
+            data = self.observe(folder, model)
+            if len(self.folders) == 2:
+                data["copy_digest"] = "9"*64
+            return data
+        data, n = self.simulate(changed)
+        self.assertEqual((n, data["reason"]), (2, "output_changed"))
+        self.assertNotIn("medians", data)
+
+    def test_driver_change_before_b_stops_series(self):
+        with patch("driver79.version", side_effect=["32.0.1.1"]*3+["32.0.1.2"]):
+            data, n = self.simulate(self.observe)
+        self.assertEqual((n, data["reason"]), (1, "driver_changed"))
 
     def test_bad_client_time_stops_series(self):
         def too_fast(folder, model):
@@ -184,7 +201,7 @@ class Package(unittest.TestCase):
         i = next(i for i, line in enumerate(lines) if "event=hip_module" in line)
         lines[i], lines[i+1] = lines[i+1], lines[i]
         base = field70.evaluate(lines, measure=True)
-        base.update(plus=False, requested_context=8192, temperature=0, reasoning_budget_tokens=0,
+        base.update(plus=False, copy_digest="5"*64, requested_context=8192, temperature=0, reasoning_budget_tokens=0,
                     run_info=dict(id="1"*24, started_ms=1000, ended_ms=76000, scheme="balanced",
                                   scheme_end="balanced", unchanged=True, engine="a"*64, model_stat="b"*64))
         base["requests"][0].update(step="copy", client_ms=400, prefill_ms=83.612, decode_ms=252.25)

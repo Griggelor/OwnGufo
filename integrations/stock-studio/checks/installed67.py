@@ -41,6 +41,40 @@ def parse_real_arguments(exe, base, profile, mode):
     print("G79 parser PASS", profile.name, mode)
 
 
+def hip_copies(folder, base):
+    """Build both private trees with the shipped interpreter. No model or GPU."""
+    rt = folder / "Adapter/runtime"
+    verify = """
+import driver79, hip79, os, re, subprocess, sys
+from adapter_config import identity, NATIVE79
+from pathlib import Path
+from tempfile import TemporaryDirectory
+root = Path(sys.argv[1])
+files = hip79._manifest(root)
+assert re.fullmatch(r'unknown|[0-9]{1,5}(?:[.][0-9]{1,5}){3}', driver79.version())
+for variant in 'AB':
+    with TemporaryDirectory(prefix='control with space ') as tmp:
+        target = Path(tmp)
+        expected = hip79._copy(root, target, files, variant)
+        runtime = target / 'Adapter/runtime'
+        assert (runtime / 'hip71.sha256').read_text('ascii').strip() == expected
+        assert hip79._digest(target / hip79.ENGINE) == files[hip79.ENGINE]
+        assert not (root / hip79.ENGINE).samefile(target / hip79.ENGINE)
+        assert not (target / 'manifest.json').exists()
+        # The installed host must resolve its own pin and CLI from a foreign cwd.
+        cli = [runtime / 'python.exe', '-I', '-B', runtime / 'probe70.py', '--check-install']
+        assert subprocess.check_output(cli,timeout=25).strip() == b'G79 install OK'
+        result = subprocess.run([target / hip79.ENGINE, 'serve', '--no-download', 'llm', '--help'],
+                                capture_output=True, timeout=30, cwd=target / 'gufo')
+        assert result.returncode == 0 and b'--speculative' in result.stdout+result.stderr
+    assert not target.exists()
+    assert identity(root / 'gufo') == (NATIVE79, files[hip79.ENGINE])
+    print("G79 isolated HIP copy PASS", variant)
+"""
+    subprocess.run([rt/"python.exe", "-I", "-B", "-c", verify, folder], cwd=base,
+                   check=True, timeout=180)
+
+
 def exercise(folder):
     info = json.loads((folder / "manifest.json").read_bytes())
     if info["adapter"] != "G79":
@@ -78,6 +112,7 @@ def exercise(folder):
             raise ValueError("Broken packaged diagnostics")
         print("G79 isolated diagnostics PASS")
         if valid:
+            hip_copies(folder, base)
             # Run the unchanged launcher in the final tree, from another
             # directory. Declining must stop before any picker or model I/O.
             for name in ("Nano-Grenze.cmd", "Nano-Abbruch.cmd", "Nano-ROCm.cmd", "Nano-Serie.cmd", "Nano-Lang.cmd", "Nano-Agent.cmd", "Nano-Wechsel.cmd", "Nano-131k.cmd"):
