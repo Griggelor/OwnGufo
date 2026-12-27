@@ -1,9 +1,9 @@
 """Accept only a complete dense ABCCBA operator run on gfx1151."""
 import re
 
-SOURCE = "7df00525779db597bf345d562f7ac79e4c6b6e42"
-EXE_SHA = "d150ccff1ca43dd385fef5de591132af74af802b543aca6e279ae64073158880"
-CASES = ((49152, 1, 6091), (129967, 33, 542168), (129536, 64, 1025133))
+SOURCE = "75c976b1e7d05677f61347e1ffc87eea6e60199e"
+EXE_SHA = "4bb20d03ff2ce763b40cf2f8b79cbe0bae028b9c0582dc0d5f8b80a05123bbe1"
+CASES = ((49152, 1, 6091), (129967, 33, 537708), (129536, 64, 1036184))
 END = "PASS held85 mode=gfx1151 rows=98 ids=200704"
 
 

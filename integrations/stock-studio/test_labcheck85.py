@@ -13,7 +13,7 @@ import prefill82 as lab
 
 def transcript():
     lines=[]
-    for pos, rows, n in ((49152, 1, 6091), (129967, 33, 542168), (129536, 64, 1025133)):
+    for pos, rows, n in ((49152, 1, 6091), (129967, 33, 537708), (129536, 64, 1036184)):
         for arm,us in zip("ABCCBA", (16,8,4,5,10,20)):
             lines.append(f"CASE pos={pos} rows={rows} arm={arm} candidates={n} us={us}.000")
     lines.append("PASS held85 mode=gfx1151 rows=98 ids=200704")
@@ -58,9 +58,9 @@ class Held85(unittest.TestCase):
     def test_reject(self):
         good=transcript()
         for before,after in ((b"gfx1151",b"cpu"),(b"129967",b"130000"),(b"rows=33",b"rows=32"),
-                             (b"arm=A",b"arm=B"),(b"arm=C",b"arm=B"),(b"542168",b"542169"),
+                             (b"arm=A",b"arm=B"),(b"arm=C",b"arm=B"),(b"537708",b"537709"),
                              (b"8.000",b"0.000"),(b"4.000",b"180000000.001"),(b"5.000",b"NaN"),
-                             (b"1025133",b"0"),(b"200704",b"0")):
+                             (b"1036184",b"1025133"),(b"537708",b"542168"),(b"200704",b"0")):
             self.assertIn(before,good)
             with self.subTest(before=before), self.assertRaises(ValueError):
                 check.parse(good.replace(before,after,1))
