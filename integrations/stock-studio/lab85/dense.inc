@@ -5,24 +5,25 @@ unsigned mix85(unsigned u) {
   u ^= u>>16; u *= 0x7feb352du; u ^= u>>15; u *= 0x846ca68bu; return u^(u>>16);
 }
 int coeff85(unsigned u) { return int(mix85(u)%31)-15; }
-int query85(int t,int h,int j) { return coeff85(0xa0000000u+(t%7)*512+h*128+j); }
+int query85(int t,int h,int j) { return coeff85(0xa0000000u+t*512+h*128+j); }
 int key85(int i,int j) { return coeff85(i*128+j); }
-int weight85(int t,int h) { return (h==1?-1:1)*(3+(t%7+5*h)%11); }
+int weight85(int t,int h) { return (h==1?-1:1)*(3+(t+5*h)%11+(h==0?t/11:0)); }
 
 struct Oracle85 {
   int n;
   std::vector<int> scores;
-  explicit Oracle85(int end):n(end),scores(7*end) {
+  Oracle85(int end, int rows):n(end),scores(rows*end) {
+    require(rows>0 && rows<=64,"dense shape");
     // All products and partial sums fit in 24 significant bits. This is
     // independent of the order of WMMA accumulation and uses no HIP code.
-    int queries[7][4][128];
-    for(int t=0;t<7;++t)
+    int queries[64][4][128];
+    for(int t=0;t<rows;++t)
       for(int h=0;h<4;++h)
         for(int j=0;j<128;++j) queries[t][h][j]=query85(t,h,j);
     for(int i=0;i<n;++i) {
       int keys[128];
       for(int j=0;j<128;++j) keys[j]=key85(i,j);
-      for(int t=0;t<7;++t) {
+      for(int t=0;t<rows;++t) {
         int value=0;
         for(int h=0;h<4;++h) {
           int sum=0;
@@ -33,7 +34,7 @@ struct Oracle85 {
       }
     }
   }
-  float operator()(int row,int key) const { return float(scores[(row%7)*n+key])/16384.f; }
+  float operator()(int row,int key) const { return float(scores[row*n+key])/16384.f; }
   void fill(Buffer<std::uint16_t>& keys,Buffer<float>& q,Buffer<float>& w,int rows) const {
     for(int i=0;i<n;++i)
       for(int j=0;j<128;++j) {

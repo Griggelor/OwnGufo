@@ -71,7 +71,7 @@ def generate(root,device):
 struct Trial {
   Oracle85 truth;
   std::vector<int> answer;""")
-    src=once(src,":f(fixture)",":truth(first+batch),answer(batch*2048),f(fixture)")
+    src=once(src,":f(fixture)",":truth(first+batch,batch),answer(batch*2048),f(fixture)")
     src=once(src,cut(src,"    f.fill(keys);","    q.upload(); w.upload();")+"    q.upload(); w.upload();",
              "    truth.fill(keys,q,w,rows);")
     src=once(src,"double filter84(bool reuse) {","double filter85(char arm) {\n    const bool reuse=arm!='A';")
