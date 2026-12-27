@@ -33,7 +33,7 @@ def _eligible(payload):
     return image
 
 
-def encode_large(payload, raw, traced=None):
+def encode_large(payload, raw, traced=None, *, literals=None):
     """Match the prior large-data-URI branch on fully validated JSON trees."""
     encoder = JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     fast = _eligible(payload)
@@ -42,7 +42,7 @@ def encode_large(payload, raw, traced=None):
     else:
         with BytesIO() as data:
             if fast:
-                _emit(payload, data.write, encoder)
+                _emit(payload, data.write, encoder, literals)
             else:
                 for fragment in encoder.iterencode(payload):
                     data.write(fragment.encode())
@@ -52,10 +52,22 @@ def encode_large(payload, raw, traced=None):
     return result
 
 
-def _emit(value, write, encoder):
+def _emit(value, write, encoder, literals):
     if isinstance(value, str):
         if len(value) < _CHUNK:
             write(encode_basestring(value).encode())
+            return
+        # Only the very same immutable string may use its validated bytes.
+        # Keep a strong reference, so a replacement cannot recycle its id.
+        literal = literals.get(id(value)) if literals else None
+        if literal is not None and literal[0] is value:
+            write(b'"')
+            # Match the normal writer's buffer growth. A single huge write
+            # followed by a quote may trigger another full-size allocation.
+            span = literal[1]
+            for i in range(0, len(span), _CHUNK):
+                write(span[i:i + _CHUNK])
+            write(b'"')
             return
         write(b'"')
         for i in range(0, len(value), _CHUNK):
@@ -69,16 +81,16 @@ def _emit(value, write, encoder):
         for i, (key, item) in enumerate(value.items()):
             if i:
                 write(b',')
-            _emit(key, write, encoder)
+            _emit(key, write, encoder, literals)
             write(b':')
-            _emit(item, write, encoder)
+            _emit(item, write, encoder, literals)
         write(b'}')
     elif isinstance(value, list):
         write(b'[')
         for i, item in enumerate(value):
             if i:
                 write(b',')
-            _emit(item, write, encoder)
+            _emit(item, write, encoder, literals)
         write(b']')
     else:
         write(encoder.encode(value).encode())
@@ -91,7 +103,17 @@ _UNSAFE = (*range(32), ord('\\'))
 _SIDE = 1 << 20
 
 
-def read_media(raw, unique, finite_number):
+def _unsafe(raw, start, end):
+    # Search all forbidden bytes while this slice is still in the CPU cache.
+    block = 4 * _CHUNK
+    for pos in range(start, end, block):
+        stop = min(pos + block, end)
+        if any(raw.find(c, pos, stop) >= 0 for c in _UNSAFE):
+            return True
+    return False
+
+
+def read_media(raw, unique, finite_number, *, literals=None):
     """Parse UTF-8 bytes without widening a whole image to 2/4-byte Unicode.
 
     A candidate must be a complete, unescaped, printable ASCII value.
@@ -120,7 +142,7 @@ def read_media(raw, unique, finite_number):
         pos = b + 1
         if b - a < 4 * _CHUNK:
             continue
-        if len(spans) >= 32 or any(raw.find(c, a, b) >= 0 for c in _UNSAFE):
+        if len(spans) >= 32 or _unsafe(raw, a, b):
             return None
         # A literal NUL is invalid JSON. Its only valid spelling is \u0000.
         # Exclude it from every original fragment before inserting any marker.
@@ -136,6 +158,7 @@ def read_media(raw, unique, finite_number):
         return None
     parts.append(view[offset:])
     images = len(spans)
+    validated = {}
 
     def restore(pairs):
         obj = unique(pairs)
@@ -145,7 +168,9 @@ def read_media(raw, unique, finite_number):
                 span = spans.pop(token, None)
                 if span is None:
                     raise ValueError("Invalid media placement")
-                obj[key] = str(span, "ascii")
+                obj[key] = value = str(span, "ascii")
+                if literals is not None and type(raw) is bytes:
+                    validated[id(value)] = (value, span)
         return obj
 
     try:
@@ -158,4 +183,7 @@ def read_media(raw, unique, finite_number):
         raise
     if spans:
         raise ValueError("Unconsumed media value")
+    # Publish only after every span and the surrounding JSON passed validation.
+    if literals is not None:
+        literals.update(validated)
     return payload, images, covered

@@ -85,7 +85,7 @@ def exercise(folder):
     valid = info.get("native_generation") == 80
     for host in ("llama-server.exe", "Gufo-Direct.exe"):
         banner = subprocess.check_output([folder / "Adapter" / host, "--version"], timeout=20)
-        if b"Gufo Studio G80R1" not in banner or (valid and NATIVE80.encode() not in banner):
+        if b"Gufo Studio G80R2" not in banner or (valid and NATIVE80.encode() not in banner):
             raise ValueError(f"Wrong adapter version in {host}")
     check = subprocess.run(probe+["--flash-plan", "--check-install"], capture_output=True, timeout=20)
     if check.returncode or check.stdout.strip() != b"Flash dialog OK":
@@ -187,6 +187,9 @@ def exercise(folder):
                 if offline.returncode or len(out) != 1:
                     raise ValueError("Offline runner broke")
                 data = json.loads(out[0].read_bytes())
+                if (data.get("adapter_revision") != "G80R2" or data.get("launch_allowed") is not False
+                        or len(data["context_scenarios"][data["draft"]]) != 5):
+                    raise ValueError("Missing G80R2 offline Flash matrix")
                 if not data["flash_hold"] or data["verdict"] != "unknown" or data["gpu_est_bytes"] is not None:
                     raise ValueError("Invalid metadata became a known Flash estimate")
                 out[0].unlink()

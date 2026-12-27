@@ -57,7 +57,8 @@ def measure(raw, expected, should_rewrite, runs):
         choices.append(choice)
         return choice
 
-    def previous(payload, raw):
+    def previous(payload, raw, traced=None, *, literals=None):
+        assert traced is None and literals is None
         nonlocal calls
         calls += 1
         # The exact G79 decision at the large UTF-8 data-URI branch.
@@ -75,7 +76,7 @@ def measure(raw, expected, should_rewrite, runs):
         for name, writer in writers:
             row = result[name]
             # Keep both historical writer measurements on the original reader.
-            with (patch.object(transport80, "read_media", lambda *args: None),
+            with (patch.object(transport80, "read_media", lambda *args, **kwargs: None),
                   patch.object(transport80, "encode_large", writer),
                   patch.object(transport80, "_eligible", observed)):
                 if not iteration:

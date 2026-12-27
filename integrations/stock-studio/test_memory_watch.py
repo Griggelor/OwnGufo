@@ -42,7 +42,7 @@ class WatchTests(unittest.TestCase):
         def ram(out):
             self.assertEqual(out._obj.length, 64)
             out._obj.total, out._obj.available = 128 << 30, 20 << 30
-            out._obj.page_free = 77
+            out._obj.page, out._obj.page_free = 64 << 30, 32 << 30
             return 1
         def system(out, size):
             self.assertEqual(size, 104 if c.sizeof(c.c_void_p) == 8 else 56)

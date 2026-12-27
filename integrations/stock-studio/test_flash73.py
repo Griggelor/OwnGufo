@@ -78,7 +78,7 @@ class Flash73(unittest.TestCase):
         self.assertEqual(r["device_dflash2_feature_heap_bytes"], 252*M)
         self.assertEqual(r["device_subset_with_vision_growth_bytes"] - r["device_full_context_subset_bytes"],
                          131072 * 10252 + 64)
-        self.assertEqual(r["device_full_context_subset_bytes"], 83363692800)
+        self.assertEqual(r["device_full_context_subset_bytes"], 83363692800 + 4310728192)  # R2 adds the validated dense trunk.
         # A dense Q6_K value matrix is re-encoded to Q8_0 and rounds to 8 MiB.
         for kind in (8, 14):
             changed = self.plan(kind=kind)

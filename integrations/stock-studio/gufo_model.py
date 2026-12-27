@@ -134,6 +134,24 @@ def offload_count(model):
         return blocks + 1
 
 
+def _component_dirs(first, profile):
+    folder = first.parent
+    root = folder.parent if folder.name.casefold() == profile.quant.casefold() else folder
+    return list(dict.fromkeys([folder, root, root / "MTP", root / "mmproj", root / "vision",
+                               root / "DFlash2", root / "dflash"]))
+
+def flash_mtp_option(parts):
+    """Only for offline comparison when the default resolver selected DFlash2."""
+    if parts.profile.name != "gufo-flash-next" or parts.mode != "dflash2":
+        return None
+    dirs = _component_dirs(parts.model, parts.profile)
+    paths = [d / parts.profile.mtp for d in dirs]
+    if not any(p.is_file() for p in paths):
+        return None
+    mtp = _one(paths, "MTP model")
+    return resolve(str(parts.model), mtp_model=str(mtp), studio=True)
+
+
 def resolve(model: str, mtp_model: str | None = None, mmproj: str | None = None,
             dflash_model: str | None = None, *, studio: bool = False) -> Components:
     """Only search the selected repository. Never borrow another model's projector."""
@@ -143,10 +161,7 @@ def resolve(model: str, mtp_model: str | None = None, mmproj: str | None = None,
         shards.append(_file(first.with_name(profile.first.replace("-00001-", f"-{i:05d}-")),
                             "Second" if i == 2 else f"Split {i}"))
 
-    folder = first.parent
-    root = folder.parent if folder.name.casefold() == profile.quant.casefold() else folder
-    dirs = list(dict.fromkeys([folder, root, root / "MTP", root / "mmproj", root / "vision",
-                               root / "DFlash2", root / "dflash"]))
+    dirs = _component_dirs(first, profile)
 
     def sidecar(explicit, name, label):
         return _file(Path(explicit), label) if explicit is not None else _one((d / name for d in dirs), label)

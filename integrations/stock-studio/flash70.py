@@ -285,6 +285,139 @@ def _heap(size):
     return size if size <= 1 << 20 else (size + (2 << 20) - 1) // (2 << 20) * (2 << 20)
 
 
+def _experts(names, layers):
+    requests = []
+    packed = repack = 0
+    for layer in layers:
+        for part in ("gate", "up", "down"):
+            tensor = names.get(f"blk.{layer}.ffn_{part}_exps.weight")
+            if tensor is None:
+                return None
+            dims, kind, length = tensor
+            packed += length
+            # Only BF16 routed experts take CopyAsQ8_0. K-quants stay encoded.
+            if kind == 30:
+                length = math.prod(dims)//32*34
+                repack = max(repack, length)
+            requests.append(length + 4096)
+    return packed, sum(requests), sum(map(_heap, requests)), repack
+
+
+def _dense_upload(names, *, mtp):
+    """Single-rank Uploader::Layer and Mixer at 4da5cd87 after directory validation.
+
+    Count retained allocations, not file tensors. Report both conversion
+    sources and the temporary combined MTP projection outside that sum.
+    PLE, vocabulary, vision and routed experts each have their own ledger.
+    """
+    retained = conversions = c12 = temporary = 0
+
+    def heap(n):
+        return _heap(n + 4096)
+
+    def upload(n):
+        nonlocal retained
+        retained += heap(n)
+
+    def kind(name):
+        return names[name + ".weight"][1]
+
+    def encoded(t, cols, rows):
+        block, size = _BLOCKS[t]
+        _require(cols % block == 0)
+        return cols // block * rows * size
+
+    def matrix(t, cols, rows, *, half=False, mixer=False):
+        nonlocal c12
+        if t in (13, 14) or (mixer and t == 30):
+            t = 8
+        upload(encoded(t, cols, rows))
+        # HalfProjection allocates this side buffer even if encoding fails.
+        # Ordinary Projection uses a separate rule. None of the plain BF16
+        # projections here has input width divisible by 2048.
+        if half and t == 30 and (cols % 2048 == 0 or cols == 512):
+            blocks = cols * rows // 32
+            c12 += _heap(blocks * 49 + (blocks // 100 + 16) * 64)
+
+    def group(parts):
+        # Slice the fused file representation back into logical projections.
+        # Equal Q8/Q5_K/Q6_K stacks and BF16 half stacks each get one tail.
+        t = parts[0][0]
+        if t in (8, 13, 14, 30) and all(t == k for k, _ in parts):
+            matrix(t, 2560, sum(n for _, n in parts), half=True)
+        else:
+            for k, n in parts:
+                matrix(k, 2560, n)
+
+    def mixer(prefix, inject):
+        nonlocal conversions
+        upload(10240*4)
+        matrix(kind(prefix+"_up"), 320, 10240, mixer=True)
+        fused = inject and prefix+"_down_inject.weight" in names
+        down = kind(prefix + ("_down_inject" if fused else "_down"))
+        matrix(down, 10240, 320, mixer=True)
+        if inject:
+            # HcInjectUploadFor and CopyF32. Slice independently of down.
+            t = down if fused else kind(prefix+"_inject")
+            if t == 8:
+                conversions += heap(encoded(t, 10240, 4))
+            upload(encoded(0 if t in (8, 13, 30) else t, 10240, 4))
+
+    if not mtp:
+        mixer("output_hc", False)
+    for i in ((48,) if mtp else range(48)):
+        p = f"blk.{i}."
+        for name in ("hc_attn", "hc_ffn"):
+            mixer(p+name, True)
+        # Stack router and shared gate as F32, then narrow to one F16 stack.
+        conversions += heap(2560*513*4)
+        upload(2560*513*2)
+        for part in ("gate", "up", "down"):
+            cols, rows = (640, 2560) if part == "down" else (2560, 640)
+            matrix(kind(p+"ffn_"+part+"_shexp"), cols, rows, half=True)
+        if mtp or i % 4 == 3:
+            group([(kind(p+"attn_"+k), r) for k, r in (("q", 12288), ("k", 512), ("v", 512))])
+            matrix(kind(p+"attn_output"), 6144, 2560, half=True)
+            for k, rows in (("q", 512), ("k", 128)):
+                upload(256*4)
+                matrix(kind(p+"indexer."+k+"_proj"), 2560, rows)
+                upload(128*4)
+        else:
+            if p+"attn_qkv_gate.weight" in names:
+                t = kind(p+"attn_qkv_gate")
+                group([(t, 10240), (t, 6144)])
+            else:
+                group([(kind(p+"attn_qkv"), 10240), (kind(p+"attn_gate"), 6144)])
+            if p+"ssm_beta_alpha.weight" in names:
+                t = kind(p+"ssm_beta_alpha")
+            else:
+                t = kind(p+"ssm_beta")
+                _require(t == kind(p+"ssm_alpha"))  # Stack rejects mixed formats.
+            if t == 8:
+                conversions += heap(encoded(8, 2560, 96))
+            conversions += heap(2560*96*4)
+            upload(2560*96*2)
+            for n in (4*10240, 48, 48, 128):
+                upload(n*4)
+            matrix(kind(p+"ssm_out"), 6144, 2560, half=True)
+        if mtp:
+            upload(2560*4)
+            upload(10240*4)
+            t = kind(p+"nextn.eh_proj")
+            part = encoded(8 if t in (13, 14) else t, 2560, 2560)
+            temporary = heap(2*part)
+            upload(part)
+            upload(part)
+            mixer(p+"nextn.hc_head", False)
+
+    prefix = "device_mtp_" if mtp else "device_target_"
+    fields = {prefix+"dense_heap_bytes": retained+c12, prefix+"c12_heap_bytes": c12,
+              prefix+"conversion_source_heap_bytes": conversions}
+    if mtp:
+        fields["device_mtp_combined_temporary_heap_bytes"] = temporary
+    return fields
+
+
 def _trunk(names, ple):
     """Single rank, no tensor parallel slicing. Keep PLE and routed experts disjoint."""
     result = dict.fromkeys(_INVENTORY[5:])
@@ -324,23 +457,13 @@ def _trunk(names, ple):
                 size = math.prod(dims) // 32 * 34
             weights += _heap(size + 4096)
         result["device_ple_weights_heap_if_dedicated_bytes"] = weights
-    requests = []
-    packed = repack = 0
-    for layer in range(48):
-        for part in ("gate", "up", "down"):
-            tensor = names.get(f"blk.{layer}.ffn_{part}_exps.weight")
-            if tensor is None:
-                return result
-            dims, kind, length = tensor
-            packed += length
-            # DeviceModel::Projection preserves routed K-quants and Q5_1.
-            # Only BF16 routed experts take CopyAsQ8_0. Both add kTailMargin.
-            if kind == 30:
-                length = math.prod(dims)//32*34
-                repack = max(repack, length)
-            requests.append(length + 4096)
-    result.update(host_expert_repack_largest_bytes=repack, target_expert_tensor_bytes=packed, device_expert_request_bytes=sum(requests),
-                  device_expert_heap_if_dedicated_bytes=sum(map(_heap, requests)))
+        result.update(_dense_upload(names, mtp=False))
+    expert = _experts(names, range(48))
+    if expert is None:
+        return result
+    packed, requested, heap, repack = expert
+    result.update(host_expert_repack_largest_bytes=repack, target_expert_tensor_bytes=packed, device_expert_request_bytes=requested,
+                  device_expert_heap_if_dedicated_bytes=heap)
     return result
 
 
@@ -532,7 +655,9 @@ def sidecar(path, role, size, table):
                 _require(value is None or meta[k] == value)
             context = table.get("target_context_length")
             _require(context is None or meta["qwen4exp.context_length"] == context)
-            extra = {}
+            extra = _dense_upload(tensors, mtp=True)
+            _, _, heap, repack = _experts(tensors, (48,))
+            extra.update(device_mtp_expert_heap_bytes=heap, host_mtp_expert_repack_largest_bytes=repack)
         return {key: payload, **extra}
     except _ERRORS:
         return {key: None}

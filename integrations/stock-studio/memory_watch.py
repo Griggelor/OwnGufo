@@ -13,6 +13,8 @@ import time
 
 _DWORD, _SIZE, _HANDLE = c.c_uint32, c.c_size_t, c.c_void_p
 _MIB = 1 << 20
+_SHARED_STOP_MIB = 4096
+_HOST_FLOOR_MIB = 8192
 _FIELDS = ("ram_free_mib", "commit_free_mib", "private_mib", "adapter_private_mib",
            "gpu_dedicated_mib", "gpu_shared_mib")
 _PERIOD = 1.0
@@ -76,14 +78,21 @@ class _Host:
     def commit(self):
         # Global capacity is mandatory. The adapter can also be inside a
         # tighter job. The engine rechecks its own per-process limit natively.
+        self.partial_commit_stop = False
         info = _Performance(c.sizeof(_Performance))
-        if (self.performance and self.performance(c.byref(info), info.cb)
+        system = process = None
+        if (self.performance and _try(self.performance, c.byref(info), info.cb)
                 and info.page_size and info.limit and info.limit >= info.committed):
             system = (info.limit - info.committed) * info.page_size
-            local = _Memory(c.sizeof(_Memory))
-            if self.memory(c.byref(local)) and local.page and local.page_free <= local.page:
-                return min(system, local.page_free)
-            return system
+        local = _Memory(c.sizeof(_Memory))
+        if _try(self.memory, c.byref(local)) and local.page and local.page_free <= local.page:
+            process = local.page_free
+        if system is not None and process is not None:
+            return min(system, process)
+        # One upper bound can prove pressure but never establish free room.
+        self.partial_commit_stop = any(n is not None and n < _HOST_FLOOR_MIB * _MIB
+                                       for n in (system, process))
+        return None
 
     def private(self, handle):
         info = _Process(c.sizeof(_Process))
@@ -123,7 +132,7 @@ class _Gpu:
 
     def total(self, counter):
         sample = self._counter(counter)
-        return sample[0] if sample else None
+        return sample[0] if sample and sample[1] is not None else None
 
     def _counter(self, counter):
         if not counter:
@@ -141,7 +150,8 @@ class _Gpu:
                 continue
             if status or not count.value * c.sizeof(_Item) <= size.value <= len(buf):
                 return None
-            total, instances = 0, []
+            instances = {}
+            complete = True
             start = c.addressof(buf)
             width = c.sizeof(c.c_wchar)
             names_start = start + count.value * c.sizeof(_Item)
@@ -150,23 +160,39 @@ class _Gpu:
                 # Names follow the item array. Read full names only for our PID.
                 if (not row.name or not names_start <= row.name < end
                         or row.name % width):
-                    return None
-                room = (end - row.name) // width
-                if c.wstring_at(row.name, min(len(self.prefix), room)).lower() != self.prefix:
+                    complete = False
                     continue
-                if row.value.status not in (0, 1) or row.value.large < 0:
-                    return None  # Never report a partial per-process sum.
-                name = (c.c_wchar * room).from_buffer(buf, row.name - start).value
-                if len(name) == room or len(name) == len(self.prefix):
-                    return None
-                instances.append(name.lower())
-                total += row.value.large
-            return (total, sorted(instances)) if instances else None
+                room = (end - row.name) // width
+                try:
+                    if c.wstring_at(row.name, min(len(self.prefix), room)).lower() != self.prefix:
+                        continue
+                    name = (c.c_wchar * room).from_buffer(buf, row.name - start).value
+                except ValueError:
+                    complete = False
+                    continue
+                if (len(name) == room or len(name) == len(self.prefix)
+                        or row.value.status not in (0, 1) or row.value.large < 0):
+                    complete = False
+                    continue
+                key = name.lower()
+                if key in instances:
+                    complete = False  # Never count the same adapter twice.
+                instances[key] = max(instances.get(key, 0), row.value.large)
+            if instances:
+                # None instead of the instance list means a lower bound only.
+                return sum(instances.values()), sorted(instances) if complete else None
+            return None
 
     def read(self):
+        self.partial_shared_stop = False
         if not any(self.counters) or self.collect(self.query):
             return None, None
         dedicated, shared = (_try(self._counter, counter) for counter in self.counters)
+        if dedicated and dedicated[1] is None:
+            dedicated = None
+        if shared and shared[1] is None:
+            self.partial_shared_stop = shared[0] >= _SHARED_STOP_MIB * _MIB
+            shared = None
         # A disappearing adapter instance must not create a false pair. Keep
         # shared independently so the hard stop still fires on a known spike.
         if dedicated and shared and dedicated[1] != shared[1]:
@@ -183,9 +209,9 @@ def _host_values(host):
 
 
 def _host_stop(ram, commit, strict):
-    if ram is not None and ram < 8192:
+    if ram is not None and ram < _HOST_FLOOR_MIB:
         return "ram"
-    if commit is not None and commit < 8192:
+    if commit is not None and commit < _HOST_FLOOR_MIB:
         return "commit"
     if strict and (ram is None or commit is None):
         return "host_unknown"
@@ -343,7 +369,7 @@ class _Watch:
         # A sampled cutoff limits damage, not a reservation or residency proof.
         if reason := _host_stop(ram, commit, self.strict):
             return self.halt(reason)
-        if shared is not None and shared >= 4096:
+        if shared is not None and shared >= _SHARED_STOP_MIB:
             return self.halt("shared")
         # A blocked sampler may return just before the supervisor polls.
         if now - self.last_check > _TIMEOUT_SECONDS:
@@ -384,7 +410,10 @@ class _Watch:
                     phase = self.current
                 sampled_at = time.monotonic()
                 host_values = _host_values(host)
-                if self.guard and _host_stop(*host_values, self.strict):
+                if (self.guard and not self.stop.is_set()
+                        and getattr(host, "partial_commit_stop", False) is True):
+                    self.halt("commit")
+                if self.guard and (self.failed.is_set() or _host_stop(*host_values, self.strict)):
                     # Stop before any optional private or PDH query can block.
                     values = host_values + (None,) * 4
                 else:
@@ -392,6 +421,11 @@ class _Watch:
                         gpu = _try(_Gpu, self.proc.pid)
                         initialized = True
                     values = _values(self.proc, host, gpu, host_values)
+                    # A partial sum can prove pressure even though the exact
+                    # reading stays unknown in samples, windows and summaries.
+                    if (self.guard and not self.stop.is_set()
+                            and getattr(gpu, "partial_shared_stop", False) is True):
+                        self.halt("shared")
                 if self.stop.is_set():
                     break
                 if self.strict and time.monotonic() - sampled_at > _FRESH_SECONDS:

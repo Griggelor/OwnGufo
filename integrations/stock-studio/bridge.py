@@ -199,7 +199,10 @@ def translate(path, raw, defaults=None, budget=None, report=None):
     # and Unicode escapes. Reject non-finite numbers even without re-encoding.
     utf8 = (isinstance(raw, bytes) and raw.startswith((b"{", b" ", b"\t", b"\n", b"\r"))
             and b"\x00" not in raw[:4])
-    media = transport80.read_media(raw, unique, finite_number) if utf8 and len(raw) >= 1 << 20 else None
+    media = None
+    if utf8 and len(raw) >= 1 << 20:
+        literals = {}
+        media = transport80.read_media(raw, unique, finite_number, literals=literals)
     if media is not None:
         original, images, covered = media
     else:
@@ -225,9 +228,8 @@ def translate(path, raw, defaults=None, budget=None, report=None):
         # A single emoji otherwise widens the entire serialized base64 history
         # to four bytes per character before the final UTF-8 conversion.
         if large and b";base64," in raw:
-            if report:
-                return transport80.encode_large(payload, raw, traced)
-            return transport80.encode_large(payload, raw)
+            return transport80.encode_large(payload, raw, traced if report else None,
+                                            literals=literals if media is not None else None)
         return encode(payload)
 
     if responses:

@@ -239,6 +239,11 @@ def summarize(lines):
                 "inventory_complete target_geometry_complete target_layers_complete target_context_length "
                 "context_within_metadata draft_tensor_bytes vision_tensor_bytes target_expert_tensor_bytes "
                 "device_expert_heap_if_dedicated_bytes device_full_context_subset_bytes reference_device_subset_excess_bytes "
+                "device_target_dense_heap_bytes device_target_c12_heap_bytes device_target_conversion_source_heap_bytes "
+                "device_mtp_expert_heap_bytes device_mtp_dense_heap_bytes device_mtp_c12_heap_bytes "
+                "device_mtp_conversion_source_heap_bytes device_mtp_combined_temporary_heap_bytes "
+                "device_persistent_subset_bytes device_capacity_state_subset_bytes "
+                "device_subset_with_vision_growth_bytes reference_vision_subset_excess_bytes "
                 "reference_promotion_excess_bytes device_wide_with_narrow_floor_bytes device_index_rings_narrow_bytes "
                 "device_index_rings_wide_bytes kv_state_est_bytes workspace_est_bytes plan_complete"))
             if f.get("checkpoint_bytes") == "off":

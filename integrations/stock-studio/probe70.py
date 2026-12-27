@@ -668,14 +668,48 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
 
 
 def flash_plan(model):
-    # The offline path has no process or hardware dependency.
-    from budget67 import offline_fields
+    # No HIP enumeration, process creation or GGUF tensor loading.
+    from budget67 import _splits, flash_scenarios, offline_fields
+    from gufo_model import flash_mtp_option
+
+    def signature(files):
+        # Detect a changed component between header reads. Same metadata
+        # cannot establish identity or payload integrity.
+        return [(st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+                for st in (f.stat() for f in files)]
+
     first, profile = first_split(model)
     if profile.name != "gufo-flash-next":
         raise Stop("flash_only")
     parts = resolve(str(first), studio=True)
+    files = [*_splits(parts), parts.draft, parts.mmproj]
+    before = signature(files)
     data = offline_fields(parts, 131072)
+    scenarios = {parts.mode: flash_scenarios(data, parts.mode)}
+    companion = "primary"
+    if parts.mode == "dflash2":
+        try:
+            option = flash_mtp_option(parts)
+            if option is None:
+                companion = "absent"
+            else:
+                extra = [option.draft]
+                stamp = signature(extra)
+                if (option.mmproj.resolve() != parts.mmproj.resolve()
+                        or option.draft.samefile(parts.draft)):
+                    raise ValueError("ambiguous companion")
+                other = offline_fields(option, 131072)
+                if stamp != signature(extra) or not other.get("inventory_complete"):
+                    raise ValueError("incomplete or changed companion")
+                scenarios[option.mode] = flash_scenarios(other, option.mode)
+                companion = "included"
+        except (ValueError, OSError):
+            companion = "unverified"
+    if signature(files) != before:
+        raise Stop("flash_files_changed")
     data.update(profile=profile.name, draft=parts.mode, flash_hold=True, context=131072,
+                adapter_revision=config.ADAPTER_REVISION, context_scenarios=scenarios,
+                optional_mtp=companion, launch_allowed=False,
                 verdict="offline" if data.get("ngram_encoded_bytes") else "unknown", reasons=[])
     return data
 
@@ -832,7 +866,13 @@ def main():
         name = time.strftime("Flash-G80-%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
         with (ADAPTER / name).open("x", encoding="utf-8") as output:
             json.dump(data, output, indent=2, allow_nan=False)
-        print("Nur Offline-Plan. Kein GPU-Start.", data["verdict"], name)
+        print("Flash bleibt gesperrt. Offline-Plan ohne GPU-Start.", data["verdict"], name)
+        for mode, rows in data["context_scenarios"].items():
+            for row in rows:
+                value = row.get("device_subset_with_vision_growth_bytes")
+                amount = "unbekannt" if value is None else f"{value/(1<<30):.2f} GiB"
+                print(mode, row["context"], "Teilbedarf inkl. Bildwachstum", amount, row["status"])
+        print("Referenz 92 GiB nach Reserve. Teilwerte sind keine Startfreigabe.")
         return 0
     if os.name != "nt" or not (ADAPTER / "llama-server.exe").is_file():
         raise Stop("matching_G80_required")

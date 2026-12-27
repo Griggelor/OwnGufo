@@ -1,4 +1,4 @@
-"""Paired G80/G80R1 translation. Excludes HTTP, image decoding and inference."""
+"""Paired G80/current translation. Excludes HTTP, image decoding and inference."""
 import argparse
 import json
 import platform
@@ -14,8 +14,8 @@ def measure(label, raw, expected, runs):
     seen = []
     read = transport80.read_media
 
-    def observe(*args):
-        result = read(*args)
+    def observe(*args, **kwargs):
+        result = read(*args, **kwargs)
         if result is not None:
             seen.append(result[1:])
         return result
@@ -25,7 +25,7 @@ def measure(label, raw, expected, runs):
             raise RuntimeError("Bad translation")
     if bool(seen) != (label in ("ascii_image", "unicode_image", "escaped_image", "mixed", "raw_image")):
         raise RuntimeError("Unexpected reader selection " + label)
-    readers = [("g80", lambda *args: None), ("g80r1", read)]
+    readers = [("g80", lambda *args, **kwargs: None), (bridge.ADAPTER_REVISION.lower(), read)]
     result = {key: {"cpu_ms": [], "wall_ms": []} for key, _ in readers}
     for iteration in range(runs + 1):
         for name, reader in readers:

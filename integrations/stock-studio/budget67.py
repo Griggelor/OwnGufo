@@ -234,6 +234,77 @@ def _flash_ple_overlap(fields):
         common + cached + fields["host_ple_prefetch_narrow_bytes"])
 
 
+def _device_subset(fields, mode, context):
+    """Sum a known subset of retained allocations at the given capacity.
+
+    Single-rank Windows with dedicated heaps, narrow buffers and one slot.
+    Keep conversion sources, upload staging and all host costs separate.
+    """
+    limit = fields["reference_device_after_reserve_bytes"]
+    count = fields.get("target_context_length")
+    result = dict(context_within_metadata=int(context <= count) if count else None)
+    if not (fields["inventory_complete"] and result["context_within_metadata"]
+            and fields.get("device_expert_heap_if_dedicated_bytes")):
+        return result
+    shape = _flash_shapes(context, mode, fields)
+    # PLE history is stored once in the session and once in scratch.
+    persistent = sum(fields[key] for key in (
+        "device_expert_heap_if_dedicated_bytes", "device_target_dense_heap_bytes",
+        "device_vision_weight_heap_bytes", "device_ple_weights_heap_if_dedicated_bytes",
+        "device_vocab_base_heap_bytes"))
+    if mode == "mtp":
+        persistent += sum(fields[key] for key in (
+            "device_mtp_expert_heap_bytes", "device_mtp_dense_heap_bytes",
+            "device_q6_head_mtp_extra_heap_bytes"))
+    else:
+        persistent += sum(fields[key] for key in (
+            "device_dflash2_weight_heap_bytes", "device_dflash2_feature_heap_bytes",
+            "device_dflash2_head_q2k_bytes", "device_dflash2_logits_bytes"))
+    state = sum(shape[key] for key in (
+        "device_target_kv_shape_bytes", "device_target_pool_shape_bytes",
+        "device_spec_kv_pool_shape_bytes", "device_gdn_shape_bytes",
+        "device_ple_history_shape_bytes", "device_index_rings_narrow_bytes"))
+    state += shape.get("device_dflash2_state_shape_bytes", 0)
+    scratch = shape["device_scratch_narrow_floor_bytes"] + shape["device_ple_copy_bytes"]
+    subset = persistent + state + scratch + shape["device_ple_history_shape_bytes"]
+    growth = context * (2560*4 + 3*4) + 64
+    result.update(device_persistent_subset_bytes=persistent,
+                  device_capacity_state_subset_bytes=state,
+                  device_ple_history_scratch_bytes=shape["device_ple_history_shape_bytes"],
+                  device_vision_growth_shape_bytes=growth,
+                  device_full_context_subset_bytes=subset,
+                  reference_device_subset_excess_bytes=max(0, subset-limit),
+                  device_subset_with_vision_growth_bytes=subset+growth,
+                  reference_vision_subset_excess_bytes=max(0, subset+growth-limit))
+    return result
+
+
+def flash_scenarios(fields, mode):
+    """Use one validated inventory for every capacity. Never issue an admission."""
+    if fields.get("offline_only") != 1 or fields.get("plan_complete") != 0:
+        raise ValueError("Offline Flash inventory required")
+    if mode not in ("mtp", "dflash2") or (fields.get("inventory_complete") and
+            not fields.get("device_mtp_expert_heap_bytes" if mode == "mtp"
+                           else "device_dflash2_weight_heap_bytes")):
+        raise ValueError("Mismatched Flash inventory")
+    rows = []
+    for context in (8192, 65536, 131072, 262000, 262144):
+        row = dict(context=context, status="unknown")
+        if fields.get("ngram_encoded_bytes"):
+            row.update(_device_subset(fields, mode, context))
+            if row["context_within_metadata"] == 0:
+                row["status"] = "outside_metadata"
+            elif "device_full_context_subset_bytes" in row:
+                if row["reference_device_subset_excess_bytes"]:
+                    row["status"] = "over_reference"
+                elif row["reference_vision_subset_excess_bytes"]:
+                    row["status"] = "over_with_vision_growth"
+                else:
+                    row["status"] = "partial_only"
+        rows.append(row)
+    return rows
+
+
 def offline_fields(parts, context):
     fields = _estimate(parts, context)
     if fields.get("offline_only"):
@@ -274,35 +345,7 @@ def offline_fields(parts, context):
             _flash_ple_overlap(fields)
             fields["reference_promotion_excess_bytes"] = max(
                 0, fields["ngram_promotion_x64_floor_bytes"] - host_limit)
-            count = table.get("target_context_length")
-            fields["context_within_metadata"] = int(context <= count) if count else None
-            # Single-rank all-device hypothesis. For the full logical
-            # context include expert allocations, session regions and the
-            # guaranteed narrow row buffers once. Never add alternative
-            # maxima, transient upload staging or file bytes to this sum.
-            expert = table.get("device_expert_heap_if_dedicated_bytes")
-            if expert and fields["inventory_complete"] and fields["context_within_metadata"]:
-                # Executor::TakeBuffers has a separate PLE history scratch.
-                # Model::VisionStateBytes is growth, not a ready allocation.
-                fields["device_ple_history_scratch_bytes"] = fields["device_ple_history_shape_bytes"]
-                fields["device_vision_growth_shape_bytes"] = context * (2560*4 + 3*4) + 64
-                subset = expert + sum(fields[key] for key in (
-                    "device_vision_weight_heap_bytes", "device_ple_weights_heap_if_dedicated_bytes",
-                    "device_ple_history_scratch_bytes",
-                    "device_vocab_base_heap_bytes", "device_target_kv_shape_bytes", "device_target_pool_shape_bytes",
-                    "device_spec_kv_pool_shape_bytes", "device_gdn_shape_bytes",
-                    "device_ple_history_shape_bytes", "device_index_rings_narrow_bytes",
-                    "device_scratch_narrow_floor_bytes", "device_ple_copy_bytes"))
-                if parts.mode == "mtp":
-                    subset += fields["device_q6_head_mtp_extra_heap_bytes"]
-                else:
-                    subset += sum(fields[key] for key in (
-                        "device_dflash2_state_shape_bytes", "device_dflash2_weight_heap_bytes",
-                        "device_dflash2_feature_heap_bytes",
-                        "device_dflash2_head_q2k_bytes", "device_dflash2_logits_bytes"))
-                fields["device_full_context_subset_bytes"] = subset
-                fields["reference_device_subset_excess_bytes"] = max(0, subset-device_limit)
-                fields["device_subset_with_vision_growth_bytes"] = subset + fields["device_vision_growth_shape_bytes"]
+            fields.update(_device_subset(fields, parts.mode, context))
     return fields
 
 

@@ -1,10 +1,14 @@
-# OwnGufo G80R1 für Unsloth Studio
+# OwnGufo G80R2 für Unsloth Studio
 
 Windows x64, ein lokaler Modellprozess und eine Sitzung. Im Vollpaket liegen **Adapter**, **gufo** und **reference** nebeneinander. Das Manifest und alle drei Ordner zusammen lassen. Studio bleibt unverändert. [Projekt und aktuelle Abnahme](https://github.com/Griggelor/OwnGufo/blob/studio/START_HERE.md).
 
 **Flash Next nach dem Systemstillstand auf der betroffenen 8060S weiter pausieren.** G80 stoppt dieses Profil vor beiden Modellstarts. Die Diagnose ohne Modellstart steht unten. Die Sperre gilt für den Adapter, direkte Aufrufe von gufo.exe sind davon unabhängig. `inventory_complete=1` bestätigt den geprüften Dateiaufbau. Das ist keine GPU-Freigabe. Die Summen für unterschiedliche Puffergrößen oder Speicherpfade sind Alternativen.
 
-**G80R1** aktualisiert den Studio-Adapter. Die native Engine, HIP, StrictVRAM und die Flash-Sperre bleiben auf G80. Das Serienprotokoll nennt die Adapterrevision unter `adapter_revision`. Generationsnummer 80 und Dateinamen bleiben kompatibel.
+**G80R2** beschleunigt die Verarbeitung großer Bildanfragen im Adapter und verschärft den Speicherwächter. Auch unvollständige Windows-Messungen lösen einen Stopp aus, sobald die gültigen Werte allein eine Grenzverletzung belegen. Unvollständige Summen bleiben unbekannt.
+
+**Flash nur offline prüfen.** In `Adapter/Flash-Plan.cmd` den ersten der vier Teile auswählen. Die Datei `Flash-G80-*.json` enthält unter `context_scenarios` fünf Kapazitäten von 8.192 bis 262.144. Sind DFlash2 und MTP eindeutig vorhanden und prüfbar, erscheinen beide getrennt. `over_reference` überschreitet bereits mit dem berechneten Teilbedarf die 92 GiB nach Reserve. `over_with_vision_growth` überschreitet sie im zusätzlichen Bildszenario. Bei `partial_only` fehlen weiterhin Lastspitzen und der Nachweis der realen Speicherplatzierung. `unknown` und `outside_metadata` ergeben keine verwertbare Summe. Kein Ergebnis hebt die Sperre auf.
+
+Die native Engine und HIP bleiben auf G80. StrictVRAM und die Flash-Sperre bleiben aktiv. Das Serienprotokoll nennt die Adapterrevision unter `adapter_revision`. Generationsnummer 80 und Dateinamen bleiben kompatibel.
 
 Große, unmaskierte Bild-URLs kann der Adapter beim JSON-Einlesen separat übernehmen. Die lokale Logauswertung zeigt für Chat-Anfragen unter `media_read80` Anzahl und Umfang dieser Treffer. `media_json80` zeigt getrennt, wie der Adapter die Ausgabe geschrieben hat. Bei Streams bündelt er bereits vollständig gelesene Ereignisse ohne auf weitere Tokens zu warten. Die Serie nutzt ein kleines Bild. Die Optimierungen für große Bilder und Streams betreffen vor allem den Studio-Alltag.
 
