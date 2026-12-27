@@ -91,6 +91,12 @@ jobs:
           python3 -B integrations/stock-studio/checks/gap81_test.py clean-g73 --sanitize
           python3 -B integrations/stock-studio/lab81/prefill.py clean-g73
           python3 -I -B integrations/stock-studio/lab82/prefill.py clean-g73 --sanitize
+          python3 -B integrations/stock-studio/lab83/check_source.py clean-g73
+          g++ -std=c++20 -ffp-contract=off -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie integrations/stock-studio/lab83/host83.cpp -o /tmp/mtp83
+          /tmp/mtp83
+          python3 -I -B integrations/stock-studio/lab83/compact.py clean-g73 --sanitize
+          python3 -I -B integrations/stock-studio/lab83/faults.py clean-g73
+          python3 -I -B integrations/stock-studio/lab83/kv83.py
           python3 -I -B integrations/stock-studio/lab81/flash_fixture.py | cmp - integrations/stock-studio/lab81/flash_fixture.csv
       - name: Apply exact G81 overlay and exercise text launch failures
         run: |

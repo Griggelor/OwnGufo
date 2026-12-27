@@ -16,6 +16,7 @@ import time
 import adapter_config
 import budget67
 import hip79
+import labcheck83
 import memory_watch
 import pairs72
 import win_guard
@@ -77,11 +78,18 @@ def capacity():
     require(min(ram, commit) >= budget67.HOST_RESERVE + (1 << 30), "host_low")
 
 
-def stage(root, target):
+def stage(root, target, trial=None):
     files = hip79._manifest(root)
     info = json.loads((root / "manifest.json").read_bytes(), object_pairs_hook=hip79._unique)
-    require(info["lab82_source"] == SOURCE and info["lab82_exe_sha256"] == EXE_SHA, "version")
-    expected = {PROGRAM:EXE_SHA, hip79.DEFAULT:info["hip_runtime_sha256"]}
+    if trial is None:
+        program, source, digest, key = PROGRAM, SOURCE, EXE_SHA, "lab82"
+        source_key = "lab82_source"
+    else:
+        key = trial + "83"
+        program, source, digest = f"lab83/{key}.exe", labcheck83.SOURCE, labcheck83.PINS[trial]
+        source_key = "lab83_source"
+    require(info[source_key] == source and info[key+"_exe_sha256"] == digest, "version")
+    expected = {program:digest, hip79.DEFAULT:info["hip_runtime_sha256"]}
     expected.update({"gufo/"+lib:files["gufo/"+lib] for lib in LIBS})
     for name, value in expected.items():
         path = root / name
@@ -91,18 +99,24 @@ def stage(root, target):
             shutil.copyfileobj(src,dst)
         require(hip79._digest(dest) == files[name] == value, "binding")
     require(files[hip79.DEFAULT] == (root / hip79.PIN).read_text("ascii").strip(), "hip_pin")
-    return dict(exe=files[PROGRAM], hip=files[hip79.DEFAULT], source=info["lab82_source"])
+    return dict(exe=files[program], hip=files[hip79.DEFAULT], source=source)
 
 
-def execute(target, check):
+def execute(target, check, trial=None):
     # Load the pinned runtime beside the executable. No working directory,
     # user PATH entry or SDK installation is needed for either variant.
     env = dict(os.environ)
     env["PATH"] = os.pathsep.join(str(Path(env["SYSTEMROOT"])/part) for part in ("System32", ""))
-    args = [target/"prefill82.exe", "--check-install" if check else "--run-gfx1151"]
+    require(trial is None or trial in labcheck83.PINS, "program")
+    exe = trial+"83.exe" if trial else "prefill82.exe"
+    test = "--host" if trial == "mtp" else "--check-install"
+    args = [target/exe, test if check else "--run-gfx1151"]
     if check:
         result = subprocess.run(args,cwd=target,env=env,capture_output=True,timeout=25)
-        require(result.returncode == 0 and result.stdout.strip() == b"PREFILL82 READY", "load")
+        require(result.returncode == 0, "load")
+        if trial:
+            return labcheck83.parse(trial, result.stdout, host=True)
+        require(result.stdout.strip() == b"PREFILL82 READY", "load")
         return {}
     capacity()
     # Kill and join before closing pipes. A blocked stdout reader can
@@ -134,36 +148,42 @@ def execute(target, check):
             # before Windows exposes the GPU counters. Record that explicitly.
             guard(watch)
             require(proc.returncode == 0, "operator")
-    return dict(parse(output), gpu_pair_observed=watch.seen_gpu is True)
+    result = labcheck83.parse(trial, output) if trial else parse(output)
+    return dict(result, gpu_pair_observed=watch.seen_gpu is True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-install",action="store_true")
-    check = parser.parse_args().check_install
+    parser.add_argument("--lab83", choices=tuple(labcheck83.PINS))
+    args = parser.parse_args()
+    check, trial = args.check_install, args.lab83
+    label = {None:"Prefill", "mtp":"MTP83", "compact":"Compact83"}[trial]
     if not check:
         print("Nur fuer Radeon 8060S auf Windows. Modelle entladen und laufende Server beenden.")
         try:
-            if input("Separaten GPU-Prefill-Test ohne Modell starten? [ja/Nein] ").strip().casefold()!="ja":
+            if input(f"Separaten GPU-{label}-Test ohne Modell starten? [ja/Nein] ").strip().casefold()!="ja":
                 print("Abgebrochen. Kein GPU-Test.")
                 return 0
         except EOFError:
             print("Abgebrochen. Kein GPU-Test.")
             return 0
-    report = dict(verdict="incomplete", lab=82, adapter_revision=adapter_config.ADAPTER_REVISION)
+    report = dict(verdict="incomplete", lab=83 if trial else 82, adapter_revision=adapter_config.ADAPTER_REVISION)
+    if trial:
+        report["trial"] = trial
     path = None
     try:
         require(os.name=="nt", "windows_required")
         if not check:
-            reserved = ROOT/"Adapter"/(time.strftime("Nano-G81-Prefill-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
+            reserved = ROOT/"Adapter"/(time.strftime(f"Nano-G81-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
             reserved.touch(exist_ok=False)
             path = reserved
             pairs72.replace_report(path, report)
             print("Bericht", path.name,flush=True)
         with tempfile.TemporaryDirectory(prefix="OwnGufo Operator ") as tmp:
             folder = Path(tmp)
-            report["inputs"] = stage(ROOT, folder)
-            report["operator"] = execute(folder, check)
+            report["inputs"] = stage(ROOT, folder, trial)
+            report["operator"] = execute(folder, check, trial)
         report["verdict"]="pass"
     except Stop as exc:
         report.update(verdict="fail",reason=str(exc))
@@ -174,7 +194,7 @@ def main():
     if report["verdict"]!="pass":
         print("Abbruch",report["reason"])
         return 2
-    print("PREFILL82 READY" if check else "Operator bestanden. Modellleistung weiterhin separat messen.")
+    print((label.upper()+" READY" if trial else "PREFILL82 READY") if check else "Operator bestanden. Modellleistung weiterhin separat messen.")
     return 0
 
 

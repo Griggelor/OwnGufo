@@ -301,7 +301,7 @@ def record_native(event, f, chat, counts, failed):
                 bucket[key] = bucket.get(key, 0) + value
                 if bucket[key] >= 2**64:
                     failed.add("draft_overflow")
-        return
+        return source, values["proposed"], values["accepted"], values["us"]
     if event == "nano_wide":
         result, size = f.get("result"), _number(f, "bytes")
         if result not in ("allocated", "denied", "failed") or not size:
@@ -345,10 +345,12 @@ def record_native(event, f, chat, counts, failed):
 
 
 def _check_native(chat, row, measure, cancelling, missing, failed):
+    if chat.pop("_pending83", None) is not None and not cancelling:
+        missing.add("draft_pair83")
     if measure and not cancelling and row.get("prefill_tokens") and "prefill_finish" not in chat:
         missing.add("prefill_finish")
     for key in ("draft_sources", "prefill_passes", "wide_attempts", "prefill_finish", "mtp_first_dispatch",
-                "index_first_dispatch", "verify_costs"):
+                "index_first_dispatch", "verify_costs", "prefix83"):
         if key in chat:
             row[key] = chat[key]
     # Cancellation can discard already submitted work before the HTTP result.
@@ -749,7 +751,20 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                 if generation in (80, 81):
                     filter80.record(event, f, chats[-1], counts, failed)
                 if event != "nano_filter80":
-                    record_native(event, f, chats[-1], counts, failed)
+                    signature = record_native(event, f, chats[-1], counts, failed)
+                    if generation == 81 and measure and event in ("nano_cost79", "nano_drafts"):
+                        # NanoFeedback73::Finish emits both lines serially for p>0.
+                        # Keep at most one validated tuple and never export it.
+                        pending = chats[-1].pop("_pending83", None)
+                        if event == "nano_cost79":
+                            if pending is not None:
+                                missing.add("draft_pair83")
+                            if signature is not None:
+                                chats[-1]["_pending83"] = signature
+                        elif pending is None:
+                            missing.add("draft_pair83")
+                        elif pending != signature:
+                            failed.add("draft_pair83")
         if event in ("nano_mtp", "nano_lookup"):
             # First execution per native branch is logged once per process.
             # The aggregate draft counters alone also include context lookup.

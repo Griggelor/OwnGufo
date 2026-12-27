@@ -647,7 +647,7 @@ class StudioCount:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG81R1"
+    server_version = "GufoStudioG81R2"
     protocol_version = "HTTP/1.1"
     pair = None
 

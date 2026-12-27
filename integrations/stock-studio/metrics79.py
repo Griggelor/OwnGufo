@@ -5,6 +5,8 @@ is neither a GPU counter nor a counterfactual estimate of another depth.
 """
 import re
 
+import prefix83
+
 # 4da5cd87, nemochonk_coupled.cpp, VerifyPlanner::Choose (single session).
 # A branch plan has its own cost. The multi-session batch table is unrelated.
 PASS_COST = (1.0, 1.118, 1.235, 1.335, 1.481, 1.568, 1.675, 1.758)
@@ -76,6 +78,8 @@ def run_consistent81(run):
     accumulated in both scopes by record() before the disconnect.
     """
     try:
+        if not prefix83.consistent(run):
+            return False
         rows, mode = run["requests"], run["fast81"]
         if type(mode) is not int or mode not in (0, 1):
             return False
@@ -265,6 +269,8 @@ def record(event, f, chat, counters, failed):
         # Depth counts actual head calls. Proposal length can be shortened by
         # the planner and is not a substitute for the target dispatch width.
         key = f"{source}_r{v['rows']}_d{v['depth']}_m{v['mode']}"
+        if host is not None:
+            prefix83.observe(chat, key, v, host)
         for scope in (chat, counters):
             group = scope.setdefault("verify_costs", {}).setdefault(key, {})
             if host is not None:
@@ -282,6 +288,8 @@ def record(event, f, chat, counters, failed):
                 group["proposing_rounds"] = group.get("proposing_rounds", 0) + 1
                 group["proposing_us"] = group.get("proposing_us", 0) + v["round_us"]
             group["max_round_us"] = max(v["round_us"], group.get("max_round_us", 0))
+        if host is not None and v["proposed"]:
+            return source, v["proposed"], v["accepted"], v["round_us"]
     except ValueError:
         failed.add("verify_cost_marker")
 
@@ -361,6 +369,12 @@ def summarize(report):
         good = report.get("verdict") == "pass" and row.get("finish") != "cancelled"
         status = ("absent" if not costs else "excluded" if not good else
                   "matched" if _coverage(row, costs) else "partial")
+        prefixes = None
+        if (status == "matched" and report.get("generation") == 81
+                and ("prefix83" in row or prefix83.required(report))):
+            prefixes = prefix83.rebuild(row)
+            if prefixes is None:
+                status = "partial"
         base = [v for k, v in costs.items() if k.startswith("tree_r1_") and k.endswith("_m0")]
         nbase = sum(v["rounds"] for v in base)
         anchor = sum(v["verify_us"] for v in base) / nbase if nbase else None
@@ -384,4 +398,6 @@ def summarize(report):
             out[-1]["planner80"] = _planner(costs, nbase, anchor)
             if report.get("generation") == 81:
                 out[-1]["host81"] = handoff81(row)
+                if prefixes is not None and out[-1]["host81"] is not None:
+                    out[-1]["prefix83"] = prefixes
     return out

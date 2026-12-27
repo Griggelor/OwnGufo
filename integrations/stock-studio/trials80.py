@@ -1,4 +1,5 @@
 """One controlled 130k Nano filter, Q8 or host trial on synthetic text, same executable in A/B/B/A order."""
+import json
 import re
 from statistics import median
 
@@ -37,6 +38,9 @@ def _host_work(run, mode):
     """
     require(metrics79.run_consistent81(run), "work_changed")
     profiles = metrics79.summarize(run)
+    if "verification_profile" in run:
+        require(json.dumps(profiles, sort_keys=True) == json.dumps(run["verification_profile"], sort_keys=True),
+                "profile")
     require(len(profiles) == 3 and all(p["status"] == "matched" for p in profiles), "coverage")
     work = []
     skipped = None
@@ -56,7 +60,10 @@ def _host_work(run, mode):
         calls = tuple(handoff[k] for k in ("rounds", "head_calls", "eligible_handoffs",
                                           "greedy_rounds", "greedy_calls", "guided_rounds", "guided_calls"))
         expanded = row["draft_sources"].get("lookup", {}).get("expanded", 0)
-        work.append((cells, calls, expanded, row["finish"], row["prompt_tokens"], row["cached_tokens"],
+        # Equal proposal/acceptance sums can mask a different distribution
+        # of accepted prefixes. Compare work, never timings, across arms.
+        prefix = {k:v["rounds"] for k,v in row.get("prefix83", {}).items()}
+        work.append((cells, calls, expanded, prefix, row["finish"], row["prompt_tokens"], row["cached_tokens"],
                      row["cache_reuse"], row.get("mtp_first_dispatch")))
     return work, skipped
 

@@ -87,6 +87,7 @@ class Replay(unittest.TestCase):
             if field != "draft_accepted":
                 run[field] -= row[field]
             row[field] = 0
+        row.pop("prefix83")  # Remove the corresponding per-round evidence too.
         for group in ("draft_sources", "verify_costs"):
             for shape, cell in row.pop(group).items():
                 for key, n in cell.items():

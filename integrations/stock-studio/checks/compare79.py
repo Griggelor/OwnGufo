@@ -129,7 +129,7 @@ def verified81(run, stage, capacity, duration):
         require(host is not None and host["mode"] == 1, "coverage81")
     require(elapsed <= duration+34, "duration81")
     profiles = metrics79.summarize(run)
-    require(profiles == run.get("verification_profile")
+    require(json.dumps(profiles, sort_keys=True) == json.dumps(run.get("verification_profile"), sort_keys=True)
             and all(p["status"] == "matched" for i,p in enumerate(profiles)
                     if i not in no_drafts and (stage != 0 or i != 5)), "profile81")
 

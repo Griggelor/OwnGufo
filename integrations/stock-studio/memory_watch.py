@@ -137,6 +137,11 @@ def handles81(bucket, fields, size):
         bucket["handles_incomplete81"] = True
 
 
+def _local_commit(info):
+    if info.page and info.page_free <= info.page:
+        return info.page_free
+
+
 class _Host:
     def __init__(self):
         dll = c.WinDLL("kernel32", winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
@@ -166,14 +171,13 @@ class _Host:
         # tighter job. The engine rechecks its own per-process limit natively.
         self.partial_commit_stop = False
         info = _Performance(c.sizeof(_Performance))
-        system = process = None
+        system = None
         if (self.performance and _try(self.performance, c.byref(info), info.cb)
                 and info.page_size and info.limit and info.limit >= info.committed):
             system = (info.limit - info.committed) * info.page_size
         if local is None:
             local = self.status()
-        if local.page and local.page_free <= local.page:
-            process = local.page_free
+        process = _local_commit(local)
         if system is not None and process is not None:
             return min(system, process)
         # One upper bound can prove pressure but never establish free room.
@@ -190,6 +194,7 @@ class _Host:
 class _Gpu:
     """Optional English wildcard counters, no HIP or graphics context."""
     stop_on_shared = False
+    on_shared_loss = None
 
     def __init__(self, pid):
         self.prefix = f"pid_{pid}_"
@@ -281,6 +286,10 @@ class _Gpu:
         if self.stop_on_shared and shared and shared[0] >= _SHARED_STOP_MIB * _MIB:
             self.partial_shared_stop = shared[1] is None
             return None, None if self.partial_shared_stop else shared[0]
+        # No dedicated reading can repair a missing shared total. Revoke
+        # first, then retain independent telemetry even if that call stalls.
+        if self.on_shared_loss and (not shared or shared[1] is None):
+            self.on_shared_loss()
         dedicated = _try(self._counter, self.counters[0])
         if dedicated and dedicated[1] is None:
             dedicated = None
@@ -298,7 +307,7 @@ def _mib(*values):
     return tuple(None if n is None else n // _MIB for n in values)
 
 
-def _host_values(host, guard=False):
+def _host_values(host, guard=False, strict=False):
     if not host:
         return None, None
     # GlobalMemoryStatusEx supplies both values in one snapshot. Never
@@ -309,10 +318,15 @@ def _host_values(host, guard=False):
         host.partial_commit_stop = False
         if ram is not None and ram < _HOST_FLOOR_MIB * _MIB:
             return _mib(ram, None)
-        if (isinstance(info, _Memory) and info.page and
-                info.page_free <= info.page and info.page_free < _HOST_FLOOR_MIB * _MIB):
-            host.partial_commit_stop = True
-            return _mib(ram, None)
+        if isinstance(info, _Memory):
+            local = _local_commit(info)
+            if local is not None and local < _HOST_FLOOR_MIB * _MIB:
+                host.partial_commit_stop = True
+                return _mib(ram, None)
+            # Strict admission already fails. Do not wait on a system
+            # counter that cannot establish the missing local bound.
+            if strict and (ram is None or local is None):
+                return _mib(ram, None)
     return _mib(ram, _try(host.commit, info))
 
 
@@ -570,7 +584,7 @@ class _Watch:
                     self.wake.clear()
                     phase = self.current
                 sampled_at = time.monotonic()
-                host_values = _host_values(host, self.guard)
+                host_values = _host_values(host, self.guard, self.strict)
                 if (self.guard and not self.stop.is_set()
                         and getattr(host, "partial_commit_stop", False) is True):
                     self.halt("commit")
@@ -582,6 +596,8 @@ class _Watch:
                         gpu = _try(_Gpu, self.proc.pid)
                         if gpu:
                             gpu.stop_on_shared = self.guard
+                            if self.strict:
+                                gpu.on_shared_loss = self.verified.clear
                         initialized = True
                     values = _values(self.proc, None, gpu, host_values)
                     # A partial sum can prove pressure even though the exact

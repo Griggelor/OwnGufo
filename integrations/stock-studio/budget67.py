@@ -12,7 +12,7 @@ from uuid import UUID
 
 from adapter_config import CAPACITY, plan
 from flash70 import offline_flash
-from memory_watch import _Host, _try, _bind, _Value
+from memory_watch import _Host, _local_commit, _try, _bind, _Value
 
 MIB = 1 << 20
 GPU_RESERVE = 4096 * MIB
@@ -599,10 +599,24 @@ def inventory71(total, free):
     return dedicated, max(0, min(free - (total - dedicated), size - used, budget - current))
 
 
+def _host_limits(host):
+    # Keep both GlobalMemoryStatusEx snapshots around the system commit
+    # query. Choosing RAM from one and local commit from the other can
+    # manufacture headroom even when neither snapshot permits a launch.
+    before = host.status()
+    commit = host.commit(before)
+    after = host.status()
+    ram = host.ram(before), host.ram(after)
+    bounds = commit, _local_commit(after)
+    return (min(ram) if None not in ram else None,
+            min(bounds) if None not in bounds else None)
+
+
 def _snapshot():
     host = _try(_Host)
-    return (_try(_gpu) or (None,) * 4,
-            _try(host.ram) if host else None, _try(host.commit) if host else None)
+    gpu = _try(_gpu) or (None,) * 4
+    limits = _try(_host_limits, host) if host else None
+    return (gpu, *(limits or (None, None)))
 
 
 def require67(args, parts, note):
