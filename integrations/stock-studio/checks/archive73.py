@@ -37,7 +37,7 @@ def index(z):
 def audit(bundle, native, source, pin):
     require(re.fullmatch(r"[a-f0-9]{40}", source), "source")
     generation = pin["generation"]
-    require(generation in (73, 79) and pin["native"] is True and digest(native) == pin["sha256"], "native")
+    require(generation in (73, 79, 80) and pin["native"] is True and digest(native) == pin["sha256"], "native")
     with ZipFile(native) as upstream:
         original = index(upstream)
         roots = [s for s in original if s.split("/")[-1] == "gufo.exe"]
@@ -54,7 +54,7 @@ def audit(bundle, native, source, pin):
         info = json.loads(z.read("manifest.json"))
         require(info["sha256"] == files and files["upstream-input-manifest.txt"] == manifest, "manifest")
         require(wanted == {k:v for k,v in files.items() if k.startswith("gufo/")}, "native drift")
-        require(info["adapter"] == "G79" and info["source"] == source and info["runtime_sha256"] == PY_SHA
+        require(info["adapter"] == "G80" and info["source"] == source and info["runtime_sha256"] == PY_SHA
                 and info["native_overlay"] == pin["source"] and info["engine_zip_sha256"] == pin["sha256"]
                 and info["native_generation"] == generation and info["engine"] == "gufo-org/gufo CI "+UPSTREAM73,
                 "provenance")
@@ -66,7 +66,7 @@ def audit(bundle, native, source, pin):
         require(z.read(rt+f"native{generation}.index").decode() == marker_offsets(z.read("gufo/gufo.exe"), generation),
                 "index")
         require(rt+"native72.index" not in files and len({files["Adapter/"+h] for h in HOSTS}) == 1, "host")
-        if generation == 79:
+        if generation >= 79:
             require(exe == pin["exe_sha256"], "pinned executable")
             require(rt+"native73.index" not in files and files["reference/amdhip64_7.dll"]
                     == info["hip_reference_sha256"] == pin["reference_sha256"] != pin["hip_sha256"],

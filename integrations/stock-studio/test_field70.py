@@ -376,3 +376,7 @@ class Field70(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def run80():
+    return [s.replace("G79", "G80") for s in run79()]

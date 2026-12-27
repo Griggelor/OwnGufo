@@ -138,3 +138,27 @@ class Evidence73(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def prefill80(rows, wide=False, *, pos=0, enabled=1):
+    """Emit the two native lines for a complete pass, no capacity rejection."""
+    capacity, saved = (32768, 822083584) if wide else (5632, 141295616)
+    dense = 8*rows if pos < 49152 and pos+rows > 2048 else 0
+    skip = 8*max(0, 2048-pos) if dense else 0
+    filtered = 8*rows if pos >= 49152 else 0
+    groups = 8*((rows+511)//512) if filtered else 0
+    checks = 8 if enabled and groups else groups
+    return (f"event=nano_prefill rows={rows} wide={int(wide)} dense_rows={dense} filtered_rows={filtered} "
+            f"fallback_rows=0 saved_bytes={saved} capacity_rows={capacity} stage=submitted identity_rows={skip}\n"
+            f"event=nano_filter80 rows={rows} enabled={enabled} groups={groups} submitted={groups} "
+            f"checks={checks} overflows=0 rejected=0 stage=checked")
+
+
+def run80():
+    lines = []
+    for line in run79():
+        if line.startswith("event=nano_prefill "):
+            lines.extend(prefill80(42).splitlines())
+        else:
+            lines.append(line.replace("G79","G80"))
+    return lines

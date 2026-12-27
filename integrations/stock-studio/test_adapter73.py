@@ -96,7 +96,7 @@ class Assembly73(unittest.TestCase):
         (rt.parent / "diagnose.py").write_bytes((src / "checks/field64.py").read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
-        info = dict(adapter="G79", engine=None, runtime_sha256=package.PY_SHA,
+        info = dict(adapter="G80", engine=None, runtime_sha256=package.PY_SHA,
                     sha256=package.hashes(stage), source=self.source)
         with ZipFile(self.adapter, "x") as z:
             z.writestr("manifest.json", json.dumps(info))
@@ -106,7 +106,7 @@ class Assembly73(unittest.TestCase):
                                         "npu/a", "hipblas.dll", "rocm_kpack.dll")}
         for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
             files["share/licenses/gufo/" + name] = b"license"
-        files["gufo.exe"] = b"|".join(cfg.STRICT79 if self.generation == 79 else cfg.STRICT73)
+        files["gufo.exe"] = b"|".join(getattr(cfg, f"STRICT{self.generation}"))
         files["amdhip64_7.dll"] = b"runtime"
         files["runtime-libraries.txt"] = b"hipblas.dll"
         with ZipFile(self.engine, "x") as z:
@@ -115,7 +115,7 @@ class Assembly73(unittest.TestCase):
             z.writestr("bundle-manifest.txt", "".join(f"{len(v)}\t{k}\n" for k,v in files.items()))
         self.pin = dict(sha256=package.digest(self.engine), hip_sha256=sha(b"runtime"),
                         source=self.overlay, generation=self.generation, native=True)
-        if self.generation == 79:
+        if self.generation >= 79:
             self.control = self.engine.with_name("reference.zip")
             with ZipFile(self.control, "x") as z:
                 z.writestr("amdhip64_7.dll", b"reference")
@@ -189,7 +189,7 @@ class Assembly79(Assembly73):
 
     def test_foreign_exe_pin(self):
         self.pin["exe_sha256"] = sha(b"different engine")
-        with self.assertRaisesRegex(ValueError, "Unverified G79 executable"):
+        with self.assertRaisesRegex(ValueError, f"Unverified G{self.generation} executable"):
             self.assemble()
         self.assertFalse(self.full.exists())
 
@@ -209,10 +209,33 @@ class Assembly79(Assembly73):
         self.assemble()
         rt = self.dist / "Adapter/runtime"
         home = self.dist / "gufo"
-        (rt / "native79.index").unlink()
+        (rt / f"native{self.generation}.index").unlink()
         with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
-            with self.assertRaisesRegex(ValueError, "G79 engine index"):
+            with self.assertRaisesRegex(ValueError, f"G{self.generation} engine index"):
                 cfg.identity(home)
             (rt / "native73.index").write_text(cfg.marker_offsets((home / "gufo.exe").read_bytes(), 73))
             with self.assertRaisesRegex(ValueError, "G73 engine index conflicts"):
                 cfg.identity(home)
+
+
+class Assembly80(Assembly79):
+    generation = 80
+
+    def test_strict_g79_downgrade_and_corrupt_index(self):
+        self.assemble()
+        rt = self.dist / "Adapter/runtime"
+        home = self.dist / "gufo"
+        index = rt / "native80.index"
+        exe = (home / "gufo.exe").read_bytes()
+        with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
+            for marker in cfg.WAVE80:
+                with self.assertRaisesRegex(ValueError, "Incomplete G80"):
+                    cfg.marker_offsets(exe.replace(marker, b""), 80)
+            index.write_text(cfg.marker_offsets(exe, 79))
+            with self.assertRaisesRegex(ValueError, "Invalid G80 engine index"):
+                cfg.identity(home)
+            index.rename(rt / "native79.index")
+            with self.assertRaisesRegex(ValueError, "G79 engine index conflicts"):
+                cfg.identity(home)
+            with self.assertRaisesRegex(ValueError, "Wrong generation"):
+                package.stage_engine(self.engine, self.root / "wrong", self.pin["sha256"], 79)

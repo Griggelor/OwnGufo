@@ -127,6 +127,9 @@ def _verify(data, index, result, *, independent=False, target=TARGET):
             or value.split() != expected.split()):
         raise Stop("answer")
     record_usage(data, index, result, independent=independent, target=target)
+    # Only the three exactly checked, public synthetic text replies. This
+    # also detects whitespace drift in an otherwise valid field comparison.
+    result.setdefault("answer_digests", []).append(hashlib.sha256(value.encode("ascii")).hexdigest())
     result["answers_verified"] += 1
     return dict(role="assistant", content=value)
 

@@ -9,6 +9,8 @@ import sys
 if __name__ == "__main__" and Path(__file__).name == "field64.py":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from field70 import NATIVE_EVENTS, record_native
+from filter80 import COUNTERS, LAYERS, WIDTH
+from retention80 import Retention
 
 INTERVAL = re.compile(
     r"expert cache interval: ([\d.]+)% route hits, ([\d.]+) MiB read/token .*?, "
@@ -44,10 +46,37 @@ def model_need(fields):
     return row
 
 
+def _filter_record(fields, native, issues):
+    """Validate a standalone marker, without joining passes across log sessions."""
+    values = {}
+    for key in ("rows", "enabled", *COUNTERS):
+        raw = fields.get(key, "")
+        if not re.fullmatch(r"0|[1-9][0-9]{0,8}", raw):
+            issues.add("filter80_marker")
+            return
+        values[key] = int(raw)
+    mode = values.pop("enabled")
+    rows = values["rows"]
+    groups, sent, checks, overflow, rejected = (values[k] for k in COUNTERS)
+    # The adapter's 262144 limit keeps p0 below the switch to 256-row groups.
+    # Within each active layer all submitted groups need one grouped check.
+    chunks = (rows + WIDTH - 1) // WIDTH
+    if (fields.get("stage") != "checked" or mode > 1 or not 1 <= rows <= 32768
+            or groups not in (0, chunks * LAYERS) or groups != sent + rejected
+            or overflow > sent or checks > sent or (not mode and checks != sent)
+            or (mode and (checks > LAYERS or sent > checks * chunks))):
+        issues.add("filter80_marker")
+        return
+    bucket = native.setdefault("filter80", {}).setdefault("grouped" if mode else "single", {})
+    for key, value in dict(values, passes=1, saved_checks=sent-checks).items():
+        bucket[key] = bucket.get(key, 0) + value
+
+
 def summarize(lines):
     placements, chats, errors, stats = [], [], {}, []
     model_needs = []
     native, issues = {}, set()
+    retention = Retention(262144)  # Adapter maximum, not a per-request context.
     cache_events = {}
     gpu_wait_gave_up = chat_failures = pending = 0
     incomplete = False
@@ -72,12 +101,15 @@ def summarize(lines):
                 placement_evidence.add("stream")
         if "event=" not in line:
             continue
+        retention.observe(line)
         pairs = re.findall(r"(?:^|\s)([a-z_][a-z_0-9]*)=(\S*)", line)
         f = dict(pairs)
         event = f.get("event")
         if event in NATIVE_EVENTS:
             if len(f) != len(pairs):
                 issues.add("duplicate_fields")
+            elif event == "nano_filter80":
+                _filter_record(f, native, issues)
             else:
                 # Whole-log observations only, never infer which completion
                 # owns a pass from nearby, interleaved stdout/stderr lines.
@@ -302,6 +334,9 @@ def summarize(lines):
                   memory_plans=plans, chat_options=options,
                   actual_placement=next(iter(placement_evidence)) if len(placement_evidence) == 1 else "unknown",
                   queue_budgets=queue_budgets, queue_policies=queue_policies, engine_contracts=engine_contracts)
+    observed = retention.report()
+    if observed["status"] != "absent":
+        result["retention80"] = observed
     if native or issues:
         native.update(scope="log", issues=sorted(issues))
         for row in native.get("draft_sources", {}).values():

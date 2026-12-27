@@ -93,11 +93,11 @@ class Package(unittest.TestCase):
             dest = self.root / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(blob)
-        self.info = dict(adapter="G79", native_generation=79, sha256={k: digest(v) for k, v in files.items()},
+        self.info = dict(adapter="G80", native_generation=80, sha256={k: digest(v) for k, v in files.items()},
                          hip_runtime_sha256=digest(b"current"), hip_reference_sha256=digest(b"reference"),
                          engine_exe_sha256=digest(b"native"))
         self.manifest()
-        (self.adapter / "Nano-G79-20261111-101010-0123456789ab.json").write_text("private")
+        (self.adapter / "Nano-G80-20261111-101010-0123456789ab.json").write_text("private")
         (self.adapter / "other.dll").write_bytes(b"unbound")
         self.before = snapshot(self.root)
         self.folders = []
@@ -123,7 +123,7 @@ class Package(unittest.TestCase):
                        mtp_first_dispatch=["top"], draft_proposed=20, draft_accepted=8, draft_rounds=6,
                        draft_sources={"tree": dict(rounds=5, proposed=17, accepted=6),
                                       "lookup": dict(rounds=1, proposed=3, accepted=2)})
-        return dict(verdict="pass", reasons=[], private="private", generation=79, copy_digest="4"*64, loaded_hip_sha256=digest(expected),
+        return dict(verdict="pass", reasons=[], private="private", generation=80, copy_digest="4"*64, loaded_hip_sha256=digest(expected),
                     run_info=info, requests=[request], chats=1, plus=False, capacity_check=True,
                     mtp_sources=["top"], draft_proposed=20, draft_rounds=6,
                     hip_runtime_verified=True, idle_ms=65000, requested_context=8192, context=8192,
@@ -139,7 +139,7 @@ class Package(unittest.TestCase):
             code = hip.series(self.root, self.model, "7"*64)
         self.assertNotIn("private", output.getvalue())
         self.assertFalse(any(folder.exists() for folder in self.folders))
-        report, = self.adapter.glob("Nano-G79-ROCm-*.json")
+        report, = self.adapter.glob("Nano-G80-ROCm-*.json")
         data = json.loads(report.read_bytes())
         self.assertNotIn("private", report.read_text())
         self.assertEqual(code, int(data["verdict"] != "pass"))
@@ -157,7 +157,7 @@ class Package(unittest.TestCase):
         self.assertEqual([x["client_ms"] for x in data["paired_deltas"]], [3, -7])
         self.assertEqual(data["runs"][0]["mtp_sources"], ["top"])
         self.assertEqual(data["runs"][0]["draft_sources"]["lookup"]["accepted"], 2)
-        self.assertEqual({k:v for k,v in snapshot(self.root).items() if "Nano-G79-ROCm-" not in k}, self.before)
+        self.assertEqual({k:v for k,v in snapshot(self.root).items() if "Nano-G80-ROCm-" not in k}, self.before)
 
     def test_same_length_changed_text_stops_series(self):
         def changed(folder, model):
@@ -193,11 +193,11 @@ class Package(unittest.TestCase):
     def test_native_report_contract(self):
         import copy
         import field70
-        from test_evidence73 import run79
+        from test_evidence73 import run80
 
         # Production order: bridge logs the module just after ready() has
         # emitted engine_contract. The HTTP probe then adds client timings.
-        lines = run79()
+        lines = run80()
         i = next(i for i, line in enumerate(lines) if "event=hip_module" in line)
         lines[i], lines[i+1] = lines[i+1], lines[i]
         base = field70.evaluate(lines, measure=True)
@@ -282,8 +282,8 @@ class Package(unittest.TestCase):
 
     def test_early_failure_does_not_blame_hip(self):
         from field70 import evaluate
-        from test_evidence73 import run79
-        lines = run79()
+        from test_evidence73 import run80
+        lines = run80()
         pos = next(i for i,s in enumerate(lines) if "event=capacity_plan" in s)
         report = evaluate(lines[:pos]+["event=capacity_plan profile=nano result=deny reason=device"], measure=True)
         self.assertIn("loaded_hip", report["reasons"])
@@ -303,7 +303,7 @@ class Package(unittest.TestCase):
         (runtime / "probe70.py").write_text("""
 import json,sys
 assert sys.argv[1] == '--model'
-with open('Nano-G79-20261227-000000-0123456789ab.json', 'x') as out:
+with open('Nano-G80-20261227-000000-0123456789ab.json', 'x') as out:
     json.dump({'verdict':'pass'}, out)
 """)
         original = win_guard.child
@@ -318,12 +318,12 @@ with open('Nano-G79-20261227-000000-0123456789ab.json', 'x') as out:
         with patch.object(win_guard, "child", replaced):
             with self.assertRaisesRegex(hip.Invalid, "old_report"):
                 hip._short(self.root, self.model)
-            (self.adapter / "Nano-G79-20261111-101010-0123456789ab.json").unlink()
+            (self.adapter / "Nano-G80-20261111-101010-0123456789ab.json").unlink()
             self.assertEqual(hip._short(self.root, self.model), {"verdict": "pass"})
-            (self.adapter / "Nano-G79-20261227-000000-0123456789ab.json").unlink()
+            (self.adapter / "Nano-G80-20261227-000000-0123456789ab.json").unlink()
             (runtime / "probe70.py").write_text("""
 import json
-with open('Nano-G79-20261227-000000-0123456789ab.json', 'x') as out:
+with open('Nano-G80-20261227-000000-0123456789ab.json', 'x') as out:
     json.dump({'verdict':'fail','reasons':['private', 'loaded_hip']}, out)
 raise SystemExit(1)
 """)

@@ -69,7 +69,7 @@ def servers(partial=False):
         front.watch = Mock()
         front.live.set()
         threads = [threading.Thread(target=s.serve_forever, args=(.01,)) for s in (front, back)]
-        with patch.object(bridge, "note", side_effect=lambda line: back.logs.append("G79 " + line)), \
+        with patch.object(bridge, "note", side_effect=lambda line: back.logs.append("G80 " + line)), \
                 patch.object(bridge, "child_cpu_seconds", return_value=None):
             for thread in threads:
                 thread.start()

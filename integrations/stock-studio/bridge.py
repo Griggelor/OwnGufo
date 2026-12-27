@@ -6,7 +6,6 @@ import hashlib
 import hmac
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import io
 import json
 import math
 import os
@@ -20,13 +19,14 @@ import time
 from time import perf_counter_ns
 from urllib.parse import urlsplit
 
+import transport80
 from gufo_model import command, resolve
 from launch_args import parse_launch
 from adapter_config import (EFFORTS, engine_home, identity, memory_options,
                             request_settings, safe_build, queue_policy, verify_version, FIXED_LABEL, EngineMismatch)
 from memory_watch import monitor
 from policy67 import configure
-from adapter_config import PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, CAPACITY
+from adapter_config import PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, NATIVE80, CAPACITY
 from budget67 import plan67, require67
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
@@ -37,7 +37,7 @@ LIMIT = 128 * 1024 * 1024
 GETS = {"/props", "/slots", "/v1/slots", "/models", "/v1/models", "/ready"}
 POSTS = {CHAT, COUNT, "/apply-template", "/tokenize", "/completion",
          "/v1/completions", "/v1/responses", "/v1/responses/input_tokens"}
-HELP = """Gufo Studio adapter G79 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
+HELP = """Gufo Studio adapter G80 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
 -m, --model FILE             first split
 -c, --ctx-size N             total context (0 selects 262144)
 --port PORT                  Studio loopback port
@@ -67,11 +67,11 @@ HELP = """Gufo Studio adapter G79 for Nano, Flash-Next and Qwen4 GGUF (one GPU a
 --direct                     native Gufo control, port 8091 by default
 --version                    show adapter version
 """
-VERSION = "version: Gufo Studio G79, MTP, DFlash2 and vision"
+VERSION = "version: Gufo Studio G80, MTP, DFlash2 and vision"
 
 
 def note(message):
-    sys.stderr.write("G79 " + message + "\n")
+    sys.stderr.write("G80 " + message + "\n")
     sys.stderr.flush()
 
 
@@ -212,13 +212,8 @@ def translate(path, raw, defaults=None, budget=None, report=None):
         # to four bytes per character before the final UTF-8 conversion.
         # Many JSON clients escape every non-ASCII character, including
         # emoji as surrogate pairs. They widen the decoded string too.
-        if (utf8 and len(raw) >= 1 << 20 and b";base64," in raw
-                and (not raw.isascii() or b"\\u" in raw)):
-            encoder = json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-            with io.BytesIO() as data:
-                for fragment in encoder.iterencode(payload):
-                    data.write(fragment.encode())
-                return data.getvalue()
+        if utf8 and len(raw) >= 1 << 20 and b";base64," in raw:
+            return transport80.encode_large(payload, raw)
         return encode(payload)
 
     if responses:
@@ -587,7 +582,7 @@ class StudioCount:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG79"
+    server_version = "GufoStudioG80"
     protocol_version = "HTTP/1.1"
     pair = None
 
@@ -877,7 +872,7 @@ def check_loaded_hip(proc, home, *, field):
         time.sleep(.05)
     note(f"event=hip_module status={module['status']} sha256={module['sha256']}")
     if module["status"] in ("mismatch", "multiple"):
-        raise EngineMismatch("Unexpected HIP runtime loaded. Restore the complete G79 package.")
+        raise EngineMismatch("Unexpected HIP runtime loaded. Restore the complete G80 package.")
     if field and (module["status"] != "verified" or not module["match"]):
         raise EngineMismatch("Unable to confirm the loaded HIP runtime before the field test.")
 
@@ -904,7 +899,7 @@ def run_studio(args, key, build, env, home):
                             if not watch.admits():
                                 raise EngineMismatch("Windows memory guard stopped this engine.")
                             cpu_report(proc, "load", load_start)
-                            if args.engine_label == NATIVE79 and os.name == "nt":
+                            if args.engine_label in (NATIVE79, NATIVE80) and os.name == "nt":
                                 check_loaded_hip(proc, home, field=os.environ.get("OWNGUFO_FIELD_TEST") == "1")
                             watch.phase("ready")
                             server.live.set()
@@ -983,11 +978,15 @@ def main(argv, home, direct=False):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("LLAMA_", "GUFO_", "OWNGUFO_"))}
     if args.strict_vram:
         env["OWNGUFO_STRICT_VRAM"] = "1"
-        if label == NATIVE79 and not args.direct and os.environ.get("OWNGUFO_FIELD_TEST") == "1":
+        if label == NATIVE80 and not args.direct and os.environ.get("OWNGUFO_FIELD_TEST") == "1":
             env["OWNGUFO_TRACE73"] = "1"
+            # The field launcher sanitizes the environment. The normal
+            # Studio path never inherits a reference mode from the shell.
+            if os.environ.get("OWNGUFO_FILTER_CONTROL80") == "single":
+                env["OWNGUFO_PREFILL80"] = "0"
     note(queue_policy(label, parts.profile.name, parts.mode, args.nano_queues, env))
     if label == "Gufo-v0.45.0" and parts.profile.name == "gufo-nano" and args.nano_queues == "auto":
-        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G79 engine or 0.44.0.")
+        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G80 engine or 0.44.0.")
     def build(port):
         cmd = command(exe, parts, port, args.alias, args.ctx_size)
         if label in ("Gufo-v0.45.0", FIXED_LABEL, *PINNED):

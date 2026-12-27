@@ -14,7 +14,7 @@ import bridge
 import long73
 import memory_watch
 import probe70 as probe
-from test_evidence73 import COUNT, DRAFTS, prefill
+from test_evidence73 import COUNT, DRAFTS, prefill80 as prefill
 from test_long73 import response, tokens
 from test_probe70 import free_port
 
@@ -27,10 +27,11 @@ def schedule(scenario):
 
 
 def serve(port, scenario):
-    from test_field70 import run79
+    from test_field70 import run80
     from test_smoke71 import answer, tool_message
     from test_agent73 import EXPECTED
 
+    mode = int(os.environ.get("OWNGUFO_FILTER_CONTROL80") != "single")
     target = 65528 if scenario == "boundary" else 130000
     multimodal = scenario.startswith("agent")
 
@@ -43,7 +44,7 @@ def serve(port, scenario):
 
 
     assert sys.argv[4:] == ["-c", "131072", "--cache-ram-mib", "2048"]
-    for line in run79():
+    for line in run80():
         if "event=adapter_input" in line:
             break
         if "event=memory " in line or "event=memory_window" in line:
@@ -156,20 +157,23 @@ def serve(port, scenario):
                 clock.ms = ends[turn]
                 if not turn:
                     print("event=nano_wide result=allocated bytes=10000000000")
+                    pos = 0
                     for n in ((32768, 32760) if target == 65528 else (32768, 32768, 32768, 31696)):
-                        print(prefill(n, True))
+                        print(prefill(n, True, pos=pos, enabled=mode))
+                        pos += n
                     print("event=nano_mtp source=top")
                     print("event=nano_lookup hit=1")
                 elif switch:
                     remaining = metrics["prefill_tokens"]
                     while remaining:
                         n = min(32768, remaining)
-                        print(prefill(n, n > 8192))
+                        print(prefill(n, n > 8192, pos=usage["prompt_tokens"] - remaining, enabled=mode))
                         remaining -= n
                 else:
                     # Only the last submitted row count is corrupted. All text,
                     # timings, HTTP usage and completion counters stay correct.
-                    print(prefill(48 if turn == 1 else 207 if scenario == "lost_row" else 208))
+                    print(prefill(48 if turn == 1 else 207 if scenario == "lost_row" else 208,
+                                  pos=usage["prompt_tokens"]-metrics["prefill_tokens"], enabled=mode))
                 print("event=nano_wait final_us=7")
                 print(*DRAFTS, sep="\n")
                 line = (f"event=completed method=POST path={bridge.CHAT} status=200 outcome=completed "
@@ -207,7 +211,7 @@ def serve(port, scenario):
         assert input() == "field-stop"
         adapter.drain_post()
         assert len(history) == 3
-        print("G79 event=field_stopped")
+        print("G80 event=field_stopped")
         watch.flush_window()
         clock.ms = ends[-1] + 65002
         watch.emit("idle", watch.extrema, summary=True)
@@ -216,7 +220,7 @@ def serve(port, scenario):
 
 
 class LongController(unittest.TestCase):
-    def simulate(self, scenario):
+    def simulate(self, scenario, *, single=False):
         port = free_port()
         script = Path(__file__).resolve()
         cmd = [sys.executable, "-B", "-u", script, "--serve", str(port), scenario, "-c", "131072"]
@@ -224,7 +228,7 @@ class LongController(unittest.TestCase):
         with patch.object(probe, "now_ms", side_effect=[end + 1, end + 65001]):
             report = probe.run(cmd, script.parent, port, idle=.08, context=131072, long_test=True,
                                multimodal=scenario.startswith("agent"), switch_test=scenario.startswith("switch"),
-                               boundary=scenario == "boundary")
+                               boundary=scenario == "boundary", single=single)
         safe = json.dumps(report, allow_nan=False)
         for word in ("PRIVATE", "ALPHA", "719406", "Authorization", "Opening register", "unix_ms"):
             self.assertNotIn(word, safe)
@@ -297,7 +301,7 @@ class LongController(unittest.TestCase):
     def test_long_completed(self):
         r = self.simulate("ok")
         self.assertEqual(r["verdict"], "pass", r["reasons"])
-        self.assertEqual((r["chats"], r["idle_ms"], r["generation"]), (3, 65000, 79))
+        self.assertEqual((r["chats"], r["idle_ms"], r["generation"]), (3, 65000, 80))
         self.assertEqual(r["count_completions"], len(r["long_test"]["counts"]) + 3)
         self.assertTrue(r["long_test"]["reuse_verified"])
         self.assertEqual([x["cache_reuse"] for x in r["requests"]], ["none", "live", "ram"])
@@ -314,7 +318,7 @@ class LongController(unittest.TestCase):
     def test_one_missing_row_blocks_qualification_despite_valid_answers(self):
         r = self.simulate("lost_row")
         self.assertEqual(r["verdict"], "fail")
-        self.assertEqual(r["reasons"], ["prefill_passes_mismatch"])
+        self.assertCountEqual(r["reasons"], ["filter80_rows", "prefill_passes_mismatch"])
         self.assertEqual(r["long_test"]["answers_verified"], 3)
         self.assertTrue(r["requests"][2]["prefill_passes_mismatch"])
         self.assertEqual(r["requests"][2]["prefill_tokens"], 208)

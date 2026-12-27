@@ -5,6 +5,82 @@ from checks.field64 import summarize
 
 
 class FieldMetrics(unittest.TestCase):
+    def test_mixed_filter_modes_are_not_prefill_records(self):
+        from test_evidence73 import run73
+        legacy = run73()
+        baseline = summarize(legacy)["nano_native"]["prefill_passes"]
+        line = ("event=nano_filter80 rows=32768 enabled=1 groups=512 submitted=511 "
+                "checks=8 overflows=2 rejected=1 stage=checked user=PRIVATE")
+        control = line.replace("enabled=1", "enabled=0").replace("checks=8", "checks=511")
+        data = summarize(legacy + ["event=engine_contract context=262144", control] + [line] * 8)
+        native = data["nano_native"]
+        self.assertEqual(native["issues"], [])
+        self.assertEqual(native["prefill_passes"], baseline)
+        self.assertEqual(native["filter80"]["grouped"], dict(
+            passes=8, rows=262144, groups=4096, submitted=4088, checks=64,
+            rejected=8, overflows=16, saved_checks=4024))
+        self.assertEqual(native["filter80"]["single"]["saved_checks"], 0)
+        self.assertNotIn("PRIVATE", json.dumps(data))
+        self.assertNotIn("filter80", summarize(legacy)["nano_native"])
+
+    def test_filter_log_validity_and_partial_evidence(self):
+        line = ("event=nano_filter80 rows=513 enabled=1 groups=16 submitted=15 "
+                "checks=8 overflows=1 rejected=1 stage=checked")
+        for bad in ("rows=0", "rows=32769", "enabled=2", "groups=15", "checks=7", "checks=9",
+                    "overflows=16", "submitted=11", "stage=submitted", "rejected=２",
+                    "enabled=0", "submitted=" + "9" * 5000):
+            field = bad.split("=")[0]
+            broken = " ".join(bad if k.startswith(field+"=") else k for k in line.split())
+            with self.subTest(field=field):
+                native = summarize([line, broken])["nano_native"]
+                self.assertEqual(native["issues"], ["filter80_marker"])
+                self.assertEqual(native["filter80"]["grouped"]["passes"], 1)
+                self.assertNotIn("prefill_passes", native)
+        zero = ("event=nano_filter80 rows=42 enabled=1 groups=0 submitted=0 "
+                "checks=0 overflows=0 rejected=0 stage=checked")
+        data = summarize([line+" checks=8", zero])["nano_native"]
+        self.assertEqual(data["issues"], ["duplicate_fields"])
+        self.assertEqual(data["filter80"]["grouped"]["checks"], 0)
+        self.assertEqual(data["filter80"]["grouped"]["passes"], 1)
+
+    def test_retention_at_adapter_context_limit(self):
+        line = ("schema=component-cache-v1 event=retention action=2 reason=1 tokens=262144 "
+                "purpose=2 rank=3 unique_bytes_freed=512 ledger_bytes=1000 path=PRIVATE")
+        report = summarize([line, line.replace("262144", "262145")])
+        self.assertEqual(report["retention80"]["invalid_rows"], 1)
+        self.assertEqual(report["retention80"]["capacity_removals"]["max_boundary_tokens"], 262144)
+        self.assertNotIn("PRIVATE", json.dumps(report))
+        self.assertNotIn("retention80", summarize([]))
+
+    def test_isolated_portable_diagnose(self):
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+        from build65 import MODULES
+
+        src = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runtime = root / "Adapter/runtime"
+            runtime.mkdir(parents=True)
+            for name in MODULES:
+                (runtime / name).write_bytes((src / name).read_bytes())
+            program = runtime.parent / "diagnose.py"
+            program.write_bytes((src / "checks/field64.py").read_bytes())
+            sample = root / "sample.log"
+            sample.write_text("event=nano_filter80 rows=42 enabled=1 groups=0 submitted=0 "
+                              "checks=0 overflows=0 rejected=0 stage=checked\n", encoding="utf-8")
+            # Emulate embedded Python's ._pth. Neither the source checkout nor
+            # the input folder belongs on the interpreter search path.
+            (root / "filter80.py").write_text("raise RuntimeError('wrong import')", encoding="utf-8")
+            command = ("import sys, runpy; sys.path.insert(0,sys.argv.pop(1)); "
+                       "runpy.run_path(sys.argv.pop(1),run_name='__main__')")
+            output = subprocess.run([sys.executable, "-I", "-B", "-S", "-c", command,
+                                     str(runtime), str(program), str(sample)], cwd=root,
+                                    check=True, capture_output=True, timeout=15)
+            self.assertEqual(json.loads(output.stdout)["nano_native"]["filter80"]["grouped"]["rows"], 42)
+
     def test_native_scope_and_privacy(self):
         from test_evidence73 import run73
         report = summarize(run73() + ["event=nano_head mode=q8 path=PRIVATE",

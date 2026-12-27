@@ -1,0 +1,205 @@
+"""Validate G80's adjacent Nano pass and filter records for the 131k field profile.
+
+Keep one pending pass and an interval for its request's possible cache prefix.
+Never retain log lines, prompts, arbitrary fields or user-controlled identifiers.
+"""
+import re
+
+LAYERS = 8  # Nano 95B trunk. MtpFollow stores KV only, without an index scan.
+WIDTH = 512  # G80 field contexts are below the 393216 switch to 256.
+LIMIT = 131072
+COUNTERS = ("groups", "submitted", "checks", "overflows", "rejected")
+PENDING = "_filter80_pending"
+PREFIX = "_filter80_prefix"
+
+
+def _number(fields, name):
+    raw = fields.get(name)
+    if not isinstance(raw, str) or not re.fullmatch(r"0|[1-9][0-9]{0,8}", raw):
+        raise ValueError
+    return int(raw)
+
+
+def _bounds(pass_data, v):
+    """Return possible start positions for this pass, or reject inconsistent work."""
+    rows, dense, filtered, fallback, identity = pass_data
+    groups, sent, checks, overflow, rejected = (v[k] for k in COUNTERS)
+    enabled = v["enabled"]
+    if (enabled > 1 or groups != sent + rejected or overflow > sent
+            or checks > sent or (not enabled and checks != sent)):
+        raise ValueError
+    if not groups:
+        if filtered or fallback or identity % LAYERS:
+            raise ValueError
+        if not dense and not identity:
+            return 0, 2048 - rows
+        skip = identity // LAYERS
+        if dense != rows * LAYERS or skip >= rows or skip > 2048:
+            raise ValueError
+        return (2048 - skip, 2048 - skip) if skip else (2048, 49151)
+
+    chunks = (rows + WIDTH - 1) // WIDTH
+    if (groups != chunks * LAYERS or dense != fallback or identity
+            or filtered + fallback != rows * LAYERS):
+        raise ValueError
+    # Every layer has chunks-1 full groups and one terminal group, whose
+    # length may equal WIDTH. All fallback rows must be partitionable that way.
+    bad = rejected + overflow
+    gap = chunks * WIDTH - rows
+    deficit = bad * WIDTH - fallback
+    idle = LAYERS - checks if enabled else 0
+    if not 0 <= idle <= LAYERS or rejected < idle * chunks:
+        raise ValueError
+    if gap:
+        tails, remainder = divmod(deficit, gap)
+        if (remainder or not idle <= tails <= LAYERS
+                or not idle * (chunks-1) <= bad - tails <= LAYERS * (chunks-1)):
+            raise ValueError
+    elif deficit:
+        raise ValueError
+    return 49152, LIMIT - rows
+
+
+def record(event, f, chat, counts, failed):
+    """Call on every native event inside the active G80 request."""
+    pending = chat.pop(PENDING, None)
+    if pending is not None and event != "nano_filter80":
+        failed.add("filter80_order")
+    try:
+        if event == "nano_prefill":
+            values = tuple(_number(f, k) for k in
+                           ("rows", "dense_rows", "filtered_rows", "fallback_rows", "identity_rows"))
+            if f.get("stage") != "submitted" or not 1 <= values[0] <= 32768:
+                raise ValueError
+            chat[PENDING] = values
+            return
+        if event != "nano_filter80":
+            return
+        if pending is None:
+            failed.add("filter80_order")
+            return
+        rows = _number(f, "rows")
+        if f.get("stage") != "checked" or rows != pending[0]:
+            raise ValueError
+        v = {k: _number(f, k) for k in ("enabled", *COUNTERS)}
+        lo, hi = _bounds(pending, v)
+        offset, low, high = chat.get(PREFIX, (0, 0, LIMIT))
+        low, high = max(low, lo-offset), min(high, hi-offset, LIMIT-offset-rows)
+        if low > high:
+            raise ValueError
+        mode = v.pop("enabled")
+        if any(scope.get("filter80", {}).get("enabled", mode) != mode for scope in (counts, chat)):
+            raise ValueError
+        v.update(saved_checks=v["submitted"]-v["checks"], passes=1)
+        chat[PREFIX] = (offset+rows, low, high)
+        for scope in (counts, chat):
+            bucket = scope.setdefault("filter80", dict(enabled=mode))
+            for key, value in v.items():
+                bucket[key] = bucket.get(key, 0) + value
+    except ValueError:
+        failed.add("filter80_marker")
+
+
+def finish(chat, row, failed):
+    """Close each request, including controlled disconnections."""
+    if chat.pop(PENDING, None) is not None:
+        failed.add("filter80_missing")
+    rows, low, high = chat.pop(PREFIX, (0, 0, LIMIT))
+    if "filter80" in chat:
+        row["filter80"] = dict(chat["filter80"])
+    if row.get("finish") != "cancelled":
+        if rows != row.get("prefill_tokens", rows):
+            failed.add("filter80_rows")
+        if not low <= row.get("cached_tokens", low) <= high:
+            failed.add("filter80_position")
+
+
+def close(chats, failed):
+    """A truncated log can end without a completion callback."""
+    if any(PENDING in chat for chat in chats):
+        failed.add("filter80_missing")
+
+
+def _uint(obj, key):
+    value = obj[key]
+    if type(value) is not int or not 0 <= value < 2**64:
+        raise ValueError
+    return value
+
+
+def _summary(scope, mode):
+    """Bounds still provable after individual passes have been aggregated."""
+    f, widths = scope["filter80"], scope["prefill_passes"]
+    if _uint(f, "enabled") != mode or not isinstance(widths, dict) or not widths:
+        raise ValueError
+    stats = tuple(_uint(f, k) for k in (*COUNTERS, "saved_checks", "passes"))
+    groups, sent, checks, overflow, rejected, saved, passes = stats
+    if (not passes or groups % LAYERS or groups != sent + rejected or overflow > sent
+            or checks + saved != sent or (not mode and saved)):
+        raise ValueError
+
+    # A pass beginning at/after 49152 contributes all its rows to the
+    # filtered route, including any groups re-run densely. Infer an interval
+    # for the number of such passes, since their order is no longer stored.
+    by_width = {}
+    low = high = 0
+    for width, bucket in widths.items():
+        minimum, maximum = {"narrow": (1, 5632), "wide": (5633, 32768)}[width]
+        n, rows, filtered, fallback = (_uint(bucket, k) for k in
+                                       ("passes", "rows", "filtered_rows", "fallback_rows"))
+        work, remainder = divmod(filtered + fallback, LAYERS)
+        if not n or remainder or work > rows or not n*minimum <= rows <= n*maximum:
+            raise ValueError
+        other = rows-work
+        least = max((work+maximum-1)//maximum, n-other//minimum)
+        most = min(work//minimum, n-(other+maximum-1)//maximum)
+        if least > most:
+            raise ValueError
+        low += least
+        high += most
+        by_width[width] = (n, rows, filtered, fallback)
+
+    n, rows, filtered, fallback = map(sum, zip(*by_width.values()))
+    bad = overflow + rejected
+    if (n != passes or not bad <= fallback <= WIDTH*bad
+            or not groups-bad <= filtered <= WIDTH*(groups-bad)):
+        raise ValueError
+    # Each active layer needs a check. A layer can be inactive only if all
+    # its groups were rejected. At most 64 groups fit in one layer/pass.
+    if mode:
+        low = max(low, (checks+LAYERS-1)//LAYERS)
+        high = min(high, (checks+rejected)//LAYERS)
+        if sent > checks * (32768//WIDTH):
+            raise ValueError
+    if (low > high or groups < low*LAYERS
+            or WIDTH*groups-filtered-fallback > high*LAYERS*(WIDTH-1)):
+        raise ValueError
+    return stats, by_width, rows
+
+
+def validate_run(run, mode):
+    """Validate persisted G80 filter evidence, without trusting the verdict."""
+    try:
+        if type(mode) is not int or mode not in (0, 1) or _uint(run, "generation") != 80:
+            return False
+        requests = run["requests"]
+        if not isinstance(requests, list) or not requests or _uint(run, "chats") != len(requests):
+            return False
+        reference, widths, _ = _summary(run, mode)
+        sums, totals = (0,) * len(reference), {}
+        for row in requests:
+            cancelled = row.get("finish") == "cancelled"
+            if "filter80" not in row:
+                if row.get("prefill_passes") or _uint(row, "prefill_tokens") != 0:
+                    return False
+                continue
+            stats, buckets, rows = _summary(row, mode)
+            if rows > LIMIT or (not cancelled and _uint(row, "prefill_tokens") != rows):
+                return False
+            sums = tuple(a+b for a,b in zip(sums, stats))
+            for key, values in buckets.items():
+                previous = totals.get(key, (0,) * len(values))
+                totals[key] = tuple(a+b for a,b in zip(previous, values))
+        return sums == reference and totals == widths
+    except (KeyError, TypeError, IndexError, AttributeError, ValueError, OverflowError):
+        return False

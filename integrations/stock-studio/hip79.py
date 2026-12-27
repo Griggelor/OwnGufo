@@ -18,7 +18,7 @@ PIN = "Adapter/runtime/hip71.sha256"
 ENGINE = "gufo/gufo.exe"
 ORDER = "ABBA"
 VERSIONS = {"A": "10.1", "B": "10.2"}
-REPORT = re.compile(r"Nano-G79-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
+REPORT = re.compile(r"Nano-G80-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
 # Startup (390 s), one response (120 s), idle (65 s), shutdown and reporting.
 SECONDS = 630
 
@@ -93,7 +93,7 @@ def _manifest(root):
     _require(not path.is_symlink() and path.stat().st_size <= 16 << 20, "manifest")
     info = json.loads(path.read_bytes(), object_pairs_hook=_unique)
     files = info["sha256"]
-    _require(info["adapter"] == "G79" and info["native_generation"] == 79 and isinstance(files, dict),
+    _require(info["adapter"] == "G80" and info["native_generation"] == 80 and isinstance(files, dict),
              "generation")
     _require(files[ENGINE] == info["engine_exe_sha256"] and files[DEFAULT] == info["hip_runtime_sha256"]
              and files[REFERENCE] == info["hip_reference_sha256"] and files[DEFAULT] != files[REFERENCE],
@@ -214,7 +214,7 @@ def _extract(data, engine, expected, variant, model_stat):
     import pairs72
     import probe70
 
-    _require(data["verdict"] == "pass" and data["reasons"] == [] and data["generation"] == 79
+    _require(data["verdict"] == "pass" and data["reasons"] == [] and data["generation"] == 80
              and data["plus"] is False and data["chats"] == 1 and len(data["requests"]) == 1
              and data["capacity_check"] is True and data["hip_runtime_verified"] is True
              and data["idle_ms"] >= 60000 and not data.get("wide_attempts", {}).get("failed"), "short_probe")
@@ -275,7 +275,7 @@ def series(root, model, model_stat):
     import driver79
     from smoke71 import Stop
 
-    path = root / "Adapter" / (time.strftime("Nano-G79-ROCm-%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json")
+    path = root / "Adapter" / (time.strftime("Nano-G80-ROCm-%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json")
     path.touch(exist_ok=False)
     runs = []
     summary = dict(verdict="incomplete", order=ORDER, hip=VERSIONS, runs=runs, stage="manifest",
@@ -290,7 +290,7 @@ def series(root, model, model_stat):
             print(f"Nano ROCm {i}/4: HIP {VERSIONS[variant]}", flush=True)
             summary.update(stage="copy", attempt=i)
             pairs72.replace_report(path, summary)
-            with tempfile.TemporaryDirectory(prefix="G79-") as temp:
+            with tempfile.TemporaryDirectory(prefix="G80-") as temp:
                 folder = Path(temp)
                 expected = _copy(root, folder, files, variant)
                 summary.update(stage="short_probe")

@@ -75,8 +75,11 @@ jobs:
       - run: python3 -B integrations/stock-studio/checks/mtp79_test.py clean-g73
       - run: python3 -B integrations/stock-studio/checks/index79_test.py clean-g73
       - run: python3 -B integrations/stock-studio/checks/fp8_index79.py
-      - name: Apply exact G79 overlay and exercise text launch failures
+      - run: python3 -B integrations/stock-studio/checks/edges80_test.py clean-g73
+      - run: python3 -B integrations/stock-studio/checks/native80_test.py clean-g73
+      - run: python3 -B integrations/stock-studio/checks/prefill80_test.py clean-g73
+      - name: Apply exact G80 overlay and exercise text launch failures
         run: |
-          python3 -B integrations/stock-studio/native79/apply.py clean-g73
+          python3 -B integrations/stock-studio/native80/apply.py clean-g73
           cd clean-g73
           cargo test --locked -p gufo-text-launch
