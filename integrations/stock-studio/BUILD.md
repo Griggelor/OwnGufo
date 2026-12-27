@@ -2,6 +2,36 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G80 · Native Engine, Referenz und Vollpaket
+
+[Overlay](native80/apply.py) · [Einstieg](../../.github/workflows/studio-g80.yml) · [Windows-Build](../../.github/workflows/windows-g80.yml) · [Regressionen](../../.github/workflows/studio-checks.yml) · [Paket](../../.github/workflows/studio-adapter.yml) · [Binärvergleich](lab80/README.md)
+
+1. Die unveränderte Basis `gufo-org/gufo` bei `4da5cd873eee8af0baa9ff267770fa9ea1119518` in einem separaten Verzeichnis bereitstellen. In `integrations/stock-studio` zeigt `upstream` auf dessen absoluten Pfad. Vor der Änderung den vollständigen [CI-Prüfplan](../../.github/workflows/studio-checks.yml) berücksichtigen. Die folgenden Befehle decken die G80-spezifischen Fälle ab.
+
+```bash
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I -B checks/mcp61.py
+for check in edges80 native80 prefill80 candidate80 epilogue80
+do
+  python3 -B "checks/${check}_test.py" "$upstream" || exit 1
+done
+python3 -B lab80/decode_guard.py "$upstream"
+python3 -B native80/apply.py "$upstream"
+(cd "$upstream" && cargo test --locked -p gufo-text-launch)
+```
+
+2. Der Einstieg wendet alle vorherigen Transformationen einmal an und prüft die 39 Eingaben vor dem Schreiben. Keine zweite Anwendung auf bereits verändertem Baum. Die nativen Windows- und Adapter-Workflows laufen auf `studio` bei unterschiedlichen Pfaden. Für eine unveränderte Engine kann das passende erfolgreich gebaute Artefakt weiterverwendet werden.
+3. Der vollständige native Workflow muss erfolgreich sein. `windows-gufo-*` und `reference-hip101-*` stammen aus demselben Lauf. Die [Bindung](engine67.json) enthält `generation=80`, `native=true`, native Commit-ID, Lauf, Artefakt-IDs, äußere ZIP-Prüfsummen und innere Hashes von EXE, Standard-HIP und Kontroll-HIP. Bei einem Neubau nach Ablauf der Artefakte diese Werte neu bestimmen. Kein manueller DLL-Tausch im Hauptordner.
+4. Eine Änderung der Bindung startet die Adapter-CI. Die Windows-Prüfung validiert die Herkunft, baut beide Starter, entpackt das Paket frisch und testet die native Hilfe mit minimalem Suchpfad. Erst die Stufe für `OwnGufo-G80-4da5cd87` veröffentlicht das Vollpaket. Vor Auslieferung das unveränderte innere ZIP gegen die gebundene native ZIP und den Commit des **Adapterlaufs** prüfen. Für einen unabhängigen Zusammenbau liegen das entpackte Adapter-ZIP und die unveränderten Eingaben `engine.zip` und `reference.zip` im selben Arbeitsverzeichnis. Der Ausgabeordner muss neu sein.
+
+```bash
+python3 -B assemble67.py OwnGufo-Adapter-G80.zip engine.zip neu lokal.zip "$ADAPTER_COMMIT" "$NATIVE_SHA256" "80:$NATIVE_COMMIT"
+python3 -B checks/archive73.py "$BUNDLE_ZIP" engine.zip "$ADAPTER_COMMIT"
+python3 -B checks/compare79.py "$G79_SERIE_JSON" "$G80_SERIE_JSON"
+```
+
+Die letzte Zeile ist optional, sobald zwei vollständige Serien mit übereinstimmenden Gewichten vorliegen. Für das ausgelieferte Archiv sind die [genauen Eingaben und Hashes](PORTABLE.md) maßgeblich. Eine spätere Änderung von Bedienungsanleitung oder Quellen kann den Archivvergleich beeinflussen. Im Zweifel die im Manifest genannte Revision verwenden.
+
 ## G79 · Engine, Referenzlaufzeit und Adapter
 
 [Overlay](native79/apply.py) · [Nativer Start](../../.github/workflows/studio-g79.yml) · [Windows-Build](../../.github/workflows/windows-g79.yml) · [Regressionen](../../.github/workflows/studio-checks.yml) · [Zusammenbau](../../.github/workflows/studio-adapter.yml)
@@ -26,7 +56,7 @@ python3 -B native79/apply.py "$upstream"
 (cd "$upstream" && cargo test --locked -p gufo-text-launch)
 ```
 
-3. Der native Windows-Workflow kompiliert für gfx1151. Er sichert zuerst die Originaldatei `amdhip64_7.dll` aus dem geprüften 10.1-SDK als eigenes Artefakt. Für das normale Paket kommt wie bei G73 die 10.2-Datei zum Einsatz. Erst nach Erfolg des vollständigen Laufs beide IDs und ZIP-Hashes desselben Laufs sowie die inneren Prüfsummen von EXE und beiden DLLs in [engine67.json](engine67.json) eintragen. Dazu gehören die native Commit-ID, Laufkennung und `generation=79`. Die Verifikation der Referenz allein genügt nicht.
+3. Der native Windows-Workflow kompiliert für gfx1151. Er sichert zuerst die Originaldatei `amdhip64_7.dll` aus dem geprüften 10.1-SDK als eigenes Artefakt. Für das normale Paket kommt wie bei G73 die 10.2-Datei zum Einsatz. Erst nach Erfolg des vollständigen Laufs beide IDs und ZIP-Hashes desselben Laufs sowie die inneren Prüfsummen von EXE und beiden DLLs in [engine67.json](https://github.com/Griggelor/OwnGufo/blob/0b51ab44cba40d13c11902e9714f3247517279ab/integrations/stock-studio/engine67.json) eintragen. Dazu gehören die native Commit-ID, Laufkennung und `generation=79`. Die Verifikation der Referenz allein genügt nicht.
 4. Der Adapter-Workflow prüft die Verträge, kompiliert beide Starter und prüft das ZIP. Er lädt die beiden gebundenen Archive binär als `engine.zip` und `reference.zip` in dasselbe Verzeichnis. Der separate Referenzordner bleibt außerhalb des normalen DLL-Suchpfads. Die echte Paketprobe erzeugt je eine isolierte A- und B-Kopie, ruft die Installationsprüfung und die native Hilfe auf und kontrolliert danach das Original. Der Feldtest selbst benötigt Modell und Hardware.
 5. Mit der zum Paket passenden Revision und der SHA des **Adapterlaufs** das innere ZIP gegen die gebundene native Eingabe prüfen. Die letzte Zeile ist optional, sobald zwei vollständige echte Serien vorliegen. Die Dateien lokal halten.
 

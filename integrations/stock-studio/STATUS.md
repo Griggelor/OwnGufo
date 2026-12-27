@@ -2,7 +2,24 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
-## G79 · Aktueller Stand der Abnahme
+## G80 · Vollpaket geprüft, 8060S-Abnahme offen
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52116511470/artifacts/17979261441)** · [Prüfsummen](PORTABLE.md) · [Entwicklung](G80.md) · [Nächste Schritte](ROADMAP.md)
+
+Der ältere [abgebrochene Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/52103710944) ist überholt. Die [Adapterprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52109490640) bei `85bf837e` lief noch mit G79 als gebundener Engine. Die G80-Engine stammt aus dem erfolgreich abgeschlossenen Folgelauf für `53120555`. Die [Bindung](engine67.json) wurde erst nach erfolgreichem Abschluss und separater Prüfung der beiden Eingabearchive aktualisiert.
+
+| Prüfung | Ergebnis und Grenze |
+|---|---|
+| [Nativer Windows-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52109027057) | G80 aus 39 gebundenen Eingaben für gfx1151. Alle 31 erwarteten Marker der EXE gefunden. Vier geänderte Dateien gegenüber G79. Plattformdiagnose und Erstellung des nativen Archivs bestanden. Das Bundle-Profil überspringt die vollständigen CPU- und Rust-Suiten des separaten Testprofils. Die Linux-CI des Adapters prüfte beide Wörterbuchpfade mit je 45.483 Fällen und 23.957 Treffern sowie fünf Rust-Tests des Textstarts. |
+| [Adapter und Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52116511470) | 452 Windows-Tests, fünf isolierte MCP-Szenarien und 24 Prüfungen im gepackten Adapter. Beide Starter, native CLI und frische Installation mit minimalem Suchpfad geprüft. Getrennte HIP-Kopien A/B, Negativkontrollen für Index und DLL, Feldstarter und Offline-Plan. |
+| Lokale Integration | 447 bestandene Tests und fünf plattformbedingte Auslassungen unter Linux. Fünf isolierte MCP-Fälle. Synthetische HTTP- und Logdaten mit echten lokalen Verbindungen für die Bild- und Textprüfung. Der Dateivergleich G79/G80 mit echten EXE-Hashes und simulierten Messwerten erkennt den absichtlich zu kurzen Clientlauf. |
+| [Filter](checks/prefill80_test.py) und [Kandidaten](checks/candidate80_test.py) | 1.232 Fälle im strikten Hostpfad, separater nicht-strikter Test, zwölf simulierte HIP-Fehler, sechs Wiederverwendungsproben und vier erkannte Mutationen. Zusätzlich fünf Mutationen der Kandidatenauswahl, fünf der Abzweigungen und sechs der Q8-Aufteilung erkannt. Fehlende, alte und überlappende Messwerte wurden mit Gegenbeispielen geprüft. |
+| [Binärcode und Decode](lab80/README.md) | Sechs Q8-Vollkachelvarianten der EXE stimmen bytegenau mit den zugehörigen Laborvarianten überein. Vier Spezialisierungen melden je null VGPR-Auslagerungen, die beiden Kontrollen je 29. Sieben Tests des Auslesers. Hostkontrolle der Decode-Stichprobe und des Speicherbedarfs. Unter künstlicher Unterdeckung bleibt im schnellen Decode-Pfad eine ungeprüfte Annahme. Der Befund erfordert auf der GPU einen Abgleich von Stichprobe und Vollscan. |
+| Erneute Prüfung nach Download | Hülle und inneres Archiv separat geprüft. 468 Dateien, davon 374 native Nutzdateien, 29 Adaptermodule und 16 Starter-Skripte. Alle Manifest-Hashes, EXE, HIP-Dateien und Adapterquellen geprüft. Frisch entpackt und die gebundene Engine mit den extrahierten Python-Modulen erkannt. Der unabhängige Zusammenbau unter Linux ergab dieselben 467 Nutzdateien mit identischen SHA-256-Werten. Einzige Inhaltsabweichung war die Serialisierung von `manifest.json` mit anderer Schlüsselreihenfolge und Zeilenenden. Das Linux-ZIP war dadurch 52 Byte kleiner. Ausgeliefert wird das unveränderte innere Windows-ZIP. |
+
+**Feldabnahme.** Windows-CI und Hostversuche verwenden keine Nano-Gewichte auf der 8060S. Noch offen sind reale HIP-Ausführung und Parität, Zuwachs an Shared-Speicher, physische Residenz, Bild- und Werkzeugqualität sowie Prefill und Decode im selben korrekten 130k-Auftrag. `Adapter/Nano-Serie.cmd` ist der erste Test. StrictVRAM bleibt aktiv, Flash Next im Adapter gesperrt. [G79](G79.md) bleibt separat als Rückweg verfügbar.
+
+## G79 · Vorherige Abnahme
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52098354360/artifacts/17971967327)** · [Prüfsummen](PORTABLE.md) · [Entwicklung](G79.md) · [Roadmap](ROADMAP.md)
 

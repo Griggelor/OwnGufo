@@ -43,6 +43,23 @@ Ohne SLP sinkt `GdpConvFixKernel` von 94 auf 59 VGPR. Zwei MoE-Varianten steigen
 
 Auch das Q4-Modell nutzt [Q8-Projektionen](https://github.com/gufo-org/gufo/blob/4da5cd873eee8af0baa9ff267770fa9ea1119518/src/models/nemochonk_nano/nemochonk_weights.cpp#L59-L126). [Ganze Kacheln ab 128 Zeilen](https://github.com/gufo-org/gufo/blob/4da5cd873eee8af0baa9ff267770fa9ea1119518/src/models/nemochonk_nano/hip/nemochonk_prefill.hip#L2275-L2326) können die beiden `GemmQ8RegWKernel` mit FP32-Ausgabe erreichen. Der Vierzeilen-GDP-Pfad hängt unter anderem von gepackten Skalen ab. Die drei betroffenen Batch-Varianten setzen mehrere Sitzungen voraus.
 
+## Nachweis an der Windows-EXE von G80
+
+[Ergebnisse je Symbol](q8-binary.json) · [Prüfprogramm](q8_binary.py) · [Sieben Gegenproben und Referenztests](q8_binary_test.py) · [Compilerexperiment](https://github.com/Griggelor/OwnGufo/actions/runs/52106961742/artifacts/17975298352) · [Native Eingabe G80](https://github.com/Griggelor/OwnGufo/actions/runs/52109027057/artifacts/17978668924)
+
+Der Vergleich liest die eingebetteten gfx1151-Objekte, ordnet Funktionen aus der ELF-Symboltabelle ihren Codebytes und Compilerangaben zu und prüft erst die G79-Basis, dann jede volle G80-Kachel. Alle sechs Funktionen stimmen in Codebytes und den sieben geprüften Ressourcenangaben mit der jeweiligen Laborreferenz überein. Das gesamte Prefill-Objekt muss sich unterscheiden, weil die EXE Kontroll- und spezialisierte Varianten gemeinsam enthält.
+
+| Vollkachel | Codebytes | VGPR | SGPR | VGPR-Auslagerungen | Privates Segment in Byte |
+|---|---:|---:|---:|---:|---:|
+| FP16 · Kontrolle | 62.396 | 240 | 28 | 29 | 120 |
+| FP16 · Addition | 15.576 | 235 | 54 | 0 | 0 |
+| FP16 · Schreiben | 54.896 | 231 | 34 | 0 | 0 |
+| FP32 · Kontrolle | 60.064 | 240 | 32 | 29 | 120 |
+| FP32 · Addition | 13.184 | 220 | 54 | 0 | 0 |
+| FP32 · Schreiben | 52.512 | 216 | 34 | 0 | 0 |
+
+Alle sechs melden Wave32, 36.864 Byte gemeinsamen Speicher und keine SGPR-Auslagerung. Der SGPR-Bedarf der Additionsvarianten steigt auf 54. Über die ganzen EXEs hinweg stimmen 123 von 127 Geräteobjekten im Code überein. Die erfassten Einträge steigen von 4.921 auf 4.925, davon Nano von 316 auf 320. Die Zahl der Nano-Kernel mit VGPR-Auslagerungen bleibt bei sechs, da beide alten Varianten als Kontrollen mitgeliefert werden. Der statische Vergleich belegt weder die Pfadwahl im Betrieb noch gesparte Zeit. Für den direkten Zeitvergleich dient `Nano-Q8.cmd` mit identischer EXE und vier kalten Textläufen. Der Bildfall bleibt Aufgabe der vollständigen Serie.
+
 ## Verlustfreie Aufteilung der Indexschlüssel
 
 [CPU-Experiment](index80.cpp) · [Rohdaten](index80.csv) · [G79-Gegenbeispiel für reines FP8](../checks/fp8_index79.py)
@@ -68,16 +85,26 @@ Die Rechnung addiert zu den zuerst gelesenen Bytes den Anteil der Nachlesevorgä
 
 **Prüfumfang**. Vier Varianten, acht endliche Szenarien, insgesamt 100 Auswahllisten bei 6.890.936 bewerteten Paaren, keine abweichende Liste nach der Korrektur. Alle 65.536 FP16-Bitmuster einschließlich Slot-Wiederverwendung durchlaufen die drei geteilten Formate. Nichtendliche Schlüssel werden separat vor dem Packen abgewiesen. Das ist kein Test eines GPU-Rückfalls. Eine absichtlich genullte Fehlergrenze wird erkannt. Zwei Builds, davon einer mit ASan und UBSan, ergaben bytegleiche CSVs. LeakSanitizer war deaktiviert. Reale Modellverteilungen, eine nachweislich konservative GPU-Grenze und Messungen gegen den vorhandenen Filter stehen aus. Kein Format ist für das Paket aktiviert.
 
+## Decode ohne Rücklesen des Überlaufflags
+
+[Ausführbarer Hostversuch](decode_guard.py) mit der transformierten Produktionsfunktion `IndexerTopKDecodeFiltered`, der realen Stichprobenauswahl und Baummaske. Die HIP-Aufrufe sind simuliert. Über die 63.489 ganzzahligen Präfixgrößen von 2.048 bis 65.536 vollständigen 16er-Kacheln steigen die ausgewählten Kachelindizes streng an und bleiben vor der ersten neuen Position. Das umfasst sowohl den 130k-Fall als auch die höheren Stichprobenstufen. Für 1.152 Aufrufe mit 1–8 Zeilen, neun Längen, vier Speichergrößen und vier Betriebs- bzw. Fehlerfällen stimmte die Verzweigung mit der unabhängig gezählten oberen Grenze je Teilbereich überein. Drei absichtliche Änderungen wurden erkannt.
+
+Der Verzicht auf das Rücklesen setzt zwei Eigenschaften voraus. Erstens passt der schlimmste Fall an Kandidaten in die zugewiesenen Plätze. Zweitens müssen die in der Stichprobe gewählten Schlüssel im Vollscan mit identischen Bewertungen die Schwelle erreichen. Die erste Eigenschaft folgt für die geprüften Formen aus der Aufteilung. Die zweite setzt auch übereinstimmende GPU-Rechnung voraus. Der künstliche Fehler setzt trotz ausreichender Stichprobe die Ergebnisanzahl auf null und das Überlaufflag auf eins. Bei 216 Aufrufen mit hinreichendem Platz kehrt der Host ohne Prüfung des Flags erfolgreich zurück. In 72 Fällen mit kleinerem Puffer liest er das Flag und verwirft den Versuch. Das ist eine Grenze unter Fehlerinjektion. Ein regulärer Auslöser bei korrekten Gewichten ist bisher nicht belegt.
+
 ## Reproduktion aus integrations/stock-studio
 
 Die Python-Abhängigkeiten für die Objektprüfung sind nur für dieses Offline-Labor erforderlich. Die nativen ZIPs vorab anhand ihrer SHA-256-Werte prüfen. Mit dem Workflow-Eingang `compiler` entstehen die vier Vergleichsmodule, mit `epilogue` die isolierten Varianten des Q8-Kernels. Der historische Compilervergleich verwendet den Quellstand aus dem verlinkten Lauf.
 
 ```bash
+python3 -B lab80/decode_guard.py "$upstream"
 python3 -B checks/transport80_bench.py --runs 15
 python3 -m pip install msgpack==1.2.4 zstandard==0.25.0
 python3 -B lab80/selftest.py engine73.zip engine79.zip
 python3 -B lab80/resources.py engine73.zip engine79.zip --lab compiler.zip
 python3 -B lab80/resources.py engine79.zip engine80.zip --epilogue epilogue.zip
+python3 -B lab80/q8_binary_test.py engine79.zip epilogue.zip
+python3 -B lab80/q8_binary.py engine79.zip engine80.zip epilogue.zip --sha256 b7dc4cf94e9b48441c0f787065bb6eaf9fad1c27a8fa1e7cba4bec9c3fbd6eb4 > /tmp/g80-q8.json
+cmp /tmp/g80-q8.json lab80/q8-binary.json
 g++ -std=c++20 -Wall -Wextra -Werror -O3 -march=native -ffp-contract=off lab80/index80.cpp -o /tmp/index80
 /tmp/index80 > /tmp/index80.csv
 cmp /tmp/index80.csv lab80/index80.csv
