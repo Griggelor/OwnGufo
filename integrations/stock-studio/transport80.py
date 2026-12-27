@@ -31,19 +31,23 @@ def _eligible(payload):
     return image
 
 
-def encode_large(payload, raw):
+def encode_large(payload, raw, traced=None):
     """Match the prior large-data-URI branch on fully validated JSON trees."""
     encoder = JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     fast = _eligible(payload)
     if not fast and raw.isascii() and b"\\u" not in raw:
-        return encoder.encode(payload).encode()
-    with BytesIO() as data:
-        if fast:
-            _emit(payload, data.write, encoder)
-        else:
-            for fragment in encoder.iterencode(payload):
-                data.write(fragment.encode())
-        return data.getvalue()
+        result = encoder.encode(payload).encode()
+    else:
+        with BytesIO() as data:
+            if fast:
+                _emit(payload, data.write, encoder)
+            else:
+                for fragment in encoder.iterencode(payload):
+                    data.write(fragment.encode())
+            result = data.getvalue()
+    if traced is not None:
+        traced(result, "chunked" if fast else "fallback")
+    return result
 
 
 def _emit(value, write, encoder):

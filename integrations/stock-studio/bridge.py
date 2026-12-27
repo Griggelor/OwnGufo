@@ -206,13 +206,21 @@ def translate(path, raw, defaults=None, budget=None, report=None):
     payload = original.copy()
 
     def translated():
+        def traced(data, mode):
+            if report:
+                note(f"event=media_json80 mode={mode} input_bytes={len(raw)} output_bytes={len(data)}")
+            return data
+
+        large = utf8 and len(raw) >= 1 << 20
         if utf8 and payload == original and b"\\u" not in raw:
+            if report and large and b";base64," in raw:
+                return traced(raw, "unchanged")
             return raw
         # A single emoji otherwise widens the entire serialized base64 history
         # to four bytes per character before the final UTF-8 conversion.
-        # Many JSON clients escape every non-ASCII character, including
-        # emoji as surrogate pairs. They widen the decoded string too.
-        if utf8 and len(raw) >= 1 << 20 and b";base64," in raw:
+        if large and b";base64," in raw:
+            if report:
+                return transport80.encode_large(payload, raw, traced)
             return transport80.encode_large(payload, raw)
         return encode(payload)
 

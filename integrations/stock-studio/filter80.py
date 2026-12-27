@@ -25,8 +25,12 @@ def _bounds(pass_data, v):
     rows, dense, filtered, fallback, identity = pass_data
     groups, sent, checks, overflow, rejected = (v[k] for k in COUNTERS)
     enabled = v["enabled"]
-    if (enabled > 1 or groups != sent + rejected or overflow > sent
-            or checks > sent or (not enabled and checks != sent)):
+    # G80 IndexerTopKFiltered has 256 MiB scratch and 128 flag slots.
+    # Up to 131072 positions, 512 rows need at most 16384 samples each
+    # and at most 64 slots per layer. Capacity always fits. Launch errors
+    # abort the pass, only device overflows may fall back to dense.
+    if (enabled > 1 or rejected or groups != sent or overflow > sent
+            or checks != (LAYERS if enabled and groups else sent)):
         raise ValueError
     if not groups:
         if filtered or fallback or identity % LAYERS:
@@ -44,16 +48,12 @@ def _bounds(pass_data, v):
         raise ValueError
     # Every layer has chunks-1 full groups and one terminal group, whose
     # length may equal WIDTH. All fallback rows must be partitionable that way.
-    bad = rejected + overflow
     gap = chunks * WIDTH - rows
-    deficit = bad * WIDTH - fallback
-    idle = LAYERS - checks if enabled else 0
-    if not 0 <= idle <= LAYERS or rejected < idle * chunks:
-        raise ValueError
+    deficit = overflow * WIDTH - fallback
     if gap:
         tails, remainder = divmod(deficit, gap)
-        if (remainder or not idle <= tails <= LAYERS
-                or not idle * (chunks-1) <= bad - tails <= LAYERS * (chunks-1)):
+        if (remainder or not 0 <= tails <= LAYERS
+                or not 0 <= overflow - tails <= LAYERS * (chunks-1)):
             raise ValueError
     elif deficit:
         raise ValueError
@@ -134,7 +134,7 @@ def _summary(scope, mode):
         raise ValueError
     stats = tuple(_uint(f, k) for k in (*COUNTERS, "saved_checks", "passes"))
     groups, sent, checks, overflow, rejected, saved, passes = stats
-    if (not passes or groups % LAYERS or groups != sent + rejected or overflow > sent
+    if (not passes or groups % LAYERS or rejected or groups != sent or overflow > sent
             or checks + saved != sent or (not mode and saved)):
         raise ValueError
 
@@ -160,17 +160,15 @@ def _summary(scope, mode):
         by_width[width] = (n, rows, filtered, fallback)
 
     n, rows, filtered, fallback = map(sum, zip(*by_width.values()))
-    bad = overflow + rejected
-    if (n != passes or not bad <= fallback <= WIDTH*bad
-            or not groups-bad <= filtered <= WIDTH*(groups-bad)):
+    if (n != passes or not overflow <= fallback <= WIDTH*overflow
+            or not groups-overflow <= filtered <= WIDTH*(groups-overflow)):
         raise ValueError
-    # Each active layer needs a check. A layer can be inactive only if all
-    # its groups were rejected. At most 64 groups fit in one layer/pass.
+    # All eight layers submit every group, one check per layer in grouped mode.
     if mode:
-        low = max(low, (checks+LAYERS-1)//LAYERS)
-        high = min(high, (checks+rejected)//LAYERS)
-        if sent > checks * (32768//WIDTH):
+        active, remainder = divmod(checks, LAYERS)
+        if remainder or not low <= active <= high or sent > checks * (32768//WIDTH):
             raise ValueError
+        low = high = active
     if (low > high or groups < low*LAYERS
             or WIDTH*groups-filtered-fallback > high*LAYERS*(WIDTH-1)):
         raise ValueError

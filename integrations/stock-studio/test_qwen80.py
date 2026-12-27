@@ -30,6 +30,9 @@ def serve(port, scenario):
     assert not os.environ.get("OWNGUFO_PREFILL80") and not os.environ.get("GPU_MAX_HW_QUEUES")
     assert os.environ["OWNGUFO_FIELD_TEST"] == "1"
     print("G80 event=memory_preflight result=pass reason=within_estimate")
+    print("G80 engine=OwnGufo-G80-4da5cd87 sha256=" + "a"*16 +
+          " profile=gufo-qwen4-q4 native scheduler/KV/template, draft=mtp, vision=on, context=8192")
+    print("event=strict_vram phase=capacity_plan result=allow bytes=1073741849")
     print(PLAN)
     print("event=qwen_plan result=allow gpu_bytes=1073741849 host_bytes=11")
     print("G80 event=slot_contract speculative=1")
@@ -53,7 +56,7 @@ def serve(port, scenario):
             assert json.loads(raw)["reasoning"]["effort"] == "high"
             calls.append(1)
             sample("chat")
-            result = answer(raw)
+            result = answer(raw,129 if scenario=="overrun" and len(calls)==2 else None)
             if scenario == "wrong" and len(calls) == 1:
                 result["output"][-1]["content"][0]["text"] = "PRIVATE"
             data = json.dumps(result).encode()
@@ -86,8 +89,9 @@ class TestQwen(unittest.TestCase):
     setUp = _Launch.setUp
 
     def test_controller_loopback(self):
-        for scenario, expected in (("normal",None), ("wrong","thinking_quality"), ("growth","shared_growth")):
-            report = {"experiment":{}}
+        for scenario, expected in (("normal",None), ("wrong","thinking_quality"), ("growth","shared_growth"),
+                                   ("overrun","thinking_budget_unverified")):
+            report = {"experiment":{}, "engine":"a"*64, "draft":"mtp"}
             port = free_port()
             cmd = [sys.executable,"-B","-u",Path(__file__).resolve(),str(port),scenario]
             with self.subTest(scenario=scenario), patch.object(api,"ADAPTER",self.root), \
@@ -96,6 +100,10 @@ class TestQwen(unittest.TestCase):
                     qwen80.run(api,cmd,port,report,idle=.05)
                 except api.Stop as exc:
                     self.assertEqual(str(exc),expected)
+                    if scenario == "overrun":
+                        self.assertEqual(report["experiment"]["status"],"budget_unverified")
+                        self.assertEqual(report["memory"]["samples"],10)
+                        self.assertNotIn("reasoning_saved", report["experiment"])
                 else:
                     self.assertIsNone(expected)
                     self.assertEqual(report["experiment"]["status"],"cap_observed")
@@ -127,13 +135,16 @@ class TestQwen(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text())["reason"],"load_timeout")
 
     def test_missing_or_mixed_evidence(self):
-        for line in (PLAN.replace("1073741849","99"),PLAN.replace("qwen","nano"),"event=hip_module status=unknown",
+        for line in ("event=strict_vram phase=capacity_plan result=deny reason=host",
+                     "event=strict_vram phase=pin result=device status=1",
+                     PLAN.replace("1073741849","99"),PLAN.replace("qwen","nano"),"event=hip_module status=unknown",
                      "event=memory_stop", "event=qwen_plan result=allow gpu_bytes=1 host_bytes=11",
                      "event=engine_contract context=8192 slots=2 vision=1", "event=slot_contract speculative=0"):
             with self.subTest(line=line),self.assertRaises(api.Stop):
                 qwen80.Evidence({}).observe(line)
         with self.assertRaisesRegex(api.Stop,"duplicate"):
             ev=qwen80.Evidence({})
+            ev.observe("event=strict_vram phase=capacity_plan result=allow bytes=1073741849")
             ev.observe(PLAN)
             ev.observe(PLAN)
         with self.assertRaisesRegex(api.Stop,"qwen_evidence"):

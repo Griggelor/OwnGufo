@@ -21,7 +21,7 @@ def answer(body, reason=None):
                     content=[dict(type="output_text", text=text)])
     thought = dict(type="reasoning", status="completed", summary=[dict(type="summary_text", text="DO_NOT_LOG")])
     return dict(object="response", model="gufo-qwen4-q4", status="completed", error=None,
-                incomplete_details=None, output=[thought, item],
+                incomplete_details=None, cache_persist=False, output=[thought, item],
                 usage=dict(input_tokens=80, input_tokens_details=dict(cached_tokens=0),
                            output_tokens=reason+18, output_tokens_details=dict(reasoning_tokens=reason),
                            total_tokens=98+reason))
@@ -43,7 +43,7 @@ class Thinking(unittest.TestCase):
         for r in requests:
             self.assertEqual((r["model"],r["reasoning"],r["temperature"],r["max_output_tokens"]),
                              ("gufo-qwen4-q4",{"effort":"high"},0,1024))
-            self.assertFalse(r["stream"] or r["store"] or r["cache_prompt"])
+            self.assertFalse(r["stream"] or r["store"] or r["cache_prompt"] or r["cache_capture"] or r["cache_persist"])
             self.assertNotIn("logit_bias",r)
         self.assertEqual(requests[4]["text"]["format"]["type"],"json_schema")
         self.assertEqual(requests[6]["tool_choice"],"required")
@@ -56,16 +56,24 @@ class Thinking(unittest.TestCase):
         for request in requests:
             self.assertNotIn(request["input"],json.dumps(report))
 
-    def test_no_binding_or_cache_advantage(self):
+    def test_unbound_cap_and_asymmetric_cache(self):
+        report = {}
+        t.exercise(lambda body: answer(body,70),report)
+        self.assertEqual((report["status"],report["quality_pass"],report["cache_free"]),
+                         ("cap_unobserved",True,True))
+        self.assertEqual(report["reasoning_saved"],0)
         def send(body):
-            data = answer(body,70)
-            data["usage"]["input_tokens_details"]["cached_tokens"] = 20
+            data = answer(body)
+            if json.loads(body)["reasoning_budget_tokens"] == 128:
+                data["usage"]["input_tokens_details"]["cached_tokens"] = 80
             return data
         report = {}
-        t.exercise(send,report)
-        self.assertEqual((report["status"],report["quality_pass"],report["cache_free"]),
-                         ("cap_unobserved",True,False))
-        self.assertEqual(report["reasoning_saved"],0)
+        with self.assertRaisesRegex(Stop,"thinking_cache"):
+            t.exercise(send,report)
+        self.assertEqual(report["status"],"cache_conflict")
+        self.assertFalse(report["cache_free"])
+        self.assertEqual(report["arms"]["limited"]["cached_tokens"],320)
+        self.assertNotIn("client_delta_ns",report)
 
     def test_quality_failures_preserve_other_samples(self):
         for i,path,bad in (
@@ -110,11 +118,14 @@ class Thinking(unittest.TestCase):
     def test_protocol_and_budget(self):
         for mutation, code in (
                 (lambda r:r.update(model="other"),"response"),
+                (lambda r:r.pop("cache_persist"),"cache_persist"),
+                (lambda r:r.update(cache_persist=True),"cache_persist"),
+                (lambda r:r.update(cache_persist=0),"cache_persist"),
+                (lambda r:r.update(cache_persist=None),"cache_persist"),
                 (lambda r:r.update(error="DO_NOT_LOG"),"response"),
                 (lambda r:r["usage"].update(total_tokens=5),"usage"),
                 (lambda r:r["usage"].pop("output_tokens_details"),"usage"),
                 (lambda r:r["usage"]["output_tokens_details"].update(reasoning_tokens=True),"usage"),
-                (lambda r:r["usage"]["output_tokens_details"].update(reasoning_tokens=129),"budget"),
                 (lambda r:r["usage"].update(input_tokens=79,total_tokens=225),"input")):
             with self.subTest(code=code):
                 report = {}
@@ -127,6 +138,25 @@ class Thinking(unittest.TestCase):
                     t.exercise(send,report)
                 self.assertEqual(report["status"],"partial")
                 self.assertNotIn("DO_NOT_LOG",json.dumps(report))
+
+    def test_overrun_keeps_all_measurements_without_cap_claim(self):
+        for overrun in (129, 256):
+            calls = []
+            def send(body):
+                calls.append(body)
+                return answer(body, overrun if len(calls) == 2 else None)
+            report = {}
+            with self.assertRaisesRegex(Stop,"^thinking_budget_unverified$"):
+                t.exercise(send,report)
+            self.assertEqual(len(calls),8)
+            self.assertEqual(report["status"],"budget_unverified")
+            self.assertTrue(report["quality_pass"])
+            self.assertEqual(report["cases"][0]["limited"]["reasoning_tokens"],overrun)
+            self.assertEqual(report["arms"]["limited"]["reasoning_tokens"],overrun+384)
+            self.assertEqual(report["budget_overruns"],1)
+            self.assertNotIn("cap_pairs",report)
+            self.assertNotIn("reasoning_saved",report)
+            self.assertNotIn("client_delta_ns",report)
 
     def test_silent_thinking_off(self):
         report = {}

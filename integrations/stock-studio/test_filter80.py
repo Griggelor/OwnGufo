@@ -10,7 +10,7 @@ from test_metrics79 import interrupted
 
 
 def pair(rows=513, enabled=1, dense=513, filtered=3591, fallback=513,
-         identity=0, groups=16, sent=15, checks=8, overflow=1, rejected=1):
+         identity=0, groups=16, sent=16, checks=8, overflow=2, rejected=0):
     return [dict(event="nano_prefill", stage="submitted", rows=str(rows), dense_rows=str(dense),
                  filtered_rows=str(filtered), fallback_rows=str(fallback), identity_rows=str(identity)),
             dict(event="nano_filter80", stage="checked", rows=str(rows), enabled=str(enabled),
@@ -39,28 +39,34 @@ class FilterEvidence(unittest.TestCase):
         records = pair() + pair()
         records[1]["secret"] = "PRIVATE"
         self.assertFalse(replay(records, row, counts))
-        self.assertEqual(row["filter80"], dict(enabled=1, groups=32, submitted=30, checks=16,
-                                               overflows=2, rejected=2, saved_checks=14, passes=2))
+        self.assertEqual(row["filter80"], dict(enabled=1, groups=32, submitted=32, checks=16,
+                                               overflows=4, rejected=0, saved_checks=16, passes=2))
         self.assertFalse(replay(no_filter(42), dict(cached_tokens=0, prefill_tokens=42), counts))
         self.assertEqual(counts["filter80"], dict(row["filter80"], passes=3))
         self.assertNotIn("PRIVATE", json.dumps([row, counts]))
-        self.assertTrue(replay(pair(enabled=0, checks=15), {}, counts))
+        self.assertTrue(replay(pair(enabled=0, checks=16), {}, counts))
 
     def test_geometry(self):
-        for events in [pair(), pair(enabled=0, checks=15),
-                       pair(sent=14, checks=7, overflow=0, rejected=2),
-                       pair(dense=4104, filtered=0, fallback=4104, sent=0, checks=0,
-                            overflow=0, rejected=16),
+        for events in [pair(), pair(enabled=0, checks=16),
+                       pair(dense=4104, filtered=0, fallback=4104, overflow=16),
                        pair(32768, 1, 0, 262144, 0, 0, 512, 512, 8, 0, 0)]:
             self.assertFalse(replay(events, dict(cached_tokens=49152)), events)
         for events in [pair(checks=7), pair(enabled=0), pair(checks=9), pair(sent=14),
-                       pair(groups=15, sent=14), pair(overflow=2), pair(identity=8),
+                       pair(groups=15, sent=14), pair(overflow=1), pair(identity=8),
                        pair(dense=512), pair(fallback=1), pair(filtered=3592),
                        pair(dense=514, filtered=3590, fallback=514),
-                       pair(dense=1024, filtered=3080, fallback=1024, sent=14, checks=7,
-                            rejected=2, overflow=0),  # idle layer must have rejected its tail
+                       pair(dense=1024, filtered=3080, fallback=1024, checks=7),
                        no_filter(43, 7), no_filter(42, 336, 7), no_filter(42, 336, 336)]:
             self.assertTrue(replay(events, {}), events)
+
+    def test_capacity_rejection_impossible(self):
+        for events in [pair(sent=15, overflow=1, rejected=1),
+                       pair(enabled=0, sent=15, checks=15, overflow=1, rejected=1),
+                       pair(sent=14, checks=7, overflow=0, rejected=2),
+                       pair(dense=4104, filtered=0, fallback=4104, sent=0, checks=0,
+                            overflow=0, rejected=16)]:
+            with self.subTest(marker=events[1]):
+                self.assertIn("filter80_marker", replay(events, dict(cached_tokens=49152)))
 
     def test_prefix_constraints(self):
         for start, events in [(0, no_filter(2048)), (0, no_filter(2049, 16392, 16384)),
@@ -81,7 +87,7 @@ class FilterEvidence(unittest.TestCase):
                 self.assertTrue(replay(bad, completion))
         row = dict(finish="cancelled", prefill_tokens=0)
         self.assertFalse(replay(pair(), row))
-        self.assertEqual(row["filter80"]["saved_checks"], 7)
+        self.assertEqual(row["filter80"]["saved_checks"], 8)
         self.assertTrue(replay([], dict(prefill_tokens=42)))
 
     def test_abort_and_subsequent_success(self):
@@ -143,6 +149,16 @@ class FilterEvidence(unittest.TestCase):
                 damaged = deepcopy(report)
                 damaged["filter80"][key] = value
                 self.assertFalse(filter80.validate_run(damaged, 1))
+        # Relabel an actual overflow as a capacity rejection at both levels.
+        for mode, original in enumerate((single, report)):
+            damaged = deepcopy(original)
+            for scope in (damaged, damaged["requests"][0]):
+                f = scope["filter80"]
+                f["overflows"] -= 1
+                f["rejected"] += 1
+                f["submitted"] -= 1
+                f["saved_checks" if mode else "checks"] -= 1
+            self.assertFalse(filter80.validate_run(damaged, mode))
         for checks in (1, 15, 17, 24):
             # Forge both levels consistently while preserving saved+checks.
             damaged = deepcopy(report)

@@ -82,3 +82,24 @@ class TransportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Telemetry(unittest.TestCase):
+    def test_exact_choice_after_validation(self):
+        from checks.field64 import summarize
+        lines = []
+        for mode, extra in (("chunked", {"verbose":True}), ("unchanged", {}),
+                            ("fallback", {"verbose":True, "numbers":[0]*1024})):
+            raw = bridge.encode(dict(image=IMAGE, private="PRIVATE", **extra))
+            with patch.object(bridge,"note",side_effect=lines.append):
+                out = bridge.translate(bridge.CHAT,raw,report=lambda _: None)
+            self.assertEqual(lines[-1],
+                 f"event=media_json80 mode={mode} input_bytes={len(raw)} output_bytes={len(out)}")
+            self.assertEqual(json.loads(out)["private"],"PRIVATE")
+        self.assertEqual(len(lines),3)
+        info = summarize(lines+["event=media_json80 mode=PRIVATE input_bytes=4 output_bytes=1",
+                                "event=media_json80 mode=unchanged input_bytes=1048576 output_bytes=2"])
+        self.assertEqual(info["media_json80"]["invalid"],2)
+        self.assertNotIn("PRIVATE",json.dumps(info))
+        for mode in ("chunked","unchanged","fallback"):
+            self.assertEqual(info["media_json80"][mode]["requests"],1)

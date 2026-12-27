@@ -76,6 +76,7 @@ def summarize(lines):
     placements, chats, errors, stats = [], [], {}, []
     model_needs = []
     native, issues = {}, set()
+    media = {}
     retention = Retention(262144)  # Adapter maximum, not a per-request context.
     cache_events = {}
     gpu_wait_gave_up = chat_failures = pending = 0
@@ -105,6 +106,19 @@ def summarize(lines):
         pairs = re.findall(r"(?:^|\s)([a-z_][a-z_0-9]*)=(\S*)", line)
         f = dict(pairs)
         event = f.get("event")
+        if event == "media_json80":
+            mode = f.get("mode")
+            counts = [f.get(k, "") for k in ("input_bytes", "output_bytes")]
+            if (mode in ("chunked", "unchanged", "fallback") and len(f) == len(pairs)
+                    and all(re.fullmatch(r"[1-9][0-9]{0,9}", n) for n in counts)
+                    and int(counts[0]) >= 1 << 20
+                    and (mode != "unchanged" or counts[0] == counts[1])):
+                row = media.setdefault(mode, dict(requests=0, input_bytes=0, output_bytes=0))
+                row["requests"] += 1
+                row["input_bytes"] += int(counts[0])
+                row["output_bytes"] += int(counts[1])
+            else:
+                media["invalid"] = media.get("invalid", 0) + 1
         if event in NATIVE_EVENTS:
             if len(f) != len(pairs):
                 issues.add("duplicate_fields")
@@ -334,6 +348,8 @@ def summarize(lines):
                   memory_plans=plans, chat_options=options,
                   actual_placement=next(iter(placement_evidence)) if len(placement_evidence) == 1 else "unknown",
                   queue_budgets=queue_budgets, queue_policies=queue_policies, engine_contracts=engine_contracts)
+    if media:
+        result["media_json80"] = media
     observed = retention.report()
     if observed["status"] != "absent":
         result["retention80"] = observed

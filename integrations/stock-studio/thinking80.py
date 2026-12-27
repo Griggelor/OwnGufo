@@ -26,6 +26,7 @@ CASES = (
 def _body(label, prompt, arm):
     # Qwen4's native default is high. Both arms explicitly enable it.
     body = dict(model=MODEL, input=prompt, stream=False, store=False, cache_prompt=False,
+                cache_capture=False, cache_persist=False,
                 temperature=0, max_output_tokens=LIMIT, reasoning={"effort": "high"},
                 reasoning_budget_tokens=BUDGET[arm])
     if label in ("json", "tool"):
@@ -76,7 +77,7 @@ def _integer(value, low, high):
     return value
 
 
-def _sample(data, label, expected, arm):
+def _sample(data, label, expected):
     if (not isinstance(data, dict) or data.get("object") != "response" or data.get("model") != MODEL
             or data.get("status") not in ("completed", "incomplete") or data.get("error") is not None
             or not isinstance(data.get("output"), list)):
@@ -90,8 +91,8 @@ def _sample(data, label, expected, arm):
         _integer(usage["total_tokens"], inputs + output, inputs + output)
     except (TypeError, KeyError):
         raise Stop("thinking_usage") from None
-    if arm == "limited" and reason > CAP:
-        raise Stop("thinking_budget")
+    if data.get("cache_persist") is not False:
+        raise Stop("thinking_cache_persist")
     items = data["output"]
     if not all(isinstance(item, dict) for item in items):
         raise Stop("thinking_response")
@@ -124,7 +125,7 @@ def exercise(send, report):
             started = perf_counter_ns()
             response = send(body)
             elapsed = perf_counter_ns() - started
-            row = _sample(response, label, expected, arm)
+            row = _sample(response, label, expected)
             del response
             row["client_ns"] = elapsed
             case[arm] = row
@@ -135,16 +136,27 @@ def exercise(send, report):
         a, b = case["default"], case["limited"]
         if a["input_tokens"] != b["input_tokens"]:
             raise Stop("thinking_input")
-        case["cap_observed"] = a["reasoning_tokens"] > CAP and b["reasoning_tokens"] == CAP
-        case["client_delta_ns"] = b["client_ns"] - a["client_ns"]
 
     a, b = report["arms"]["default"], report["arms"]["limited"]
+    # Gufo may finish a UTF-8 character past the cap. Usage alone cannot
+    # distinguish that case from an ignored budget. Preserve both arms.
     report.update(quality_pass=a["correct"] == b["correct"] == len(CASES),
-                  cap_pairs=sum(case["cap_observed"] for case in report["cases"]),
-                  reasoning_saved=a["reasoning_tokens"] - b["reasoning_tokens"],
-                  output_saved=a["output_tokens"] - b["output_tokens"],
-                  client_delta_ns=b["client_ns"] - a["client_ns"],
+                  budget_overruns=sum(case["limited"]["reasoning_tokens"] > CAP for case in report["cases"]),
                   cache_free=not (a["cached_tokens"] or b["cached_tokens"]))
+    if not report["cache_free"]:
+        report["status"] = "cache_conflict"
+        raise Stop("thinking_cache")
+    if report["budget_overruns"]:
+        report["status"] = "budget_unverified"
+        raise Stop("thinking_budget_unverified")
+    for case in report["cases"]:
+        control, limited = case["default"], case["limited"]
+        case["cap_observed"] = control["reasoning_tokens"] > CAP and limited["reasoning_tokens"] == CAP
+        case["client_delta_ns"] = limited["client_ns"] - control["client_ns"]
+    report.update(cap_pairs=sum(case["cap_observed"] for case in report["cases"]),
+                  reasoning_saved=a["reasoning_tokens"] - b["reasoning_tokens"],
+                  output_saved=a["output_tokens"] - b["output_tokens"])
+    report["client_delta_ns"] = b["client_ns"] - a["client_ns"]
     if not report["quality_pass"]:
         report["status"] = "quality_failed"
         raise Stop("thinking_quality")

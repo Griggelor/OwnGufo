@@ -27,10 +27,26 @@ def main(root):
         assert hashlib.sha256(raw).hexdigest() == previous.FILES[name][0]
         src = previous.transform(name, raw.decode())
         new = app.transform(name, raw.decode())
-        assert new == p.transform(name, src)
         if name == p.KERNEL:
-            assert src.split("bool IndexerTopKFiltered(")[0] == new.split("bool IndexerTopKFiltered(")[0]
+            # All device arithmetic, barriers and kernel arguments are frozen.
+            # Stage 2 admits unordered pairs to the exact OrderedKey test.
+            # Only Stage 3 may now raise the overflow flag.
+            before = src.split("bool IndexerTopKFiltered(")[0]
+            after = new.split("bool IndexerTopKFiltered(")[0]
+            def code(text):
+                return re.sub(r"\s+", "", re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S))
+            expected = code(before)
+            assert expected.count("else*overflow=1u;") == 2
+            expected = expected.replace("else*overflow=1u;", "")
+            for total_name, prefix in (("total0", ""), ("total1", "16+"), ("total", "")):
+                terms = (total_name+"[e]", "lbf["+prefix+"2*e+hi]")
+                expected = p.once(expected, ">=".join(terms), "!("+"<".join(terms)+")")
+            expected = p.once(expected, "if(*overflow!=0u||longest", "if(longest")
+            expected = p.once(expected, "*overflow=1u;", "atomicOr(overflow,1u);")
+            assert expected == code(after).replace("(void)overflow;", "")
             assert src.split("bool IndexerTopKDecodeFiltered(")[1] == new.split("bool IndexerTopKDecodeFiltered(")[1]
+        else:
+            assert new == p.transform(name, src)
         try:
             p.transform(name, new)
         except ValueError:

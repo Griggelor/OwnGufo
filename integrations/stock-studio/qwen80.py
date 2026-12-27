@@ -9,6 +9,7 @@ import time
 
 import pairs72
 import thinking80
+from adapter_config import NATIVE80
 from smoke71 import Stop
 
 PROFILE = "gufo-qwen4-q4"
@@ -33,6 +34,20 @@ class Evidence:
         pairs = re.findall(r"(?:^|\s)(\w+)=(\S*)", line)
         f = dict(pairs)
         event = f.get("event")
+        if line.startswith("G80 engine="):
+            if ("identity" in self.seen or f.get("engine") != NATIVE80 or f.get("profile") != PROFILE or
+                    f.get("sha256") != self.report.get("engine","")[:16] or
+                    f.get("draft") != self.report.get("draft","") + "," or f.get("context") != "8192"):
+                raise Stop("qwen_identity")
+            self.seen.add("identity")
+        if event == "strict_vram":
+            if len(f) != len(pairs) or f.get("result") not in ("allow","device") or f.get("status","0") != "0":
+                raise Stop("qwen_strict")
+            if f.get("phase") == "capacity_plan":
+                if "capacity_gate" in self.seen or f["result"] != "allow":
+                    raise Stop("qwen_gate")
+                self.report["gate_bytes"] = _number(f,"bytes")
+                self.seen.add("capacity_gate")
         if "[ERROR]" in line or event in ("memory_stop", "device_lost", "device_lost_shutdown",
                                           "load_failed", "adapter_incomplete", "adapter_drain_timeout"):
             raise Stop("qwen_runtime")
@@ -47,7 +62,7 @@ class Evidence:
             total = sum(_number(f, key) for key in ("weight_bytes", "buffer_bytes", "state_bytes",
                                                   "growth_bytes", "later_bytes", "error_bytes"))
             if (f.get("profile") != "qwen" or f.get("result") != "allow" or not _number(f,"weight_bytes")
-                    or total != _number(f,"gpu_bytes") or _number(f,"error_bytes") != 1 << 30):
+                    or total != self.report.get("gate_bytes") or total != _number(f,"gpu_bytes") or _number(f,"error_bytes") != 1 << 30):
                 raise Stop("qwen_capacity")
             self.report.update(gpu_bytes=total, host_bytes=_number(f,"host_bytes"))
         if event == "qwen_plan" and (f.get("result") != "allow" or
@@ -83,7 +98,7 @@ class Evidence:
     def verify(self, *, end=False):
         if self.error:
             raise Stop(self.error)
-        expected = {"memory_preflight","capacity_plan","qwen_plan","hip_module","engine_contract","slot_contract"}
+        expected = {"identity","capacity_gate","memory_preflight","capacity_plan","qwen_plan","hip_module","engine_contract","slot_contract"}
         if end:
             expected.update(("field_stopped","memory_summary"))
             if self.calls != 8:
@@ -143,7 +158,8 @@ def run(api, argv, port, report, *, idle=65):
                 try:
                     thinking80.exercise(send, report["experiment"])
                 except Stop as exc:
-                    if str(exc) not in ("thinking_quality", "thinking_unverified"):
+                    if str(exc) not in ("thinking_quality", "thinking_unverified", "thinking_cache",
+                                        "thinking_budget_unverified"):
                         raise
                     failure = exc
                 print("Qwen4. Messe den Leerlauf.", flush=True)
