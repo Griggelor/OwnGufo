@@ -4,6 +4,8 @@ on:
     branches: [studio]
     paths:
       - '.github/workflows/studio-adapter.yml'
+      - '.github/workflows/studio-checks.yml'
+      - 'integrations/stock-studio/lab81/flash_fixture.py'
       - 'integrations/stock-studio/*.py'
       - 'integrations/stock-studio/host.cpp'
       - 'integrations/stock-studio/*.cmd'

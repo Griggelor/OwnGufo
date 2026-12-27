@@ -1,6 +1,7 @@
 """Model-free Flash G81 CLI regression. Run with Python 3.12+ from the checkout.
 
-python -I -B lab81/flash_fixture.py [path/to/unpacked/Adapter/runtime]
+python -I -B lab81/flash_fixture.py [path/to/unpacked/Adapter/runtime] [--g81]
+The current revision must be G81R1. Use --g81 only for the historical G81 build.
 Compare stdout against flash_fixture.csv. All amounts in bytes. Empty cells
 mean unavailable or inapplicable. These synthetic subsets are not measurements.
 """
@@ -16,6 +17,11 @@ import sys
 import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
+
+REVISION = "G81R1"
+if sys.argv[-1] == "--g81":
+    sys.argv.pop()
+    REVISION = "G81"
 
 if not __debug__ or len(sys.argv) > 2:
     raise SystemExit("Use python -I -B flash_fixture.py [Adapter/runtime] without -O")
@@ -124,7 +130,7 @@ def run(root, case):
     console = output.getvalue()
     assert root.name not in raw + console and all(path.name not in raw + console for path in files)
     data = json.loads(raw)
-    assert data["adapter_revision"] == "G81" and data["offline_only"] == 1
+    assert data["adapter_revision"] == REVISION and data["offline_only"] == 1
     assert data["flash_hold"] is True and data["launch_allowed"] is False and data["plan_complete"] == 0
     assert data["reference_device_after_reserve_bytes"] == 92*GIB
     assert data["reference_host_after_reserve_bytes"] == 24*GIB

@@ -72,10 +72,31 @@ class Operator(unittest.TestCase):
                 proc.stdout.close.assert_called_once()
                 proc.stdin.close.assert_called_once()
 
+    def test_stop_racing_exit(self):
+        from contextlib import contextmanager
+        proc = Mock(returncode=0)
+        proc.communicate.return_value = (transcript(),None)
+
+        @contextmanager
+        def monitor(proc, note, *, strict):
+            watch = Mock()
+            watch.unhealthy.return_value = False
+            yield watch
+            note("event=memory_stop phase=load reason=shared action=already_exited")
+            watch.unhealthy.return_value = True
+
+        with patch.dict(os.environ, {"SystemRoot":str(Path.cwd())}), \
+                patch.object(lab.win_guard,"child",return_value=nullcontext(proc)), \
+                patch.object(lab.memory_watch,"monitor",side_effect=monitor), \
+                patch.object(lab,"capacity"), self.assertRaisesRegex(lab.Stop,"^memory_stop_shared$"):
+            lab.execute(Path.cwd(),False)
+
     def test_one_process_bounded_and_guarded(self):
         proc = Mock(returncode=0)
         proc.communicate.side_effect = [subprocess.TimeoutExpired("lab",.25),(transcript(),None)]
-        self.assertEqual(self.run_lab(proc,[False]*3)["ids"], 1318912)
+        result = self.run_lab(proc,[False]*3)
+        self.assertEqual(result["ids"], 1318912)
+        self.assertFalse(result["gpu_pair_observed"])
         for health, clock, rc, msg in [([True],(0,),0,"memory_stop"),
                 ([False,True],(0,1),0,"memory_stop"), ([False],(0,180),0,"timeout"),
                 ([False,False],(0,1),1,"operator")]:

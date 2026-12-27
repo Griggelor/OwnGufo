@@ -107,23 +107,34 @@ def execute(target, check):
     capacity()
     # Kill and join before closing pipes. A blocked stdout reader can
     # otherwise postpone the process-tree cleanup indefinitely on timeout.
+    failure = []
+    def notice(event):
+        match = re.fullmatch(r"event=memory_stop phase=load reason=(ram|commit|host_unknown|shared|monitor|gpu_unknown) action=[a-z_]+", event)
+        if match:
+            failure.append(match[1])
+
+    def guard(watch):
+        require(not watch.unhealthy(), "memory_stop" + ("_" + failure[0] if failure else ""))
+
     with ExitStack() as cleanup:
         with win_guard.child(args,env,cwd=target,capture=True) as proc:
             cleanup.callback(proc.stdin.close)
             cleanup.callback(proc.stdout.close)
-            with memory_watch.monitor(proc, lambda _:None, strict=True) as watch:
+            with memory_watch.monitor(proc, notice, strict=True) as watch:
                 deadline = time.monotonic() + 180
                 while True:
-                    require(not watch.unhealthy(), "memory_stop")
+                    guard(watch)
                     require(time.monotonic() < deadline, "timeout")
                     try:
                         output, _ = proc.communicate(timeout=.25)
                         break
                     except subprocess.TimeoutExpired:
                         continue
-                require(not watch.unhealthy(), "memory_stop")
-                require(proc.returncode == 0, "operator")
-    return parse(output)
+            # Include a stop racing the last read. A short job can finish
+            # before Windows exposes the GPU counters. Record that explicitly.
+            guard(watch)
+            require(proc.returncode == 0, "operator")
+    return dict(parse(output), gpu_pair_observed=watch.seen_gpu is True)
 
 
 def main():
