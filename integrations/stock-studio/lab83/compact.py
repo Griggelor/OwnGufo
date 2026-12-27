@@ -55,6 +55,11 @@ def generate(root, hip):
         pivot = "constexpr int kTopKSplits = 32;"
         src = once(src, pivot, pick + pivot)
     src = once(src, dense, safe + mapped)
+    # Exact power-of-two scaling preserves the closed-form oracle. Using
+    # a packed row for q or w alone now changes the winning set on row 33.
+    src = once(src, "      w.host[t*4+3]=1;", """      const float scale = (t&1 || t==16) ? 16.f : 1.f;
+      q.host[t*512+3*128+axis[3]]=scale;
+      w.host[t*4+3]=1.f/scale;""")
     decl, method, tests = (HERE / "compact.inc").read_text().split("// @section")
     src = once(src, "struct Trial {", decl + "\nstruct Trial {" + method)
     src = src[:src.index("  void run(")] + tests
