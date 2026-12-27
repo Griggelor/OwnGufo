@@ -2,6 +2,23 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G81R4 · 27.12.2026 · Windows x64, StrictVRAM
+
+**[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52177818578/artifacts/18004240098)** · [Build und Installation](https://github.com/Griggelor/OwnGufo/actions/runs/52177818578) · [Quellstand](https://github.com/Griggelor/OwnGufo/commit/806761f1cf87722996cb0c143ba984ad83650097) · [Ergebnisse](G81R4.md) · [Anleitung](README.md)
+
+Die endgültige GitHub-Hülle enthält genau `OwnGufo-Windows-x64.zip`. Das innere Windows-ZIP entspricht der separat bereitgestellten Datei `OwnGufo-G81R4-StrictVRAM-Windows-x64.zip`, 151.958.095 Byte. Das [Adapter-Artefakt](https://github.com/Griggelor/OwnGufo/actions/runs/52177818578/artifacts/18004085873) allein reicht für den Modelltest nicht aus. Den früheren Integrationslauf 52177394610 mit demselben Revisionsnamen wegen der überholten Labor-Eingaben nicht zur Abnahme verwenden.
+
+| Datei oder Archiv | SHA-256 |
+|---|---|
+| Inneres Vollpaket | `e29a8b6037769d576b7731480579e1d556193a1b02a69bc990daf0505b4e690c` |
+| GitHub-Hülle 18004240098 | `7833243510cf23235216cb1fa072b289064c9f770d8324d1317bb9b071aaf799` |
+| Adapter-ZIP im Artefakt 18004085873 | `a7716157978637df56811f4431836980ca870936090babd878fe82315ebb8103` |
+| GitHub-Hülle 18004085873 | `bede0fbd8fd6202fa4bf82cc318dce3f92363c83d70164c03782259277c620c4` |
+| [HIP-Hülle für Labor 85](https://github.com/Griggelor/OwnGufo/actions/runs/52177522689/artifacts/18001759345) | `635f5a17f36d7aabf6d5cc3c750961d9b05f4d4a1af4bfe44ec4dd4abac346e6` |
+| `lab85/held85.exe` | `4bb20d03ff2ce763b40cf2f8b79cbe0bae028b9c0582dc0d5f8b80a05123bbe1` |
+
+[Alle gebundenen Eingaben](engine67.json) · [Wiederaufbau](BUILD.md). Die Aufbewahrungsfrist von GitHub Actions ist begrenzt. G81R3 getrennt erhalten. Frisch entpacken und alle sieben Ordner mit `manifest.json` und `upstream-input-manifest.txt` zusammen lassen. Keine Modellgewichte enthalten. Zuerst `Adapter/Nano-Serie.cmd`. Flash Next bleibt gesperrt.
+
 ## G81R3 · 27.12.2026 · Windows x64, StrictVRAM
 
 **[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52170486295/artifacts/18000670976)** · [Build und Installation](https://github.com/Griggelor/OwnGufo/actions/runs/52170486295) · [Quellstand](https://github.com/Griggelor/OwnGufo/commit/dfd62c6e1b2a3f7f9fa60aa3e04aee0c53aab328) · [Ergebnisse](G81R3.md) · [Anleitung](README.md)

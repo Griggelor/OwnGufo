@@ -2,6 +2,18 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G81R4 · Nächster Entscheidungspunkt auf der 8060S
+
+[Gesamtbericht](G81R4.md) · [Labor und Gegenproben](lab85/README.md) · [Unsloth und Vergleichsprojekte](lab85/upstream.md) · [Anleitung](README.md)
+
+1. **Nano 95B UD-Q4_K_XL.** Auf freiem Gerät zuerst `Adapter/Nano-Serie.cmd`. Zuerst Sicherheit, Antwort, tatsächlich bestätigte Werkzeugwirkung, Abbruch und Wiederanlauf prüfen. Maßstab bleibt die erste kalte Bildanfrage in Stufe fünf mit 130.000 frischen Eingabepositionen und Werkzeugen. 2.500–3.000 t/s entsprechen 52,00–43,33 Sekunden Prefill. 100–130 t/s entsprechen 10,00–7,69 ms je ausgegebenem Token. Bereits vorhandene G81R2-, R3- oder R4-Serien mit `python3 -I -B lab85/suffix85.py SERIE.json` prüfen. Bei Grenzübertritt oder Systemproblemen alle weiteren Lasttests aussetzen.
+2. **Prefill.** Bei gefilterten Gruppen zuerst den neuen Dreiervergleich `Nano-Register.cmd` nach Entladen aller Modelle messen. Er erfasst auch Aufrufe ohne Überlauf. Bei Registerdruck oder fehlendem Zeitgewinn entscheidet B gegen A. Keine Vorteile aus dem Lesevolumen ableiten. Vor nativer Freigabe den gemeinsamen Stichproben-Umbau separat gegen G81, breitere Gruppen, echte FP16-Werte und Überlauf mit gleichen IDs, Zählern und Auswahl bei Gleichstand prüfen. Bei beobachteten Überläufen zusätzlich die selektive Nacharbeit und GPU-Liste aus Labor 82/83 untersuchen.
+3. **GPU-MTP und Tools.** Nur bei tatsächlich geeigneten Greedy-Übergängen die Übergabekosten mit `Nano-MTP.cmd` prüfen. Bei aktiver Grammatik zuerst je Breite den erlaubten Rang, vollständige Ablehnung und Laufzeit messen. Große Listen mit späten Treffern sind der Kandidat für [Labor 85](lab85/guide/README.md), kleine Listen können verlieren. Ohne zustandsgleiche Grammatik, Stoppmenge, KV-Rücknahme und Erfolg der nächsten Anfrage keine längere Verkettung. Fehler des letzten Warteaufrufs vor der Wiederverwendung des Puffers injizieren. Werkzeuge im Test belassen.
+4. **Drafter und Wörterbuch.** `exceeds_suffix_only` prüft die besonders günstige Annahme kostenloser Verifikation aller rückblickend kürzbaren einfachen Runden. Ist die Lücke größer, zuerst andere Kosten untersuchen. Andernfalls feste und adaptive Grenzen auf getrennten Aufgaben mit identischen Ausgangszuständen vergleichen. Rückblickende Annahmelängen dürfen keine Eingaben des Planners sein. Korrektur, Rücknahme, Wörterbuchtreffer, vermiedene MTP-Aufrufe und echte Ausgaben getrennt bilanzieren. Keine Änderung allein wegen einer besseren Annahmequote.
+5. **Vision und Speicher.** Bei Studio mit und ohne Vorlagenrückruf die native Zählung identischer vollständiger Bildanfragen prüfen. Interne Schätzungen von Studio separat halten. Bei gleich großen Bildern A–B–A die korrekte Bildantwort und Wiederverwendung vor dem ersten geänderten Bild messen. Keine neue Host-Kopie und kein SSD-Streaming. Qwen4 Q4 und Q8 mit DFlash2 sowie Q4 mit MTP getrennt prüfen. Flash Next bleibt nach dem G64-Systemstillstand bis zur nachgewiesenen Ursachenbehebung gesperrt.
+
+Für die Standardengine bleibt ein belegter Korrektheitsfehler oder vergleichbare Gerätedaten Voraussetzung. Die vorigen Einträge zeigen die Entwicklung dieser Entscheidungen.
+
 ## G81R3 · Entscheidungen für den nächsten nativen Umbau
 
 [Ergebnisse](G81R3.md) · [Herleitung und Fremdquellen](lab84/upstream.md) · [Versuchsgrenzen](lab84/README.md) · [Betrieb](README.md)

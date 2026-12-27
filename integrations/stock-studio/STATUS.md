@@ -2,6 +2,22 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G81R4 · Geprüftes Windows-Testpaket für Nano 95B
+
+**[Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52177818578/artifacts/18004240098)** · [Prüfsummen](PORTABLE.md) · [Ergebnisse](G81R4.md) · [Bauanleitung](BUILD.md) · [Labor](lab85/README.md) · [Roadmap](ROADMAP.md)
+
+| Prüfung | Ergebnis |
+|---|---|
+| [Windows 2022](https://github.com/Griggelor/OwnGufo/actions/runs/52177818578/job/161347979473) | 636 Tests bestanden ohne Überspringen. Fünf isolierte MCP-Szenarien mit zwei verlorenen Antworten, Neustart und Rücklesen bestanden. |
+| [Linux-CI](https://github.com/Griggelor/OwnGufo/actions/runs/52177818578/job/161347979369) | Vorherige Speicher- und Native-Prüfungen, G81-Overlay, 5 Rust-Tests und dichter Prefill-Vergleich bestanden. Lokal 631 von 636 Tests bestanden, fünf Windows-Fälle übersprungen. |
+| [Windows-Paket](https://github.com/Griggelor/OwnGufo/actions/runs/52177818578/job/161349332590) | 32 Tests am gepackten Adapter, SSE2-Aufruf, frische Installation mit minimalem PATH, beide Starter, native CLI, Offline-Prüfungen und Sperren bestanden. Fünf separate Operatoren geladen und vor Rechenstart abgebrochen. |
+| Unabhängige Prüfung | 484 Dateien einschließlich Manifest, 34 Module, 22 CMD-Starter. Alle 483 Nutzdateien und das rekonstruierte Manifest geprüft. 472 bisherige Nutzdateien bytegleich, darunter alle 374 unter `gufo/`. Acht geändert, drei ergänzt, keine entfernt. [Windows-ZIP binär reproduziert](lab83/repack.py). |
+| Entpackter Adapter | Zweimal 65 exakte Übertragungen, Abbruch und Wiederanlauf. Elf SSE2-Prüfungen im zweiten Lauf. [Zusätzlich 18 exakte Übertragungen](lab85/loopback85.py) bei zwei gleich großen PNGs mit identischer Vorlage. Alle fünf Operatoren separat mit je sieben Dateien vorbereitet. Flash-Offlinedaten entsprechen der Referenz. |
+| [HIP-Labor 85](https://github.com/Griggelor/OwnGufo/actions/runs/52177522689) | Zwölf gfx1151-Kernel für Windows gebaut. ASan/UBSan ohne Leckprüfung. 200.704 IDs je Arm, 1.204 simulierte Blöcke und zehn erkannte Fehler in zwei CPU-Versuchen. Die GPU-Ausführung steht aus. |
+| [Drafter und Auswahl](lab85/README.md) | 4.096 Vergleiche der Verifikationsgrenzen, 4.608 Sortiervergleiche und 588 Abläufe der geführten Auswahl einschließlich 178 Rückfällen auf den Host. Offline, keine geänderte Produktsteuerung. |
+
+**Feldstatus offen.** Zuerst `Adapter/Nano-Serie.cmd`. Für die kalte Bildanfrage mit 130.000 frischen Eingabepositionen, Vision und Tools liegen weder neue Raten noch ein Stabilitätsnachweis auf Windows 11 / Radeon 8060S vor. StrictVRAM aktiv. Kein SSD-Streaming. Flash Next bleibt nach dem ungeklärten G64-Stillstand gesperrt.
+
 ## G81R3 · Windows-Vollpaket freigegeben für den Nano-Test
 
 **[Geprüftes Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52170486295/artifacts/18000670976)** · [Bericht und Messdaten](G81R3.md) · [Prüfsummen](PORTABLE.md) · [Labor](lab84/README.md) · [Übernahmeentscheidungen](lab84/upstream.md)

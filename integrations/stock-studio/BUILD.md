@@ -2,6 +2,43 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G81R4 · Reproduktion mit zeileneindeutigen Eingaben
+
+[Endgültige Paketquellen](https://github.com/Griggelor/OwnGufo/commit/806761f1cf87722996cb0c143ba984ad83650097) · [Paketpipeline](https://github.com/Griggelor/OwnGufo/actions/runs/52177818578) · [HIP-Quellen](https://github.com/Griggelor/OwnGufo/commit/75c976b1e7d05677f61347e1ffc87eea6e60199e) · [HIP-Bau](https://github.com/Griggelor/OwnGufo/actions/runs/52177522689) · [Weitere Offline-Prüfungen](https://github.com/Griggelor/OwnGufo/commit/1e45c0a4a6aee4ab2d36a7a38199f84e7b3e106a)
+
+Die [Windows-Pipeline](../../.github/workflows/studio-adapter.yml) baut beide MSVC-Starter, prüft die Python-Distribution und holt die per SHA-256, Herkunft und Laufnummer festgelegten Komponenten. Die separate [HIP-Pipeline](../../.github/workflows/studio-gpu-lab85.yml) verwendet TheRock 10.1.0, ausschließlich gfx1151. Der frühere Integrationslauf 52177394610 verwendet noch die wiederholten Laborzeilen. Ausschließlich die Eingaben des endgültigen Pakets aus [engine67.json](engine67.json) verwenden.
+
+Für die folgenden Linux-Prüfungen ab `integrations/stock-studio` den aktuellen Zweig einschließlich der Offline-Skripte verwenden. `CLEAN` ist ein unverändertes Gufo-Checkout `4da5cd873eee8af0baa9ff267770fa9ea1119518` mit LF. `BUNDLE` ist das innere Vollpaket. Neben `adapter.zip` aus dem finalen Adapter-Artefakt sechs unveränderte GitHub-Hüllen als `engine.zip`, `reference.zip`, `lab82.zip`, `lab83.zip`, `lab84.zip` und `lab85.zip` bereitstellen. `fresh` und `rebuilt.zip` müssen unbenutzte Ziele sein. Linux x64, CPython 3.12.16 mit msgpack und zstandard, GCC 14.2 und C++20. CPU-Nummer bei Bedarf anpassen. ASan und UBSan liefen ohne Leckprüfung.
+
+```bash
+set -eo pipefail
+REV=806761f1cf87722996cb0c143ba984ad83650097
+export ASAN_OPTIONS=detect_leaks=0
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I -B checks/mcp61.py
+python3 -I -B lab84/check_screen.py
+python3 -I -B lab85/check_suffix.py
+taskset -c 6 python3 -I -B lab85/pair85.py
+python3 -I -B lab85/held.py "$CLEAN" | cmp - lab85/dense-linux.txt
+python3 -I -B lab85/held.py "$CLEAN" --sanitize | cmp - lab85/dense-linux.txt
+python3 -I -B lab85/faults.py "$CLEAN" | cmp - lab85/faults-linux.txt
+python3 -I -B lab85/wave85.py "$CLEAN" | cmp - lab85/wave-linux.txt
+python3 -I -B lab85/guide/guide85.py "$CLEAN" --sanitize
+(ulimit -c 0 && LC_ALL=C python3 -I -B lab85/guide/faults.py "$CLEAN")
+python3 -I -B lab85/kernel_report.py lab85.zip | cmp - lab85/kernels.json
+python3 -B checks/archive73.py "$BUNDLE" engine.zip "$REV"
+python3 -B assemble67.py adapter.zip engine.zip fresh rebuilt.zip "$REV" \
+  63e3d3948f582f1b83d755a6e810603a9cca690f07151d2987162da99f3791c4 \
+  81:07a7c55c5005ae3f83aae07803eeb4d0fea5c423
+python3 -I -B lab81/flash_fixture.py fresh/Adapter/runtime | cmp - lab81/flash_fixture.csv
+python3 -I -B lab83/repack.py fresh
+python3 -I -B lab81r1/loopback.py fresh/Adapter/runtime
+python3 -I -B lab84/loopback84.py fresh/Adapter/runtime
+python3 -I -B lab85/loopback85.py fresh/Adapter/runtime
+```
+
+`repack.py` reproduziert aus dem eigenständig zusammengesetzten Baum die Windows-Sortierung, den Zeilenumbruch des Manifests und die ZIP-Erstellerkennung. Die direkte Linux-Hülle weicht ab. Die Prüfung gilt für vorliegende Binäreingaben und Kompressorversion. Die vollständige Neuerstellung von HIP und MSVC kann andere Bytes erzeugen. Für den separaten Test der ursprünglichen Studio-Methoden siehe [Unsloth-Nachweis](lab85/upstream.md).
+
 ## G81R3 · Reproduktion des Windows-Vollpakets
 
 [Quellen des Pakets](https://github.com/Griggelor/OwnGufo/commit/dfd62c6e1b2a3f7f9fa60aa3e04aee0c53aab328) · [Ergänzende Offline-Prüfungen](https://github.com/Griggelor/OwnGufo/commit/c78acb7072aa4eb6989aacc1c80aa073c316e438) · [HIP-Bau](https://github.com/Griggelor/OwnGufo/actions/runs/52169856967) · [Paketpipeline](https://github.com/Griggelor/OwnGufo/actions/runs/52170486295)
