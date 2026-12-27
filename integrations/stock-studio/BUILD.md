@@ -2,6 +2,10 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G80R1 · Wiederaufbau mit unverändertem nativen Eingang
+
+Den [Adapter-Commit](https://github.com/Griggelor/OwnGufo/commit/3d53f93ed2b95ec82598bca1d88b0d60c6ed1b50) aus [Lauf 52123863662](https://github.com/Griggelor/OwnGufo/actions/runs/52123863662) für die Prüfung des ausgelieferten ZIP verwenden. Die Bindung bleibt auf G80. Für den Wiederaufbau die folgenden G80-Schritte mit `ADAPTER_COMMIT=3d53f93ed2b95ec82598bca1d88b0d60c6ed1b50` durchführen. Im inneren Archiv muss `--version` für beide Starter `Gufo Studio G80R1` und `OwnGufo-G80-4da5cd87` enthalten. Die [zusätzlichen CPU- und Binärprüfungen](lab80/R1.md) laufen separat. Der [Paketnachweis](PORTABLE.md) führt beide Hüllen und beide inneren ZIPs.
+
 ## G80 · Native Engine, Referenz und Vollpaket
 
 [Overlay](native80/apply.py) · [Einstieg](../../.github/workflows/studio-g80.yml) · [Windows-Build](../../.github/workflows/windows-g80.yml) · [Regressionen](../../.github/workflows/studio-checks.yml) · [Paket](../../.github/workflows/studio-adapter.yml) · [Binärvergleich](lab80/README.md)

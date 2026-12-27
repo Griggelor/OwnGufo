@@ -2,6 +2,15 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G80R1 · Entscheidung vor der ersten Messung
+
+[Neue Befunde und Quellen](G80R1.md) · [Versuche](lab80/R1.md) · [Prüfstatus](STATUS.md) · [Paket](PORTABLE.md)
+
+1. **Eine Serie auf Windows.** `Nano-Serie.cmd` mit G80R1, bei vorhandener G80-Serie diese zuerst auswerten. `required_time_cut_pct` beziffert den verbleibenden Abstand getrennt nach Prefill und Decode im gültigen kalten Bildfall. Den realen Zeitanteil des Adapters unabhängig von der Engine bewerten.
+2. **Decode.** Den Anteil der Baumrunden, reale Tiefenverteilung, Wartezeiten und Verifikationskosten auswerten. Der [MTP-Versuch](lab80/draft80r.csv) widerlegt eine pauschale Einsparung durch Dreiergruppen. Bei relevanten Hostkosten als Nächstes eine begrenzte Greedy-Kette mit separatem Entwurfszustand gegen den bisherigen Planer vergleichen. Stop, verworfene Zeilen, beide alternativen Äste, Abbruch, Kontextende und Folgezustand prüfen. Keine Vermischung mit Sampling oder erzwungenen Tokens.
+3. **Prefill und Index.** Bei bestätigter Q8-Ausführung und hohem Anteil gezielt `Nano-Q8.cmd` oder `Nano-Filter.cmd` nutzen. Die [neuen kausalen Grenzfälle](lab80/edge_r1.py) auf echte gfx1151-Kernel mit getrennter Sollwertberechnung übertragen. Dazu Überdeckung der Stichprobe sowie Einzelzeile gegen 4 und 8 Zeilen prüfen. 131.109 Positionen nur in einem ausreichend großen separaten Laborpuffer testen. Die Serie bleibt bei 131.072 Plätzen.
+4. **Bei neuem nativen Build** die äußere [Q8-Argumentprüfung](lab80/q8_abi.py) erneut ausführen und die Hoststruktur gegen die neue Quelle prüfen. In einem späteren Gufo-Rebase auch die neue Funktion für nicht mitgezählten Managed-Speicher in #2625 gegen StrictVRAM prüfen. Keine automatische Übernahme von Expertenstreaming oder HIP-Tabellen ohne belegten Aufrufpfad.
+
 ## G80 · Reihenfolge ab 27.12.2026
 
 [Implementierung](G80.md) · [Abnahme](STATUS.md) · [Vollpaket](PORTABLE.md) · [Messverfahren](lab80/README.md)

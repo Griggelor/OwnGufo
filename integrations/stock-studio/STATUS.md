@@ -2,6 +2,19 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G80R1 · Vollpaket geprüft, 8060S-Abnahme offen
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52123863662/artifacts/17981513576)** · [Quellstand](https://github.com/Griggelor/OwnGufo/commit/3d53f93ed2b95ec82598bca1d88b0d60c6ed1b50) · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52123863662) · [Prüfsummen](PORTABLE.md) · [Übernahmen](G80R1.md) · [Rohdaten und Grenzen](lab80/R1.md)
+
+| Ebene | Ergebnis am 27.12.2026 |
+|---|---|
+| Windows-CI | 466 Tests erfolgreich, fünf isolierte MCP-Szenarien und 25 Tests im gepackten Adapter. Die neue Bildanfrage und der nachfolgende Stream liefen mit künstlichem Backend durch den gepackten Host. Beide Starter meldeten G80R1 und die G80-EXE. Native CLI, separater HIP-A/B-Aufbau, Negativproben für DLL und Index, Offline-Diagnose und Abbruch vor Modellwahl bestanden. |
+| Linux | Lokal 461 bestanden, fünf Windows-Fälle übersprungen, fünf isolierte MCP-Fälle bestanden. In CI je 45.483 Wörterbuchfälle mit 23.957 Treffern, fünf Rust-Tests des Textstarts, 1.232 strikte Filterfälle, zwölf simulierte HIP-Fehler, Kandidaten- und Q8-Kontrollen. Die bestehenden nativen Prüfungen liefen mit unverändertem Overlay. |
+| Unabhängige Kontrolle | 347 identische Entscheidungen einschließlich Fehlerklasse gegen G80. 31 Q8-ABI-Mutationen erkannt. CPU-Grenztest mit 81.920 Soll-IDs. 32.000 simulierte Verifikationssituationen mit unveränderter Greedy-Planwahl bei vorgezogener Berechnung. Keine GPU-Messung daraus ableiten. |
+| Download und Wiederaufbau | CRC und SHA-256 von Hülle und innerem Archiv, 468 Dateien, alle 374 nativen Nutzdateien, 29 Module und 16 Starter gegen die Eingaben geprüft. Unabhängiger Zusammenbau ergab identische 467 Nutzdateien und inhaltlich gleiches Manifest. Frisch entpackt mit isoliertem Linux-Python zusätzlich Enginebindung, 4-MiB-Bildwert, beide Schreibwege, Diagnose und Stream-Abschluss geprüft. |
+
+**Unverändert offen** sind Windows-Laufzeit mit echten Nano-Gewichten auf der 8060S, physische Residenz, Bild- und Werkzeugqualität sowie beide Zielraten im selben kalten 130k-Bildfall. Nur `Adapter/Nano-Serie.cmd` als Einstieg. Die CPU-Prototypen und Binärprüfer gehören zum Labor. G80 bleibt als Vergleich des Adapters, G79 für den Vergleich der nativen Engine.
+
 ## G80 · Vollpaket geprüft, 8060S-Abnahme offen
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52116511470/artifacts/17979261441)** · [Prüfsummen](PORTABLE.md) · [Entwicklung](G80.md) · [Nächste Schritte](ROADMAP.md)

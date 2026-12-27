@@ -2,6 +2,21 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G80R1 · 27.12.2026 · Empfohlen für den ersten Test
+
+**[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52123863662/artifacts/17981513576)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52123863662) · [Quellstand](https://github.com/Griggelor/OwnGufo/commit/3d53f93ed2b95ec82598bca1d88b0d60c6ed1b50) · [Bedienung](README.md) · [Änderungen](G80R1.md)
+
+Die GitHub-Hülle enthält genau `OwnGufo-Windows-x64.zip`. Das innere Windows-ZIP wird bytegleich als `OwnGufo-G80R1-StrictVRAM-Windows-x64.zip` weitergegeben. 151.580.736 Byte, 468 Dateien, alle drei Ordner und beide Manifeste. Die Modellgewichte liegen separat. Das komplette Archiv in ein neues beschreibbares Verzeichnis entpacken und `Adapter/Nano-Serie.cmd` starten. Bisherige Ordner getrennt lassen.
+
+| Bestandteil | SHA-256 |
+|---|---|
+| Vollpaket, inneres ZIP | `c7ff998ee7c007d8348b0d870be2e90cff17b0e48c778939d23aa99913399e51` |
+| GitHub-Hülle 17981513576 | `7b14340d2519804c7cbc907745cc825768917e58ea81d8da064b5ac8d510e055` |
+| Adapter vor Bindung, inneres ZIP | `e01810aa3a756bd1ec666afebb6d2064194e7a36a5b9fbafceffa7f50dccaa2d` |
+| Adapterhülle 17982530373 | `a63b2bc0774e821e361d071e7b7e73ac73104dd99eeaf9e756d9d38af9108e45` |
+
+[Native Eingaben und beide HIP-Dateien](engine67.json) wie bei G80 unten. Kein nativer Neubau. `manifest.json` führt weiterhin die Generation G80 und unter `source` den Adapter-Commit `3d53f93ed2b95ec82598bca1d88b0d60c6ed1b50`. Beide Starter zeigen mit `--version` die Adapterrevision G80R1. Der GitHub-Artefaktname allein trennt die beiden Stände nicht. Für die spätere Zuordnung Lauf und Hash mitführen.
+
 ## G80 · 27.12.2026 · Nano für Strix Halo
 
 **[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52116511470/artifacts/17979261441)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52116511470) · [Nativer Build](https://github.com/Griggelor/OwnGufo/actions/runs/52109027057) · [Bedienung](README.md) · [Technik](G80.md)
