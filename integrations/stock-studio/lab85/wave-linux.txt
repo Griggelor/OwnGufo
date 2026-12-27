@@ -1,0 +1,7 @@
+PASS wave85 trials=1204
+held85[j<4?j:j+8] wave check failed: split count
+held85[j]=key wave check failed: threshold
+threadIdx.x+j*1024 wave check failed: candidate or duplicate
+hi84*16,kWave wave check failed: candidate or duplicate
+s_bin << 12 wave check failed: threshold
+__syncthreads(); wave check failed: phase

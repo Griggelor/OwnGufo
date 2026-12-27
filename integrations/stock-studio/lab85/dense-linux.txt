@@ -1,0 +1,10 @@
+CASE pos=49152 rows=1 arm=A candidates=6091 us=0.000
+CASE pos=49152 rows=1 arm=B candidates=6091 us=0.000
+CASE pos=49152 rows=1 arm=C candidates=6091 us=0.000
+CASE pos=129967 rows=33 arm=A candidates=537708 us=0.000
+CASE pos=129967 rows=33 arm=B candidates=537708 us=0.000
+CASE pos=129967 rows=33 arm=C candidates=537708 us=0.000
+CASE pos=129536 rows=64 arm=A candidates=1036184 us=0.000
+CASE pos=129536 rows=64 arm=B candidates=1036184 us=0.000
+CASE pos=129536 rows=64 arm=C candidates=1036184 us=0.000
+PASS held85 mode=cpu rows=98 ids=200704
