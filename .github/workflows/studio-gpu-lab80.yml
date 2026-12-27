@@ -82,8 +82,13 @@ jobs:
           $cc = Get-ChildItem "$env:SDK_ROOT/lib/llvm/bin" -Filter '*clang-cl.exe' | Select-Object -First 1
           if (-not $cc) { throw 'SDK clang-cl not found' }
           & $cc.FullName --version
+          $lib = Get-ChildItem "$env:SDK_ROOT" -File -Recurse -Filter 'ockl.bc' | Select-Object -First 1
+          if (-not $lib) { throw 'SDK device library not found' }
+          $device = $lib.DirectoryName.Replace('\','/')
+          Write-Host "ROCm bitcode in $device"
           $common = @('/nologo', '/std:c++20', '/EHsc', '/MD', '/DNDEBUG', '/DNOMINMAX', '/I.', '/Iinclude', '/c',
-                      '/clang:-xhip', '/clang:--offload-arch=gfx1151', "/clang:--rocm-path=$env:SDK_ROOT",
+                      "/I$env:SDK_ROOT/include", "/clang:--rocm-device-lib-path=$device",
+                      '/clang:--offload-compress', '/clang:--offload-arch=gfx1151', "/clang:--rocm-path=$env:SDK_ROOT",
                       '/clang:-Wno-unused-command-line-argument')
           $cases = [ordered]@{
             base = @('/clang:-O3')
