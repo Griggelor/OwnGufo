@@ -1,4 +1,4 @@
-"""One controlled 130k Nano filter trial on synthetic text, same executable in A/B/B/A order."""
+"""One controlled 130k Nano filter or Q8 trial on synthetic text, same executable in A/B/B/A order."""
 from math import isfinite
 import re
 from statistics import median
@@ -18,6 +18,16 @@ def require(ok, reason):
 
 
 def _same_run(run, mode, trial):
+    q8 = trial["experiment"] == "Q8"
+    branch = run.get("q8_dispatch80", {})
+    shapes = branch.get("first", {}) if isinstance(branch, dict) else {}
+    require(isinstance(shapes,dict) and shapes and
+            shapes.keys() <= {"f16_add","f32_add","f16_write","f32_write"} and
+            all(type(i) is int and 0 <= i <= 3 for i in shapes.values()) and
+            1 in shapes.values() and type(branch.get("split")) is int and
+            branch["split"] == (mode if q8 else 1), "q8_dispatch")
+    if q8:
+        mode = 1  # Same grouped filter in both Q8 arms.
     info, task, cold = run["run_info"], run["long_test"], run["requests"][0]
     f = cold["filter80"]
     require(filter80.validate_run(run, mode), "filter")
@@ -46,11 +56,13 @@ def _same_run(run, mode, trial):
     require(all(type(cold[k]) in (int,float) and isfinite(cold[k]) and cold[k] > 0 for k in METRICS), "timings")
     return (info["scheme"], run["loaded_hip_sha256"], run["load"]["draft_limit"],
             task["fixture_digest"], task["answer_digests"], [x["generated_tokens"] for x in run["requests"]],
-            cold["prefill_passes"], tuple(f[k] for k in ("passes", "groups", "submitted", "overflows", "rejected")))
+            cold["prefill_passes"], shapes, tuple(f[k] for k in ("passes", "groups", "submitted", "overflows", "rejected")))
 
 
 def check(trial):
     """Check all completed stages before proceeding, compare only four complete runs."""
+    require(trial.get("experiment") in ("Filter","Q8"),"experiment")
+    q8 = trial["experiment"] == "Q8"
     ids, last = set(), 0
     runs = trial["runs"]
     require(0 < len(runs) <= 4, "length")
@@ -74,11 +86,16 @@ def check(trial):
     summary = dict(scope="cold_text_130000", paired_checks=[s["filter80"]["checks"] for s in samples],
                    identical_answers=True, power_known=reference[0] in pairs72.SCHEMES.values(),
                    driver_known=trial["display_driver"] != "unknown", metrics={})
+    summary["experiment"] = trial["experiment"]
+    summary["paired_q8_split"] = [run["q8_dispatch80"]["split"] for run in runs]
+    summary["first_q8_submission"] = reference[7]
     for key in METRICS:
         values = [s[key] for s in samples]
         single, grouped = median((values[0], values[3])), median(values[1:3])
-        summary["metrics"][key] = dict(single=single, grouped=grouped,
-                                       grouped_change_pct=round(100*(grouped/single-1), 4),
-                                       paired_changes_pct=[round(100*(values[b]/values[a]-1), 4)
-                                                           for a,b in ((0,1),(3,2))])
+        change = round(100*(grouped/single-1), 4)
+        delta = (dict(original=single, split=grouped, split_change_pct=change) if q8 else
+                 dict(single=single, grouped=grouped, grouped_change_pct=change))
+        delta["paired_changes_pct"] = [round(100*(values[b]/values[a]-1), 4)
+                                       for a,b in ((0,1),(3,2))]
+        summary["metrics"][key] = delta
     return summary

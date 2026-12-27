@@ -1,6 +1,9 @@
 """Generate isolated Windows compiler experiments. Never part of the Studio overlay."""
 from pathlib import Path
 import argparse
+import subprocess
+import sys
+import hashlib
 
 UNIT = "src/models/nemochonk_nano/hip/nemochonk_prefill.hip"
 CASES = ("base", "fence", "nocache", "fence_nocache", "split", "split_fence", "relax")
@@ -55,7 +58,16 @@ if __name__ == "__main__":
     cli.add_argument("case", choices=CASES)
     cli.add_argument("output", type=Path)
     args = cli.parse_args()
-    base = Path(UNIT).read_text(encoding="utf-8")
+    # Production now contains the winning candidate and a reference path.
+    # Start experiments from the pre-specialization kernel, never nest edits.
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+    from native80 import apply as app
+    data = subprocess.check_output(["git","show","HEAD:"+UNIT])
+    if hashlib.sha256(data).hexdigest() != app.FILES[UNIT][0]:
+        raise ValueError("unrecognized original prefill source")
+    if Path(UNIT).read_text(encoding="utf-8") != app.transform(UNIT,data.decode()):
+        raise ValueError("unrecognized active prefill overlay")
+    base = app.previous.transform(UNIT, data.decode())
     if args.output.resolve() == Path(UNIT).resolve():
         raise ValueError("use a separate file")
     args.output.write_text(variant(base,args.case), encoding="utf-8", newline="\n")

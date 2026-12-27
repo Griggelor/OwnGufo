@@ -436,6 +436,21 @@ def _long_run(counts, result, failed, missing):
             failed.add("long_reuse")
 
 
+def q8_marker(fields, report, failed, request):
+    """First submission per input precision and Add branch in this process."""
+    if (fields.get("stage") != "submitted" or
+            any(fields.get(k) not in ("0","1") for k in ("xh","add","split"))):
+        failed.add("q8_marker")
+        return
+    split = int(fields["split"])
+    shape = ("f16" if fields["xh"]=="1" else "f32") + ("_add" if fields["add"]=="1" else "_write")
+    q8 = report.setdefault("q8_dispatch80", dict(split=split, first={}))
+    if split != q8["split"] or shape in q8["first"]:
+        failed.add("q8_conflict")
+        return
+    q8["first"][shape] = request
+
+
 def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=False, calibration=None,
              long_test=None, measure=False, prefill_cancel=False):
     """Check one continuous, serial chat run, including the runner's idle markers."""
@@ -715,6 +730,12 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                 filter80.finish(chats[-1], counts["requests"][-1], failed)
             if generation in (73, 79, 80):
                 _check_native(chats[-1], counts["requests"][-1], measure, cancelling, missing, failed)
+        if event == "nano_q8_80":
+            if generation != 80:
+                failed.add("native_generation")
+            # Warm-up dispatches are distinguishable from measured requests.
+            active = chats and "forward" in chats[-1] and "done" not in chats[-1]
+            q8_marker(f, counts, failed, len(chats) if active else 0)
         if event in NATIVE_EVENTS:
             if event == "nano_filter80" and generation != 80:
                 failed.add("native_generation")

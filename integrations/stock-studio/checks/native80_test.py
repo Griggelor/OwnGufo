@@ -1,4 +1,4 @@
-"""Check exactly three changed upstream files on top of G79 and fail before partial updates."""
+"""Check exactly four changed upstream files on top of G79 and fail before partial updates."""
 from pathlib import Path
 import sys
 import tempfile
@@ -12,7 +12,7 @@ def main(root):
         dest = Path(temp)
         previous = overlay.previous
         files = overlay.FILES
-        changed = {overlay.prefill.ENGINE, overlay.prefill.KERNEL, overlay.prefill.HEADER}
+        changed = {overlay.prefill.ENGINE, overlay.prefill.KERNEL, overlay.prefill.HEADER, overlay.epilogue.UNIT}
         assert files == previous.FILES and changed <= files.keys()
         orig = {}
         for name in files:
@@ -48,7 +48,7 @@ def main(root):
         else:
             raise AssertionError("double overlay accepted")
         assert "event=nano_filter80" in (dest / overlay.prefill.ENGINE).read_text()
-        print("PASS G80 no partial write, CRLF and exact three-file delta over G79")
+        print("PASS G80 no partial write, CRLF and exact four-file delta over G79")
 
 
 if __name__ == "__main__":

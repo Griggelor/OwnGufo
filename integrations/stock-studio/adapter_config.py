@@ -30,7 +30,7 @@ WAVE73 = (b"event=nano_drafts", b"event=nano_prefill", b"event=nano_wide", b"eve
 STRICT73 = STRICT72 + WAVE73
 WAVE79 = (b"event=nano_cost79", b"event=nano_index79", b"identity_rows=")
 STRICT79 = STRICT73 + WAVE79
-WAVE80 = (b"event=nano_filter80", b"OWNGUFO_PREFILL80")
+WAVE80 = (b"event=nano_filter80", b"OWNGUFO_PREFILL80", b"event=nano_q8_80", b"OWNGUFO_Q8_BASE80")
 STRICT80 = STRICT79 + WAVE80
 STOCK_SHA = "6043a0498399fb8598be19f737b3fa43b45bbbe6f7170c997ef44885ae0e4910"
 # Native assembly writes the verified native hash beside the adapter, never in the exchangeable engine folder.

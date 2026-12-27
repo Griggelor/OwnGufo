@@ -992,6 +992,8 @@ def main(argv, home, direct=False):
             # Studio path never inherits a reference mode from the shell.
             if os.environ.get("OWNGUFO_FILTER_CONTROL80") == "single":
                 env["OWNGUFO_PREFILL80"] = "0"
+            elif os.environ.get("OWNGUFO_Q8_CONTROL80") == "original":
+                env["OWNGUFO_Q8_BASE80"] = "1"
     note(queue_policy(label, parts.profile.name, parts.mode, args.nano_queues, env))
     if label == "Gufo-v0.45.0" and parts.profile.name == "gufo-nano" and args.nano_queues == "auto":
         note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G80 engine or 0.44.0.")

@@ -26,7 +26,8 @@ class FilterTrial(unittest.TestCase):
         with patch.dict(p.os.environ, {"OWNGUFO_FILTER_CONTROL80":"single", "OWNGUFO_PREFILL80":"0"}):
             cls.single = controller.simulate("ok", single=True)
             cls.grouped = controller.simulate("ok")
-        for r in (cls.single,cls.grouped):
+            cls.original = controller.simulate("ok", q8_base=True)
+        for r in (cls.single,cls.grouped,cls.original):
             if r["verdict"] != "pass":
                 raise AssertionError(r["reasons"])
 
@@ -50,14 +51,15 @@ class FilterTrial(unittest.TestCase):
             with patch.object(sys, "argv", ["probe", "--filter-trial", other]), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 p.main()
 
-    def compare(self, problem=None):
+    def compare(self, problem=None, *, q8=False):
         calls = []
         def run(*args, **kwargs):
-            mode = int(not kwargs.get("single"))
+            mode = int(not kwargs.get("q8_base" if q8 else "single"))
+            self.assertFalse(kwargs.get("single" if q8 else "q8_base"))
             self.assertTrue(kwargs["long_test"])
             self.assertEqual(kwargs["context"],131072)
             calls.append(mode)
-            r = deepcopy(self.grouped if mode else self.single)
+            r = deepcopy(self.grouped if mode else self.original if q8 else self.single)
             cold = r["requests"][0]
             cold["prefill_ms"] = [70000, 64000, 66000, 72000][len(calls)-1]
             if len(calls) == 2 and problem:
@@ -69,10 +71,10 @@ class FilterTrial(unittest.TestCase):
                 patch("driver79.version",return_value="1.2.3.4"),patch.object(p.pairs72,"power",return_value="balanced"), \
                 patch.object(p,"run",side_effect=run),redirect_stdout(StringIO()):
             try:
-                code = p.filter_trial(self.root / gufo_model.MODEL, "a"*64)
+                code = p.filter_trial(self.root / gufo_model.MODEL, "a"*64, q8=q8)
             except p.Stop:
                 code = 1
-        path, = self.root.glob("Nano-G80-Filter-*.json")
+        path, = self.root.glob("Nano-G80-Q8-*.json" if q8 else "Nano-G80-Filter-*.json")
         data = json.loads(path.read_text())
         self.assertNotIn(str(self.root), path.read_text())
         path.unlink()
@@ -113,3 +115,66 @@ class FilterTrial(unittest.TestCase):
         data["runs"][3]["run_info"]["started_ms"] = data["runs"][2]["run_info"]["started_ms"]
         with self.assertRaisesRegex(p.Stop,"overlap"):
             trials80.check(data)
+
+    def test_isolated_q8_controller(self):
+        calls, trial = self.compare(q8=True)
+        self.assertEqual(calls, [0,1,1,0])
+        summary = trial["summary"]
+        self.assertEqual(summary["experiment"], "Q8")
+        self.assertEqual(summary["first_q8_submission"], {"f16_add":1, "f32_write":1})
+        self.assertEqual(summary["paired_q8_split"], calls)
+        self.assertEqual(summary["paired_checks"], [16]*4)
+        self.assertEqual(summary["metrics"]["prefill_ms"]["split_change_pct"], -8.4507)
+        self.assertNotIn("grouped_change_pct", summary["metrics"]["prefill_ms"])
+        for bad in (lambda r:r.pop("q8_dispatch80"),
+                    lambda r:r["q8_dispatch80"].update(split=0),
+                    lambda r:r["q8_dispatch80"].update(split=True),
+                    lambda r:r["q8_dispatch80"].update(first={"f16_add":0}),
+                    lambda r:r["q8_dispatch80"].update(first={"f16_add":True}),
+                    lambda r:r["q8_dispatch80"].update(first={"f16_add":1,"f32_write":2}),
+                    lambda r:r["q8_dispatch80"].update(first={"f16_add":1,"private":1}),
+                    lambda r:r["filter80"].update(enabled=0)):
+            calls, trial = self.compare(bad,q8=True)
+            self.assertEqual(calls,[0,1])
+            self.assertEqual(trial["verdict"],"fail")
+            self.assertNotIn("summary",trial)
+
+    def test_q8_control_isolation(self):
+        for label,field,control,expected in ((p.config.NATIVE80,"1","original","1"),
+                                             (p.config.NATIVE80,"0","original",None),
+                                             (p.config.NATIVE80,"1","1",None),
+                                             (p.config.NATIVE79,"1","original",None)):
+            with patch.object(bridge,"require67"):
+                self.launch(label,env=dict(OWNGUFO_Q8_BASE80="1", OWNGUFO_FIELD_TEST=field,
+                                           OWNGUFO_Q8_CONTROL80=control))
+            _,env,_ = self.started[-1]
+            self.assertEqual(env.get("OWNGUFO_Q8_BASE80"),expected)
+            self.assertNotIn("OWNGUFO_Q8_CONTROL80",env)
+            self.assertNotIn("OWNGUFO_PREFILL80",env)
+        with patch.object(p,"child") as proc:
+            for opts in ({}, {"multimodal":True}, {"boundary":True}, {"switch_test":True}, {"single":True}):
+                with self.assertRaises(p.Stop):
+                    p.run(["-c","131072"], self.root, 1234, q8_base=True, long_test=bool(opts), context=131072, **opts)
+            proc.assert_not_called()
+        for other in ("--filter-trial","--long-context","--plus","--series","--boundary","--long-test","--long-agent","--prefill-cancel"):
+            with patch.object(sys, "argv", ["probe", "--q8-trial", other]), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                p.main()
+
+    def test_q8_markers(self):
+        import field70
+        from test_filter80 import run79, no_filter
+        lines = [s.replace("G79","G80") for s in run79()]
+        i = next(i for i,s in enumerate(lines) if "event=nano_prefill " in s)
+        a,b = no_filter(42)
+        a.update(wide="0", capacity_rows="5632", saved_bytes="141295616")
+        lines[i:i+1] = [" ".join(f"{key}={value}" for key,value in f.items()) for f in (a,b)]
+        text = "event=nano_q8_80 split=1 xh=1 add=1 stage=submitted"
+        def report(*markers):
+            return field70.evaluate(lines[:i]+list(markers)+lines[i:],measure=True)
+        good = report(text)
+        self.assertEqual(good["verdict"],"pass")
+        self.assertEqual(good["q8_dispatch80"],dict(split=1,first={"f16_add":1}))
+        for invalid in (text,text.replace("xh=1","xh=2"),text.replace("add=1","add=-1"),
+                        text.replace("split=1","split=0").replace("xh=1","xh=0"),
+                        text.replace("submitted","executed"),text+" add=0"):
+            self.assertEqual(report(text,invalid)["verdict"],"fail")

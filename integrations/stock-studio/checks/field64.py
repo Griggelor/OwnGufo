@@ -8,7 +8,7 @@ import sys
 # interpreter already points at Adapter/runtime. Never use a log's directory.
 if __name__ == "__main__" and Path(__file__).name == "field64.py":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from field70 import NATIVE_EVENTS, record_native
+from field70 import NATIVE_EVENTS, record_native, q8_marker
 from filter80 import COUNTERS, LAYERS, WIDTH
 from retention80 import Retention
 
@@ -119,6 +119,11 @@ def summarize(lines):
                 row["output_bytes"] += int(counts[1])
             else:
                 media["invalid"] = media.get("invalid", 0) + 1
+        if event == "nano_q8_80":
+            if len(f) != len(pairs):
+                issues.add("duplicate_fields")
+            else:
+                q8_marker(f, native, issues, None)
         if event in NATIVE_EVENTS:
             if len(f) != len(pairs):
                 issues.add("duplicate_fields")

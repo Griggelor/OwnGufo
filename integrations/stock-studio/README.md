@@ -30,6 +30,7 @@ Im Sammelbericht zeigt `capacity_pair` die Unterschiede zwischen 8.192 und 131.0
 | `Nano-Grenze.cmd` | Optional nach der Serie. Beginnt bei 65.528 frischen Positionen. Die erste Antwort muss 65.536 überschreiten, dann folgen zwei Fragen mit Präfixwiederverwendung. |
 | `Nano-Abbruch.cmd` | Optional nach bestandenem Kurztest. Zählt mit dem geladenen Tokenizer auf 6.001 frische Positionen, trennt während des Prefills die Verbindung und prüft unmittelbar danach eine neue Antwort. |
 | `Nano-ROCm.cmd` | Optional nach bestandenem Kurztest. Vergleicht vier getrennte Kurzläufe mit derselben EXE und HIP 10.1, 10.2, 10.2, 10.1. |
+| `Nano-Q8.cmd` | Optional nach der Serie. Vergleicht den bisherigen und den spezialisierten Q8-Kernel in vier frischen 130k-Textläufen. |
 | `Nano-Filter.cmd` | Optional nach der Serie. Vergleicht einzelne und gebündelte Überlaufprüfungen in vier frischen 130k-Textläufen. |
 | `Qwen4-Budget.cmd` | Separater Versuch mit Qwen4 35B Q4. Vier Paare aus Text-, Rechen-, JSON- und Werkzeugaufgaben. Ohne Werkzeugausführung. |
 | `Nano-Auswertung.cmd` | Liest ausschließlich lokale G80-Vergleichsberichte. Schreibt bei einem auswertbaren Paar `Vergleich-G80-*.json`. Kein Serverstart. |
@@ -46,6 +47,10 @@ Bei Bedarf die Reihenfolge **6001, 131k** dreimal mit unverändertem Modell und 
 ### Messungen in G80
 
 Die Serie nutzt die gebündelte Prüfung automatisch. Ein langer Prefill kann mehrere Durchgänge haben. Erst wenn ein Durchgang bei Position 49.152 oder später beginnt, kommt der neue Pfad in Frage. `filter80.submitted` zählt angenommene Gruppen über alle acht Indexschichten. `checks` zählt abgeschlossene Rückkopien mit Wartevorgang, `saved_checks` die Differenz. Bei `overflows` oder `rejected` werden die betroffenen Zeilen vollständig nachgerechnet. Eine Verringerung der Wartevorgänge garantiert noch keinen Zeitgewinn.
+
+G80 wählt für volle Q8-Kacheln mit FP32-Ausgabe getrennte Kernel für Addition und Schreiben. Das betrifft auch Nano UD-Q4_K_XL. `q8_dispatch80` zeigt den ersten Start pro Eingabeformat und Ausgabeart. `split=1` bedeutet Spezialisierung. In `first` kennzeichnet 0 einen Start außerhalb einer gemessenen Anfrage und 1 die erste Anfrage. Einträge fehlen, wenn der Pfad keine volle Kachel erreicht. Die Meldung belegt die Einreichung. Das Ergebnis wird separat geprüft.
+
+`Nano-Q8.cmd` vergleicht bei durchgehend gebündeltem Filter die alte Variante mit den spezialisierten Kerneln im selben Programm. Vier Neustarts in der Reihenfolge alt, spezialisiert, spezialisiert, alt. `Nano-G80-Q8-*.json` enthält bei identischen Antworten und passender Pfadwahl die Zeitänderungen. Ein negatives `split_change_pct` bei `prefill_ms` bedeutet eine kürzere Dauer. Es gelten dieselben Voraussetzungen und Laufzeiten wie für den Filtervergleich. Beide Versuche sind freiwillig. Für den ersten Gerätetest genügt `Nano-Serie.cmd`.
 
 Für den gezielten Vergleich öffnet `Nano-Filter.cmd` nach Bestätigung viermal dasselbe Modell. Die Reihenfolge ist einzeln, gebündelt, gebündelt, einzeln. Andere Modelle vorher entladen. Die Serie muss zuvor mit diesem Modell und Gerät erfolgreich sein. Pro Start entstehen 130.000 frische Texteingabepositionen, zwei Folgefragen und 65 Sekunden Leerlauf. `Nano-G80-Filter-*.json` enthält bei Erfolg zwei gepaarte Änderungen je Messgröße und die beiden Mediane. Bei `prefill_ms` bedeutet ein negatives Vorzeichen kürzere Dauer. Verglichen wird nur die erste, kalte Anfrage. Geänderte Antwortbytes, ein anderer Modellstand, veränderte Rechenarbeit oder auffälliges Shared-Wachstum sperren die Wertung. Zwei Paare sind ein erster Hinweis. Der Einzellauf verwendet ebenfalls G80 mit den zusätzlichen Fehlerprüfungen.
 

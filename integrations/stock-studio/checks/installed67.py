@@ -94,7 +94,7 @@ def exercise(folder):
     if (check.returncode, check.stdout.strip()) != ((0, b"G80 install OK") if valid else
                                                    (2, b"Abbruch matching_G80_required")):
         raise ValueError(f"Incorrect test launcher generation {check!r}")
-    for flags in (["--qwen-budget"], ["--filter-trial"], ["--boundary"], ["--prefill-cancel"], ["--plus"], ["--long-test"], ["--long-agent"], ["--switch-test"], ["--series"], ["--compare-6001"], ["--compare-6001", "--long-context"]):
+    for flags in (["--qwen-budget"], ["--filter-trial"], ["--q8-trial"], ["--boundary"], ["--prefill-cancel"], ["--plus"], ["--long-test"], ["--long-agent"], ["--switch-test"], ["--series"], ["--compare-6001"], ["--compare-6001", "--long-context"]):
         extra = subprocess.run(probe+flags+["--check-install"], capture_output=True, timeout=20, input=b"")
         if (extra.returncode, extra.stdout) != (check.returncode, check.stdout):
             raise ValueError(f"Field launcher generation mismatch {extra!r}")
@@ -115,7 +115,7 @@ def exercise(folder):
             hip_copies(folder, base)
             # Run the unchanged launcher in the final tree, from another
             # directory. Declining must stop before any picker or model I/O.
-            for name in ("Qwen4-Budget.cmd", "Nano-Filter.cmd", "Nano-Grenze.cmd", "Nano-Abbruch.cmd", "Nano-ROCm.cmd", "Nano-Serie.cmd", "Nano-Lang.cmd", "Nano-Agent.cmd", "Nano-Wechsel.cmd", "Nano-131k.cmd"):
+            for name in ("Qwen4-Budget.cmd", "Nano-Filter.cmd", "Nano-Q8.cmd", "Nano-Grenze.cmd", "Nano-Abbruch.cmd", "Nano-ROCm.cmd", "Nano-Serie.cmd", "Nano-Lang.cmd", "Nano-Agent.cmd", "Nano-Wechsel.cmd", "Nano-131k.cmd"):
                 result = subprocess.run(["cmd.exe", "/d", "/c", str(folder/"Adapter"/name)],
                                         cwd=base, capture_output=True, input=b"nein\r\nx\r\n", timeout=30)
                 if result.returncode or b"Abgebrochen. Kein Modellstart." not in result.stdout:
@@ -137,6 +137,7 @@ def exercise(folder):
         # preserve the nonzero exit status through pause.
         for batch, code, message in (("Qwen4-Budget.cmd", 2, b"Bitte Paket"),
                                      ("Nano-Filter.cmd", 2, b"Bitte Paket"),
+                                     ("Nano-Q8.cmd", 2, b"Bitte Paket"),
                                      ("Nano-Test.cmd", 2, b"Bitte Paket"),
                                      ("Nano-Plus.cmd", 2, b"Bitte Paket"),
                                      ("Nano-6001.cmd", 2, b"Bitte Paket"),

@@ -540,8 +540,8 @@ def field_env(key):
 
 
 def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192, journal=None,
-        long_test=False, multimodal=False, switch_test=False, prefill_cancel=False, boundary=False, single=False):
-    if single and (not long_test or boundary or multimodal or switch_test):
+        long_test=False, multimodal=False, switch_test=False, prefill_cancel=False, boundary=False, single=False, q8_base=False):
+    if (single or q8_base) and (not long_test or boundary or multimodal or switch_test or (single and q8_base)):
         raise Stop("exclusive_mode")
     if boundary and (not long_test or switch_test or multimodal):
         raise Stop("exclusive_mode")
@@ -574,6 +574,8 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
     env = field_env(key)
     if single:
         env["OWNGUFO_FILTER_CONTROL80"] = "single"
+    if q8_base:
+        env["OWNGUFO_Q8_CONTROL80"] = "original"
     ended = threading.Event()
     lines, errors = [], set()
 
@@ -628,6 +630,8 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
                 errors.add(str(exc))
     if report.get("filter80", {}).get("enabled") != int(not single) and report["verdict"] == "pass":
         errors.add("filter80_mode")
+    if (q8_base or "q8_dispatch80" in report) and report.get("q8_dispatch80", {}).get("split") != int(not q8_base):
+        errors.add("q8_mode")
     if (report.get("generation") != 80 or report["chats"] != (len(smoke71.STEPS) if plus else len(long73.STEPS) if long_test else 2 if prefill_cancel else 1) or
             lines.count("G80 event=field_stopped") != 1 or
             sum("event=memory_summary " in line for line in lines) != 1):
@@ -747,7 +751,7 @@ def series(model, digest):
     return 0
 
 
-def filter_trial(model, digest):
+def filter_trial(model, digest, *, q8=False):
     import driver79
     import trials80
     first, profile = first_split(model)
@@ -756,18 +760,21 @@ def filter_trial(model, digest):
     sequence = dict(id=secrets.token_hex(12), model=pairs72.model_stat(resolve(str(first), studio=True)),
                     display_driver=driver79.version(), engine=digest, generation=80, order="ABBA",
                     verdict="incomplete", runs=[])
-    path = ADAPTER / (time.strftime("Nano-G80-Filter-%Y%m%d-%H%M%S-") + sequence["id"][:12] + ".json")
+    label = "Q8" if q8 else "Filter"
+    sequence["experiment"] = label
+    path = ADAPTER / (time.strftime(f"Nano-G80-{label}-%Y%m%d-%H%M%S-") + sequence["id"][:12] + ".json")
     path.touch(exist_ok=False)
-    print("Filtervergleich", path.name, flush=True)
+    print(label, "Vergleich", path.name, flush=True)
     for i, mode in enumerate(trials80.ORDER, 1):
         sequence["stage"] = i
         pairs72.replace_report(path, sequence)
-        print(f"Nano Filter {i}/4", "gebuendelt" if mode else "einzeln", flush=True)
+        arms = ("gemeinsamer Kernel","spezialisierte Kernel") if q8 else ("einzeln","gebuendelt")
+        print(f"Nano {label} {i}/4", arms[mode], flush=True)
         try:
             if driver79.version() != sequence["display_driver"]:
                 raise Stop("driver_changed")
             if launch(model, digest, 131072, False, False, True, False,
-                      sequence=sequence, single=not mode):
+                      sequence=sequence, single=not q8 and not mode, q8_base=q8 and not mode):
                 raise Stop("stage_failed")
             if driver79.version() != sequence["display_driver"]:
                 raise Stop("driver_changed")
@@ -778,8 +785,9 @@ def filter_trial(model, digest):
             raise
     sequence.update(verdict="pass", stage="complete", summary=summary)
     pairs72.replace_report(path, sequence)
-    print("Einzelpruefung und Buendelung, je zwei Laeufe. Prefill-Zeit %+.2f %%." %
-          summary["metrics"]["prefill_ms"]["grouped_change_pct"], path.name)
+    key = "split_change_pct" if q8 else "grouped_change_pct"
+    print(label, "je zwei Laeufe. Prefill-Zeit %+.2f %%." %
+          summary["metrics"]["prefill_ms"][key], path.name)
     return 0
 
 
@@ -796,6 +804,7 @@ def main():
     mode.add_argument("--prefill-cancel", action="store_true")
     mode.add_argument("--qwen-budget", action="store_true")
     mode.add_argument("--filter-trial", action="store_true")
+    mode.add_argument("--q8-trial", action="store_true")
     mode.add_argument("--series", action="store_true")
     mode.add_argument("--long-test", action="store_true")
     mode.add_argument("--plus", action="store_true")
@@ -842,7 +851,7 @@ def main():
         select_model(check=True)
         print("G80 install OK")
         return 0
-    if args.filter_trial:
+    if args.filter_trial or args.q8_trial:
         try:
             ok = input("Nach bestandener Serie 4 x 130000 frische Positionen mit Neustart und je 65 s Leerlauf? [ja/Nein] ").strip().casefold() == "ja"
         except EOFError:
@@ -851,7 +860,7 @@ def main():
             print("Abgebrochen. Kein Modellstart.")
             return 0
         model = args.model or select_model()
-        return filter_trial(model, digest) if model else 0
+        return filter_trial(model, digest, q8=args.q8_trial) if model else 0
     if args.boundary:
         try:
             ok = input("65528 frische Positionen und zwei Folgefragen nach erfolgreicher Serie? [ja/Nein] ").strip().casefold() == "ja"
@@ -892,7 +901,7 @@ def main():
                   switch_test=args.switch_test, **({"prefill_cancel": True} if args.prefill_cancel else {"boundary": True} if args.boundary else {}))
 
 
-def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequence=None, switch_test=False, prefill_cancel=False, boundary=False, single=False):
+def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequence=None, switch_test=False, prefill_cancel=False, boundary=False, single=False, q8_base=False):
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
@@ -900,6 +909,8 @@ def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequ
     prefix = "Nano-G80-Plus-" if plus else "Nano-G80-"
     if single:
         prefix = "Nano-G80-Einzeln-"
+    elif q8_base:
+        prefix = "Nano-G80-Q8Basis-"
     elif long_test:
         prefix = "Nano-G80-Agent-" if multimodal else "Nano-G80-Lang-"
     if boundary:
@@ -924,7 +935,8 @@ def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequ
         print("Plus nach bestandener Kurzpruefung, danach nochmals 65 Sekunden Leerlauf.", flush=True)
     report = run(argv, ADAPTER, port, plus=plus, compare=compare, context=context, journal=journal,
                  long_test=long_test, multimodal=multimodal, switch_test=switch_test,
-                 **({"prefill_cancel": True} if prefill_cancel else {"boundary": True} if boundary else {"single": True} if single else {}))
+                 **({"prefill_cancel": True} if prefill_cancel else {"boundary": True} if boundary else {"single": True} if single else
+                    {"q8_base": True} if q8_base else {}))
     journal.finish(report)
     if sequence is not None:
         sequence["runs"].append(report)

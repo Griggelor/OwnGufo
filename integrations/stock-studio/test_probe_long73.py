@@ -157,6 +157,9 @@ def serve(port, scenario):
                 clock.ms = ends[turn]
                 if not turn:
                     print("event=nano_wide result=allocated bytes=10000000000")
+                    split = int(os.environ.get("OWNGUFO_Q8_CONTROL80") != "original")
+                    print(f"event=nano_q8_80 split={split} xh=1 add=1 stage=submitted")
+                    print(f"event=nano_q8_80 split={split} xh=0 add=0 stage=submitted")
                     pos = 0
                     for n in ((32768, 32760) if target == 65528 else (32768, 32768, 32768, 31696)):
                         print(prefill(n, True, pos=pos, enabled=mode))
@@ -220,7 +223,7 @@ def serve(port, scenario):
 
 
 class LongController(unittest.TestCase):
-    def simulate(self, scenario, *, single=False):
+    def simulate(self, scenario, *, single=False, q8_base=False):
         port = free_port()
         script = Path(__file__).resolve()
         cmd = [sys.executable, "-B", "-u", script, "--serve", str(port), scenario, "-c", "131072"]
@@ -228,7 +231,7 @@ class LongController(unittest.TestCase):
         with patch.object(probe, "now_ms", side_effect=[end + 1, end + 65001]):
             report = probe.run(cmd, script.parent, port, idle=.08, context=131072, long_test=True,
                                multimodal=scenario.startswith("agent"), switch_test=scenario.startswith("switch"),
-                               boundary=scenario == "boundary", single=single)
+                               boundary=scenario == "boundary", single=single, q8_base=q8_base)
         safe = json.dumps(report, allow_nan=False)
         for word in ("PRIVATE", "ALPHA", "719406", "Authorization", "Opening register", "unix_ms"):
             self.assertNotIn(word, safe)
