@@ -1,9 +1,13 @@
 {
-  "id": 17941411286,
-  "source": "f0f7dda3de377dc5ddc80e4ca53f3ccf650d4035",
-  "run": 52015982327,
-  "sha256": "04907d28feae26d9a92b3127a192f6efb404d1eb28356a28382dddd6df3bae2e",
+  "id": 17970964309,
+  "source": "b0f0ab22c6ede4a3f599aabee1094e919a230915",
+  "run": 52091369502,
+  "sha256": "c643c88829dcf0c8ee9f5c31d919617a096974d2786c41bd4bad3c69cf87d6ef",
   "native": true,
-  "generation": 73,
-  "hip_sha256": "1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16"
+  "generation": 79,
+  "exe_sha256": "8c313c9a4581f790378ade3f8c29f42955dead9058fa9a615456ca1ff86de7dd",
+  "hip_sha256": "1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16",
+  "reference_id": 17968663706,
+  "reference_zip_sha256": "7c34bcb3d6dab7f5b88c78c86840dbf2f4fb3ad4f2eea0a7426cf37982d2d4cb",
+  "reference_sha256": "6fba9cc7a96d778037b4e43215ee18500eef82fa78eac48ba86c097ac631358a"
 }
