@@ -2,6 +2,23 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G79 · Aktueller Stand der Abnahme
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52098354360/artifacts/17971967327)** · [Prüfsummen](PORTABLE.md) · [Entwicklung](G79.md) · [Roadmap](ROADMAP.md)
+
+| Prüfung | Ergebnis und Grenze |
+|---|---|
+| [Windows-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52091369502) | G79 aus 39 gebundenen Eingaben für gfx1151 kompiliert. Versions- und Plattformdiagnose sowie Bau und Validierung des nativen Archivs bestanden. Der Bundle-Job überspringt die vollständigen CPU- und Rust-Suiten des separaten Testprofils. Der Windows-Runner besitzt keine Ziel-GPU. |
+| [Adapter und Testpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52098354360) | 383 Windows-Tests erfolgreich, fünf isolierte MCP-Szenarien und 24 Prüfungen der gepackten Startwege. Beide x64-Starter geprüft. Test an frischer Installation, native CLI, Versionsbindung, negative Kontrollen für Index und HIP sowie A- und B-Kopie mit eigenem Pin bestanden. |
+| Host und Linux | 383 Tests lokal, 378 bestanden und fünf Windows-Prüfungen plattformbedingt übersprungen. Lauf aus dem Modulordner und aus dem Repository. Beide Wörterbuchpfade je 45.483 Fälle, davon 23.957 Treffer. In der lokalen Umgebung konnte LeakSanitizer unter Prozessüberwachung nicht starten. Der Wiederholungslauf verwendete ASan und UBSan ohne Lecksuche. Die reguläre Linux-CI lief mit der vorgesehenen Sanitizer-Konfiguration und fünf erfolgreichen Rust-Tests des Textstarts. |
+| Native Kontrollfälle | Verifikation für 1–8 Zeilen, Speichergrenzen, Abzweigung und Rückwege. Indexprüfung mit Masken, Zeilenstart, Restblöcken und Kandidatenlisten bis 32.769. Absichtlich beschädigte Kopier-, Index- und Wartepfade wurden erkannt. Der FP8-Test widerlegt die allgemeine Ranggleichheit. Keine GPU-Durchsatzmessungen. |
+| Feldtest und Diagnostik | Echte Studio-Verbindungen gegen simulierte Gufo-Antworten für die 65.536-Grenze sowie 6.001 Positionen, Abbruch nach 5.632 eingereichten Zeilen, direkte Folgefrage und Prozessende. Zehn Wiederholungen des Abbruchfalls bestanden. Im Testbackend wurde eine konkurrierend geteilte Logzeile auf einen Schreibvorgang umgestellt. |
+| Archiv nach Download | Hülle und Nutzarchiv separat verifiziert. 459 Dateien, davon 374 native Nutzdateien, 23 Adaptermodule und 13 Starter-Skripte. EXE, beide DLLs, Manifest und Adapterquellen geprüft. |
+
+**Behobene Prüflücken.** Ein bereits abgeschlossenes Prefill oder beobachteter Decode darf keinen positiven Abbruchnachweis liefern. Zwölf Gegenfälle machten die ursprüngliche Lücke sichtbar. Ein fehlender Modulnachweis stoppt den Feldversuch vor Freigabe. Frühere Speicher- oder Ladefehler bleiben vorrangig. Widersprüchliche Baumzähler dürfen keine Ein-Zeilen-Referenz erzeugen. Das Profil prüft die tatsächliche Form und die Quellensummen. Daten eines vorangegangenen Speicherintervalls dürfen keine neue Anfrage belegen.
+
+**Offen auf der 8060S.** Reale Laufzeit und Genauigkeit der HIP-Kernel, vollständige Greedy-Folgen einschließlich Bild und Tool, physische Speicherbelegung sowie Treiber-, Takt- und Energieeinfluss. Die aktuelle Runde enthält kein neues Messergebnis mit Gewichten. Für die Abnahme zuerst `Adapter/Nano-Serie.cmd` und den vollständigen Sammelbericht auswerten. Bei einem Stopp zusätzlich den jüngsten Einzelbericht prüfen. Danach je nach Befund Grenz-, Wechsel-, Abbruch- oder HIP-Test. Flash Next weiterhin nur offline untersuchen.
+
 ## G73 · Nano auf Windows x64, Stand der Abnahme
 
 [Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52023191706/artifacts/17941527464) · [Nativer Build](https://github.com/Griggelor/OwnGufo/actions/runs/52015982327) · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52023191706) · [Technik und Übernahmegrenzen](G73.md) · [Prüfsummen](PORTABLE.md)

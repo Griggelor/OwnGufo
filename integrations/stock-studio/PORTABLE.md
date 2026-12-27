@@ -2,6 +2,25 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G79 · 27.12.2026 · Nano für Strix Halo
+
+**[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52098354360/artifacts/17971967327)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52098354360) · [Nativer Build](https://github.com/Griggelor/OwnGufo/actions/runs/52091369502) · [Bedienung](README.md) · [Technik](G79.md)
+
+GitHub liefert eine Hülle mit `OwnGufo-Windows-x64.zip`. Die Datei `OwnGufo-G79-StrictVRAM-Windows-x64.zip` ist das unverändert umbenannte innere Archiv mit 151.541.443 Bytes und 459 Dateien. Das vollständige Archiv in einen frischen Ordner entpacken. `Adapter`, `gufo`, `reference` und beide Manifeste zusammen lassen. Die Referenz-DLL wird ausschließlich für die getrennten Testkopien verwendet. G73 separat behalten. Modellgewichte sind nicht enthalten.
+
+| Bestandteil | SHA-256 |
+|---|---|
+| Vollpaket, inneres ZIP | `f4b36e1ab3a470ce7f134ca3554163688a9dde84c828b946ef02252027fa1f85` |
+| GitHub-Hülle 17971967327 | `a411046a882e8ab56e4def543f8bad634dbcb3ff69cfb4f9da941e8342fd20f2` |
+| Native Eingabe 17970964309 | `c643c88829dcf0c8ee9f5c31d919617a096974d2786c41bd4bad3c69cf87d6ef` |
+| HIP-Kontrollarchiv 17968663706 | `7c34bcb3d6dab7f5b88c78c86840dbf2f4fb3ad4f2eea0a7426cf37982d2d4cb` |
+| Adapter vor Bindung, inneres ZIP | `708d2d1e71727658ed94c2b49b3632d0065fb5b1f044bceee46edc7ef382ad5c` |
+| gufo.exe | `8c313c9a4581f790378ade3f8c29f42955dead9058fa9a615456ca1ff86de7dd` |
+| amdhip64_7.dll im normalen Gufo-Ordner | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+| amdhip64_7.dll im Referenzordner | `6fba9cc7a96d778037b4e43215ee18500eef82fa78eac48ba86c097ac631358a` |
+
+[Integration und Bindung](https://github.com/Griggelor/OwnGufo/commit/0b51ab44cba40d13c11902e9714f3247517279ab) · [Native Anpassungen](https://github.com/Griggelor/OwnGufo/commit/b0f0ab22c6ede4a3f599aabee1094e919a230915) · [Verträge und Vergleich](https://github.com/Griggelor/OwnGufo/commit/fff8e099b67b7f27b2eced571c69069782a9886f). Der ältere vorläufige Adapter allein ist kein vollständiges Testpaket. Nach Ablauf der Actions-Artefakte bleiben die Quellen und [Buildanleitung](BUILD.md) erhalten.
+
 ## G73 · 26./27.12.2026 · Nano für Strix Halo
 
 **[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52023191706/artifacts/17941527464)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52023191706) · [Nativer Build](https://github.com/Griggelor/OwnGufo/actions/runs/52015982327) · [Engine-Commit](https://github.com/Griggelor/OwnGufo/commit/f0f7dda3de377dc5ddc80e4ca53f3ccf650d4035) · [Adapter-Commit](https://github.com/Griggelor/OwnGufo/commit/3e399f72a2292ccfa7e81d2c52973501ab49aa23)
