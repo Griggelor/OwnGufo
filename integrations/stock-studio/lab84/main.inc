@@ -1,3 +1,8 @@
+  static unsigned reference_key(float x) {
+    auto u = std::bit_cast<unsigned>(x);
+    return x < 0.f ? ~u : (u | 0x80000000u);
+  }
+
   int varied_score(int row, int i) const {
     return (row%4+1)*((i*37+i/401)%997) + (row%5-2)*((i*49+i/29)%991)
           +(row%3+2)*((i*3+i/11)%113) + (row%7-3)*((i*11+i/83)%899);
@@ -27,7 +32,7 @@
     for(int t=0;t<rows;++t) {
       unsigned expected[16]{};
       for(int i=0;i<=pos+t;++i)
-        if(OrderedKey(float(varied_score(t,i)))>=header[t]) ++expected[(i/512)%16];
+        if(reference_key(float(varied_score(t,i)))>=header[t]) ++expected[(i/512)%16];
       for(int sp=0;sp<16;++sp) {
         const int s=t*16+sp;
         require(expected[sp]==header[1024+s] && expected[sp]<=unsigned(cap),"varied split");
@@ -36,7 +41,7 @@
           auto p=cand[s*cap+j];
           require(p.y<=unsigned(pos+t) && (p.y/512)%16==unsigned(sp) && seen[p.y]!=t,"varied duplicate");
           seen[p.y]=t;
-          require(p.x>=header[t] && p.x==OrderedKey(float(varied_score(t,p.y))),"varied value");
+          require(p.x>=header[t] && p.x==reference_key(float(varied_score(t,p.y))),"varied value");
         }
       }
     }
