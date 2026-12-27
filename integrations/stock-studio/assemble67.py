@@ -83,7 +83,7 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
         z.extractall(root)
     manifest = root / "manifest.json"
     info = json.loads(manifest.read_bytes())
-    require(info["adapter"] == "G81" and info["source"] == source and
+    require(info["adapter"] == "G81R1" and info["source"] == source and
             info["runtime_sha256"] == PY_SHA and info["engine"] is None and
             info["sha256"] == hashes(root), "Bad adapter manifest")
     a = root / "Adapter"
@@ -127,6 +127,19 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
             target_dll.write_bytes(z.read("amdhip64_7.dll"))
         require(digest(target_dll) == pin["reference_sha256"] != hip, "Unexpected HIP control")
         info.update(hip_reference_sha256=pin["reference_sha256"], hip_reference_source="TheRock 10.1.0")
+    if native == 81:
+        # Keep the optional test outside both executable search paths.
+        lab = engine.with_name("lab82.zip")
+        require(digest(lab) == pin["lab82_zip_sha256"], "Unexpected prefill archive")
+        with ZipFile(lab) as z:
+            require(z.namelist()==["prefill82.exe"] and 0 < z.infolist()[0].file_size < 8<<20,
+                    "Unexpected prefill contents")
+            target_exe = root / "lab82/prefill82.exe"
+            target_exe.parent.mkdir()
+            target_exe.write_bytes(z.read("prefill82.exe"))
+        require(digest(target_exe) == pin["lab82_exe_sha256"], "Unexpected prefill executable")
+        info.update(lab82_source=pin["lab82_source"], lab82_zip_sha256=pin["lab82_zip_sha256"],
+                    lab82_exe_sha256=pin["lab82_exe_sha256"])
     info.update(adapter_zip_sha256=digest(adapter), engine="gufo-org/gufo CI " + {69: UPSTREAM69, 70: UPSTREAM70, 71: UPSTREAM71, 72: UPSTREAM72, 73: UPSTREAM73, 79: UPSTREAM73, 80: UPSTREAM73, 81: UPSTREAM73}.get(native, UPSTREAM),
                 native_generation=native or None,
                 native_overlay=native_source if native else None, engine_zip_sha256=engine_sha,

@@ -50,15 +50,89 @@ def handoff81(row):
         return None
 
 
-def _validated_handoff81(row):
+def no_drafts81(row, mode):
+    """A follow-up can have no proposals. Require explicit HTTP/log zeroes.
+
+    Non-proposing passes may still have cost markers. Validate their structure
+    but do not grant them a matched profile without independent coverage.
+    """
+    try:
+        if (type(mode) is not int or mode not in (0, 1)
+                or type(row.get("generated_tokens")) is not int or row["generated_tokens"] <= 0
+                or any(type(row.get(k)) is not int or row[k] != 0
+                       for k in ("draft_rounds", "draft_proposed", "draft_accepted"))
+                or "draft_sources" in row):
+            return False
+        return ("verify_costs" not in row
+                or _validated_handoff81(row, empty=True)["mode"] == mode)
+    except (AttributeError, TypeError, ValueError, KeyError, OverflowError):
+        return False
+
+
+def run_consistent81(run):
+    """Reconstruct the native process histograms, including interrupted work.
+
+    The cancellation may discard HTTP tokens. The markers themselves are
+    accumulated in both scopes by record() before the disconnect.
+    """
+    try:
+        rows, mode = run["requests"], run["fast81"]
+        if type(mode) is not int or mode not in (0, 1):
+            return False
+        # nano_mtp is emitted only on the first dispatch of each path in
+        # this process. A repeated marker cannot be another request's first.
+        seen = []
+        for row in rows:
+            if "mtp_first_dispatch" in row:
+                first = row["mtp_first_dispatch"]
+                if not isinstance(first, list) or not first:
+                    return False
+                seen.extend(first)
+        if (not seen or seen != run["mtp_sources"] or len(set(seen)) != len(seen)
+                or not set(seen) <= {"top", "lanes"}):
+            return False
+        for key in ("generated_tokens", "draft_rounds", "draft_proposed"):
+            if (type(run[key]) is not int or any(type(r[key]) is not int or r[key] < 0 for r in rows)
+                    or run[key] != sum(r[key] for r in rows)):
+                return False
+        for name in ("verify_costs", "draft_sources"):
+            merged = {}
+            for row in rows:
+                for shape, cell in row.get(name, {}).items():
+                    total = merged.setdefault(shape, {})
+                    for key, n in cell.items():
+                        if type(n) is not int or not 0 <= n < 2**64:
+                            return False
+                        if key == "fast81":
+                            if mode != n:
+                                return False
+                            total[key] = mode
+                        elif key == "max_round_us":
+                            total[key] = max(total.get(key, 0), n)
+                        else:
+                            total[key] = total.get(key, 0) + n
+            if (not merged or merged != run[name] or
+                    any(type(n) is not int or not 0 <= n < 2**64
+                        for cell in run[name].values() for n in cell.values())):
+                return False
+        return True
+    except (AttributeError, TypeError, KeyError):
+        return False
+
+
+def _validated_handoff81(row, *, empty=False):
     costs = row.get("verify_costs")
-    if not isinstance(costs, dict) or not costs or not _coverage(row, costs):
+    if not isinstance(costs, dict) or not costs or (not empty and not _coverage(row, costs)):
         return None
     if any(type(row.get("draft_" + k)) is not int for k in ("rounds", "proposed", "accepted")):
         return None
-    if any(type(d.get(k)) is not int for d in row["draft_sources"].values()
+    if any(type(d.get(k)) is not int for d in row.get("draft_sources", {}).values()
            for k in ("rounds", "proposed", "accepted", "us")):
         return None
+    for source, d in row.get("draft_sources", {}).items():
+        if (type(d.get("expanded")) is not int
+                or not 0 <= d["expanded"] <= (d["rounds"] if source == "lookup" else 0)):
+            return None
     out = dict(rounds=0, head_calls=0, greedy_rounds=0, greedy_calls=0,
                guided_rounds=0, guided_calls=0, coupled_rounds=0, coupled_calls=0,
                skipped_syncs=0, probes=0, eligible_handoffs=0)
@@ -72,13 +146,16 @@ def _validated_handoff81(row):
         if any(type(n) is not int or not 0 <= n < 2**64 for n in fields):
             return None
         rounds, mode, probe, skip, greedy, guided, possible = fields
-        for name in ("accepted", "proposed", "direct", "inline_ids", *TIMES,
+        for name in ("accepted", "proposed", "direct", "inline_ids", "max_round_us", *TIMES,
                      "proposing_rounds", "proposing_us"):
             val = v.get(name, 0) if name.startswith("proposing_") else v.get(name)
             if type(val) is not int or not 0 <= val < 2**64:
                 return None
         proposing = v.get("proposing_rounds", 0)
-        if (not rounds or mode > 1 or proposing > rounds
+        if (not rounds or mode > 1 or proposing > rounds or (empty and proposing)
+                or not v["max_round_us"] <= v["round_us"] <= rounds * v["max_round_us"]
+                or (proposing == rounds and v.get("proposing_us") != v["round_us"])
+                or (not proposing and v.get("proposing_us", 0) != 0)
                 or not proposing <= v["proposed"] <= 7 * proposing or v["accepted"] > v["proposed"]
                 or v.get("proposing_us", 0) > v["round_us"]
                 or v["wait_us"] > v["draft_us"] or v["draft_us"] + v["verify_us"] > v["round_us"]
@@ -115,16 +192,23 @@ def time_budget81(row, http, mode):
     Tree waits include GPU execution. Summing them gives a deliberately
     optimistic comparison, never a forecast of the price of synchronization.
     """
+    import agent73
+    import long73
     obs = handoff81(row)
-    if obs is None or obs["mode"] != mode or type(mode) is not int or mode != 1:
+    if (obs is None or obs["mode"] != mode or type(mode) is not int or mode != 1
+            or not isinstance(http, dict) or row.get("prefill_tokens") != long73.TARGET
+            or type(row.get("generated_tokens")) is not int or not 64 < row["generated_tokens"] <= agent73.LIMITS[0]):
         return None
     for phase, tokens in (("prefill", "prefill_tokens"), ("decode", "generated_tokens")):
         ms, tps = http.get(phase + "_ms"), http.get(phase + "_tps")
         if (any(type(x) not in (float, int) or not 0 < x <= 1e15 for x in (ms, tps))
-                or type(row.get(tokens)) is not int or http.get(tokens) != row[tokens]
+                or type(row.get(tokens)) is not int or type(http.get(tokens)) is not int or http[tokens] != row[tokens]
                 or abs(ms - row[tokens]*1000/tps) > .000501):
             return None
     waits = sum(g["wait_us"] for k, g in row["verify_costs"].items() if k.startswith("tree_"))
+    # Cost79::Us truncates once per round, not once per histogram.
+    # HTTP milliseconds are rounded to the closest microsecond.
+    tree_rounds = sum(g["rounds"] for k, g in row["verify_costs"].items() if k.startswith("tree_"))
     n = obs["eligible_handoffs"]
     # Count only adjacent heads, never a transition across two verification
     # rounds. This includes constrained or data-dependent positions. It is
@@ -145,7 +229,7 @@ def time_budget81(row, http, mode):
             required_us_per_handoff_if_only_change=round(1000*need/n, 2) if n else None,
             required_us_if_every_guided_transition_saved=(
                 round(1000*need/inner["guided"], 2) if inner["guided"] else None),
-            exceeds_all_recorded_tree_wait=need*1000 > waits + 1)
+            exceeds_all_recorded_tree_wait=need*1000 > waits + tree_rounds + .501)
     return result
 
 

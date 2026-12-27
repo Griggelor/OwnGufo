@@ -33,6 +33,67 @@ def _eligible(payload):
     return image
 
 
+class WireInfo:
+    """Per request. Publish only after all borrowed ranges are validated."""
+    active = False
+    escaped = True
+
+
+class WireBody:
+    """A fixed-length, repeatable HTTP body. Borrow only immutable input ranges."""
+    __slots__ = ("parts", "size", "images", "covered")
+
+    def __init__(self, payload, images, covered):
+        parts = []
+        side = bytearray()
+
+        def append(data):
+            if isinstance(data, memoryview):
+                parts.extend((bytes(side), data))
+                side.clear()
+            else:
+                side.extend(data)
+
+        encoder = JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        _emit(payload, append, encoder, None)
+        parts.append(bytes(side))
+        borrowed = parts[1::2]
+        if (len(borrowed) != images or sum(map(len, borrowed)) != covered
+                or any(type(view.obj) is not bytes for view in borrowed)):
+            raise ValueError("Invalid media ranges")
+        self.parts, self.size = tuple(parts), sum(map(len, parts))
+        self.images, self.covered = images, covered
+
+    def __len__(self):
+        return self.size
+
+    def __iter__(self):
+        return iter(self.parts)
+
+
+def _opaque_images(payload, images):
+    # The bridge rewrites controls and tool catalogues. Only message bodies
+    # and Responses input are opaque to it. No borrowed view may escape into
+    # validation, equality checks for tools, defaults, or public callbacks.
+    if not isinstance(payload, dict) or len(payload) > 1024:
+        return False
+    pending = [(v, 1, k in ("messages", "input")) for k, v in payload.items()]
+    remaining = 1024 - len(payload)
+    while pending:
+        value, depth, opaque = pending.pop()
+        if isinstance(value, memoryview):
+            if not opaque:
+                return False
+            images -= 1
+        elif isinstance(value, (list, dict)):
+            if depth >= 64 or len(value) > remaining:
+                return False
+            remaining -= len(value)
+            children = value.values() if isinstance(value, dict) else value
+            pending.extend((child, depth + 1, opaque) for child in children)
+    return images == 0
+
+
 def encode_large(payload, raw, traced=None, *, literals=None):
     """Match the prior large-data-URI branch on fully validated JSON trees."""
     encoder = JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -53,7 +114,11 @@ def encode_large(payload, raw, traced=None, *, literals=None):
 
 
 def _emit(value, write, encoder, literals):
-    if isinstance(value, str):
+    if isinstance(value, memoryview):
+        write(b'"')
+        write(value)
+        write(b'"')
+    elif isinstance(value, str):
         if len(value) < _CHUNK:
             write(encode_basestring(value).encode())
             return
@@ -113,18 +178,21 @@ def _unsafe(raw, start, end):
     return False
 
 
-def read_media(raw, unique, finite_number, *, literals=None):
+def read_media(raw, unique, finite_number, *, literals=None, wire=None):
     """Parse UTF-8 bytes without widening a whole image to 2/4-byte Unicode.
 
     A candidate must be a complete, unescaped, printable ASCII value.
     The stdlib still parses all JSON structure and every other value. The
-    original strings are restored in the object hook before any translation.
+    ordinary interface restores strings before translation. On the internal
+    wire path only, validated message images can remain views until send.
     None requests ordinary decoding. No cache survives this call.
     """
     if (len(raw) < _SIDE or raw.find(b';', 0, _SIDE + 80) < 0
             or raw.find(b'"data:image/', 0, _SIDE + 16) < 0
             or raw.find(b'url"', 0, _SIDE) < 0):
         return None
+    if type(raw) is not bytes:
+        wire = None
     parts, spans = [], {}
     view = memoryview(raw)
     offset = pos = covered = seen = 0
@@ -142,7 +210,8 @@ def read_media(raw, unique, finite_number, *, literals=None):
         pos = b + 1
         if b - a < 4 * _CHUNK:
             continue
-        if len(spans) >= 32 or _unsafe(raw, a, b):
+        if (len(spans) >= 32 or _unsafe(raw, a, b) or
+                (wire and not all(raw[i:min(i+_CHUNK, b)].isascii() for i in range(a, b, _CHUNK)))):
             return None
         # A literal NUL is invalid JSON. Its only valid spelling is \u0000.
         # Exclude it from every original fragment before inserting any marker.
@@ -158,7 +227,7 @@ def read_media(raw, unique, finite_number, *, literals=None):
         return None
     parts.append(view[offset:])
     images = len(spans)
-    validated = {}
+    validated, placements = {}, []
 
     def restore(pairs):
         obj = unique(pairs)
@@ -168,13 +237,21 @@ def read_media(raw, unique, finite_number, *, literals=None):
                 span = spans.pop(token, None)
                 if span is None:
                     raise ValueError("Invalid media placement")
+                if wire:
+                    obj[key] = span
+                    placements.append((obj, key, span))
+                    continue
                 obj[key] = value = str(span, "ascii")
                 if literals is not None and type(raw) is bytes:
                     validated[id(value)] = (value, span)
         return obj
 
     try:
-        payload = json.loads(b"".join(parts).decode("utf-8"), object_pairs_hook=restore,
+        compact = b"".join(parts)
+        escaped = wire is not None and compact.count(b"\\u") != images
+        decoded = compact.decode("utf-8")
+        del compact
+        payload = json.loads(decoded, object_pairs_hook=restore,
                              parse_float=finite_number, parse_constant=finite_number)
     except UnicodeDecodeError as error:
         # Valid non-ASCII within the URI must still follow the ordinary path.
@@ -183,6 +260,20 @@ def read_media(raw, unique, finite_number, *, literals=None):
         raise
     if spans:
         raise ValueError("Unconsumed media value")
+    del decoded
+    if wire and not _opaque_images(payload, images):
+        # The input is already validated. Restore at most 32 strings in
+        # place. Re-parsing would retain two copies of a long text history.
+        for obj, key, span in placements:
+            obj[key] = value = str(span, "ascii")
+            if literals is not None:
+                validated[id(value)] = (value, span)
+    elif wire:
+        # Each borrowed range is free of backslashes. After replacing the
+        # ranges, the inserted markers account for exactly one escape each.
+        # Avoid searching the entire original document a second time.
+        wire.escaped = escaped
+        wire.active = True
     # Publish only after every span and the surrounding JSON passed validation.
     if literals is not None:
         literals.update(validated)

@@ -1,8 +1,12 @@
-# OwnGufo G81 für Unsloth Studio
+# OwnGufo G81R1 für Unsloth Studio
 
-Windows x64, ein lokaler Modellprozess und eine Sitzung. Im Vollpaket liegen **Adapter**, **gufo** und **reference** nebeneinander. Das Manifest und alle drei Ordner zusammen lassen. Studio bleibt unverändert. [Projekt und aktuelle Abnahme](https://github.com/Griggelor/OwnGufo/blob/studio/START_HERE.md).
+Windows x64, ein lokaler Modellprozess und eine Sitzung. Im Vollpaket liegen **Adapter**, **gufo**, **reference** und **lab82** nebeneinander. Das Manifest und alle vier Ordner zusammen lassen. Studio bleibt unverändert. [Projekt und aktuelle Abnahme](https://github.com/Griggelor/OwnGufo/blob/studio/START_HERE.md).
 
 **Flash Next nach dem Systemstillstand auf der betroffenen 8060S weiter pausieren.** G81 stoppt dieses Profil vor beiden Modellstarts. Die Diagnose ohne Modellstart steht unten. Die Sperre gilt für den Adapter, direkte Aufrufe von gufo.exe sind davon unabhängig. `inventory_complete=1` bestätigt den geprüften Dateiaufbau. Das ist keine GPU-Freigabe. Die Summen für unterschiedliche Puffergrößen oder Speicherpfade sind Alternativen.
+
+**G81R1** enthält die unveränderte native G81-Engine. Im Adapter nutzen große Bilder bei passenden Anfragen den ursprünglichen Eingabepuffer auch für umgeschriebene Nachrichten. `media_wire81` zählt abgeschlossene segmentierte Übertragungen. Der Speicherwächter prüft den verfügbaren RAM und Commit vor optionalen Prozesszählern. Die Auswertung prüft zusätzlich die Zeitangaben. Berichte behalten den Namen G81 und tragen `adapter_revision=G81R1`.
+
+**Optional nach einer unauffälligen Serie** alle Modelle entladen, Server beenden und `Adapter/Nano-Prefill.cmd` mit `ja` starten. Nur auf der 8060S. Der Test vergleicht zwei Vorgehensweisen bei künstlich erzeugtem Überlauf. In `Adapter/Nano-G81-Prefill-*.json` stehen die Zeiten für ganze Gruppen und für einzelne Zeilen. Der Test lädt kein Modell und ändert die Engine nicht. Er läuft nie automatisch. Bei Speicherstopp oder Systemproblemen keine weitere Last starten.
 
 **G81** verkürzt die Vorprüfung im Nano-Wörterbuch, spart unter nachgewiesenen Bedingungen einen doppelten Warteaufruf pro Baumrunde und verarbeitet die acht Kandidaten der geführten Tokenwahl in festen lokalen Puffern. Die Beschleunigung auf der 8060S muss gemessen werden. Der Speicherwächter aus G80R2 bleibt aktiv. Auch bei unvollständigen Messungen stoppt er, wenn gültige Werte allein eine Grenzverletzung belegen.
 
@@ -22,7 +26,7 @@ Bei `request_clock` passen mindestens eine gemeldete Zeit und die Zeitmessung de
 
 **Einzelprüfung mit manueller Entscheidung vor höherer Last**
 
-1. Das ganze ZIP in ein frisches, beschreibbares Verzeichnis entpacken. Das bisherige G80R2-Paket als Rückweg separat aufheben. Andere Modelle entladen, laufende Server schließen.
+1. Das ganze ZIP in ein frisches, beschreibbares Verzeichnis entpacken. Das bisherige G81-Paket als Rückweg separat aufheben. Andere Modelle entladen, laufende Server schließen.
 2. **`Adapter/Nano-Plus.cmd`** doppelklicken. Den ersten Teil des Nano-GGUF auswählen. Der Test findet den zweiten Teil, den MTP-Kopf und den BF16-Projektor bei der unten beschriebenen Ablage.
 3. Der Test prüft den Start, eine Textantwort und 65 Sekunden Leerlauf. Bei Erfolg folgen Bild und Folgefrage, ein lokaler Testschreibvorgang in einem eigenen temporären Verzeichnis mit Rücklesung, ein abgebrochener Stream, eine neue Anfrage und nochmals 65 Sekunden Leerlauf. Der Prozessbaum wird beendet. Keine externen Werkzeuge, kein Upload.
 4. Den Bericht `Adapter/Nano-G81-Plus-*.json` prüfen. Bei `fail`, `incomplete`, Speicherstopp oder auffälligem Shared-Anstieg keine längere Last starten. `reasons`, `stop_details`, `phases` und `cache_limits` helfen beim Eingrenzen. Bei vorzeitigem Abbruch zeigt `last_stage` im Zwischenstand die zuletzt begonnene Prüfung. Vor dem ersten erfolgreichen Schreibzugriff oder bei einem Datenträgerfehler kann der Bericht fehlen. Ein noch laufender Versuch trägt ebenfalls `incomplete`.

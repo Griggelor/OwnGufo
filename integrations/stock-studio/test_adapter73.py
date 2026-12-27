@@ -98,7 +98,7 @@ class Assembly73(unittest.TestCase):
         (rt.parent / "diagnose.py").write_bytes((src / "checks/field64.py").read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
-        info = dict(adapter="G81", engine=None, runtime_sha256=package.PY_SHA,
+        info = dict(adapter="G81R1", engine=None, runtime_sha256=package.PY_SHA,
                     sha256=package.hashes(stage), source=self.source)
         with ZipFile(self.adapter, "x") as z:
             z.writestr("manifest.json", json.dumps(info))
@@ -122,6 +122,13 @@ class Assembly73(unittest.TestCase):
             with ZipFile(self.control, "x") as z:
                 z.writestr("amdhip64_7.dll", b"reference")
             self.pin.update(exe_sha256=sha(files["gufo.exe"]), reference_sha256=sha(b"reference"), reference_zip_sha256=package.digest(self.control))
+
+        if self.generation == 81:
+            self.lab = self.engine.with_name("lab82.zip")
+            with ZipFile(self.lab, "x") as z:
+                z.writestr("prefill82.exe", b"lab")
+            self.pin.update(lab82_exe_sha256=sha(b"lab"), lab82_source="c"*40,
+                            lab82_zip_sha256=package.digest(self.lab))
 
     def assemble(self, archive_sha=None):
         original = Path.read_bytes
@@ -256,6 +263,18 @@ class Assembly80(Assembly79):
 class Assembly81(Assembly79):
     generation = 81
 
+    def test_reject_unbound_operator(self):
+        self.pin["lab82_exe_sha256"] = sha(b"other")
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected prefill executable"):
+            self.assemble()
+
+    def test_reject_extra_operator_members(self):
+        with ZipFile(self.lab, "a") as z:
+            z.writestr("amdhip64_7.dll", b"wrong")
+        self.pin["lab82_zip_sha256"] = package.digest(self.lab)
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected prefill contents"):
+            self.assemble()
+
     def test_strict_g80_downgrade(self):
         self.assemble()
         rt = self.dist / "Adapter/runtime"
@@ -264,7 +283,7 @@ class Assembly81(Assembly79):
         self.assertEqual(cfg.NATIVE81, "OwnGufo-G81-4da5cd87")
         self.assertIn(cfg.NATIVE81, cfg.CAPACITY)
         self.assertIn(cfg.NATIVE81, cfg.PINNED)
-        self.assertEqual(cfg.ADAPTER_REVISION, "G81")
+        self.assertEqual(cfg.ADAPTER_REVISION, "G81R1")
         self.assertEqual(set(cfg.WAVE81), {b"OWNGUFO_BASE81", b"fast81=", b"possible81=", b"skip81=", b"probe81=", b"guided81="})
         index = rt / "native81.index"
         with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
@@ -391,7 +410,7 @@ from smoke71 import Stop
 assert Path(p.__file__).parent == runtime
 with redirect_stdout(StringIO()) as out:
     assert bridge.main(["--version"], p.ADAPTER.parent / "gufo") == 0
-assert "Gufo Studio G81," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
+assert "Gufo Studio G81R1," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
 p.os = SimpleNamespace(name="nt")
 with patch.object(p, "select_model") as dialog, patch.object(p, "filter_trial") as trial:
     sys.argv = ["probe70.py", "--host-trial", "--check-install"]

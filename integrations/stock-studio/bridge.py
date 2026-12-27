@@ -190,7 +190,7 @@ def tool_subset(available, visible):
     return False
 
 
-def translate(path, raw, defaults=None, budget=None, report=None):
+def translate(path, raw, defaults=None, budget=None, report=None, *, _wire=False):
     """Keep arguments, tool names, call ids, reasoning, images and sampling intact."""
     responses = path in ("/v1/responses", "/v1/responses/input_tokens")
     if not responses and path not in (CHAT, COUNT, "/apply-template"):
@@ -201,9 +201,11 @@ def translate(path, raw, defaults=None, budget=None, report=None):
     utf8 = (isinstance(raw, bytes) and raw.startswith((b"{", b" ", b"\t", b"\n", b"\r"))
             and b"\x00" not in raw[:4])
     media = None
+    wire = None
     if utf8 and len(raw) >= 1 << 20:
         literals = {}
-        media = transport80.read_media(raw, unique, finite_number, literals=literals)
+        wire = transport80.WireInfo() if _wire else None
+        media = transport80.read_media(raw, unique, finite_number, literals=literals, wire=wire)
     if media is not None:
         original, images, covered = media
     else:
@@ -222,10 +224,13 @@ def translate(path, raw, defaults=None, budget=None, report=None):
         large = utf8 and len(raw) >= 1 << 20
         if report and media is not None:
             note(f"event=media_read80 images={images} uri_bytes={covered} input_bytes={len(raw)}")
-        if utf8 and payload == original and b"\\u" not in raw:
-            if report and large and b";base64," in raw:
+        borrowed = wire is not None and wire.active
+        if utf8 and payload == original and (not wire.escaped if borrowed else b"\\u" not in raw):
+            if report and large and (borrowed or b";base64," in raw):
                 return traced(raw, "unchanged")
             return raw
+        if borrowed:
+            return traced(transport80.WireBody(payload, images, covered), "segments")
         # A single emoji otherwise widens the entire serialized base64 history
         # to four bytes per character before the final UTF-8 conversion.
         if large and b";base64," in raw:
@@ -362,6 +367,21 @@ class PreparedPrompts:
         return json.loads(entry[1])
 
 
+def send_native(conn, method, path, body):
+    headers = {"Content-Type": "application/json", "Connection": "close"}
+    segmented = isinstance(body, transport80.WireBody)
+    if segmented:
+        # http.client would otherwise chunk an iterable. The native server
+        # requires a fixed length for both preflight and generation.
+        headers["Content-Length"] = str(len(body))
+    conn.request(method, path, body, headers)
+    if segmented:
+        route = {CHAT: "chat", COUNT: "count", "/apply-template": "template",
+                 "/v1/responses": "responses", "/v1/responses/input_tokens": "response_count"}
+        label = route.get(path.partition("?")[0], "other")
+        note(f"event=media_wire81 route={label} images={body.images} uri_bytes={body.covered} output_bytes={len(body)}")
+
+
 def request_json(service, path, body=None, timeout=2, limit=1024 * 1024, *, client=None):
     conn = connect(service, timeout)
     watch = CancelWatch()
@@ -369,8 +389,7 @@ def request_json(service, path, body=None, timeout=2, limit=1024 * 1024, *, clie
     try:
         if client is not None:
             watch.start(client, conn.sock)
-        conn.request("GET" if body is None else "POST", path, body,
-                     {"Content-Type": "application/json", "Connection": "close"})
+        send_native(conn, "GET" if body is None else "POST", path, body)
         res = conn.getresponse()
         data = res.read(limit + 1)
         if len(data) > limit:
@@ -628,7 +647,7 @@ class StudioCount:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG81"
+    server_version = "GufoStudioG81R1"
     protocol_version = "HTTP/1.1"
     pair = None
 
@@ -748,7 +767,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 payload = translate(path, raw, service.args.chat_template_kwargs,
                                     service.args.reasoning_budget,
-                                    (lambda body: note(request_settings(body, service.sampling))) if path == CHAT else None)
+                                    (lambda body: note(request_settings(body, service.sampling))) if path == CHAT else None,
+                                    _wire=True)
             except (ValueError, TypeError, RecursionError):
                 return self.fail(400, "unsupported_request", "Check reasoning, duplicate fields, tool catalogues, bias or continuation.")
             del raw
@@ -797,8 +817,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.command == "POST":
                 watch.start(self.connection, conn.sock)
-            conn.request(self.command, self.path, payload,
-                         {"Content-Type": "application/json", "Connection": "close"})
+            send_native(conn, self.command, self.path, payload)
             del payload  # The synchronous send has completed. Do not retain images during decode.
             watch.phase = "before_headers"
             res = conn.getresponse()

@@ -72,20 +72,65 @@ def pal_override81(env):
     return "unset" if value is None else "zero" if value == "0" else "one" if value == "1" else "other"
 
 
-def handles81(bucket, fields, size):
-    """Fold only typed process-handle windows. Never infer GPU allocations."""
+_STEPS81 = ("pairs", "handles_up", "with_commit_free_drop", "with_ram_free_drop",
+            "with_private_rise", "with_shared_rise")
+_PROBE81 = ("samples", "guard_us", "diagnostic_us", "max_guard_us", "max_diagnostic_us")
+
+
+def _observations81(bucket, fields, size, window):
+    # Fixed, numeric-only tuples. These observations cannot grant clearance.
+    for key, names in (("probe81", _PROBE81), ("resource_steps81", _STEPS81)):
+        if key not in fields:
+            continue
+        raw = fields[key]
+        parts = raw.split(",") if isinstance(raw, str) and len(raw) <= 100 else []
+        if (len(parts) != len(names) or not 0 < size <= 61 or
+                not all(v.isascii() and v.isdigit() and len(v) <= 12 for v in parts)):
+            bucket[key + "_invalid"] = True
+            continue
+        values = tuple(map(int, parts))
+        if key == "probe81":
+            n, guard, diag, guard_max, diag_max = values
+            valid = (n == size and guard_max <= guard <= n * guard_max
+                     and diag_max <= diag <= n * diag_max)
+        else:
+            pairs, rises, *joint = values
+            gpu_pairs = fields.get("gpu_pairs", "")
+            valid = (window is not None and 0 < pairs < window[0] and
+                     isinstance(gpu_pairs, str) and 0 < len(gpu_pairs) <= 2 and
+                     gpu_pairs.isascii() and gpu_pairs.isdigit() and pairs < int(gpu_pairs) <= size and
+                     max(joint) <= rises <= pairs and (not rises or window[3] < window[4]))
+        if not valid:
+            bucket[key + "_invalid"] = True
+            continue
+        row = bucket.setdefault(key, {})
+        for name, value in zip(names, values):
+            old = row.get(name, 0)
+            row[name] = max(old, value) if name.startswith("max_") else old + value
+
+
+def _handle_range81(fields, size):
     keys = ("handle_samples81", "first_handles81", "last_handles81", "min_handles81", "max_handles81")
-    if not any(k in fields for k in keys):
-        return
     raw = [fields.get(k, "") for k in keys]
     if not all(isinstance(v, str) and 0 < len(v) <= 10 and v.isascii() and v.isdigit() for v in raw):
-        bucket["handles_incomplete81"] = True
         return
     n, first, last, low, high = map(int, raw)
     if (not 0 < n <= size <= 61 or not low <= min(first, last) <= max(first, last) <= high < 2**32
-            or n == 1 and low != high or n == 2 and (low, high) != (min(first,last), max(first,last))):
-        bucket["handles_incomplete81"] = True
+            or n == 1 and low != high or n >= 2 and
+            2 + int(low < min(first, last)) + int(high > max(first, last)) > n):
         return
+    return n, first, last, low, high
+
+
+def handles81(bucket, fields, size):
+    """Fold only typed process-handle windows. Never infer GPU allocations."""
+    window = _handle_range81(fields, size)
+    _observations81(bucket, fields, size, window)
+    if not window:
+        if "handle_samples81" in fields or any(k.endswith("_handles81") for k in fields):
+            bucket["handles_incomplete81"] = True
+        return
+    n, first, last, low, high = window
     out = bucket.setdefault("handles81", dict(samples=0, first=first, low=low, high=high))
     out.update(samples=out["samples"] + n, last=last, low=min(out["low"], low), high=max(out["high"], high))
     if n < size:
@@ -105,12 +150,18 @@ class _Host:
         if self.handle_count and self.handle_count(handle, c.byref(value)):
             return value.value
 
-    def ram(self):
+    def status(self):
         info = _Memory(c.sizeof(_Memory))
-        if self.memory(c.byref(info)) and info.total and info.available <= info.total:
+        # Never trust a partially written structure on failure.
+        return info if _try(self.memory, c.byref(info)) else _Memory()
+
+    def ram(self, info=None):
+        if info is None:
+            info = self.status()
+        if info.total and info.available <= info.total:
             return info.available
 
-    def commit(self):
+    def commit(self, local=None):
         # Global capacity is mandatory. The adapter can also be inside a
         # tighter job. The engine rechecks its own per-process limit natively.
         self.partial_commit_stop = False
@@ -119,8 +170,9 @@ class _Host:
         if (self.performance and _try(self.performance, c.byref(info), info.cb)
                 and info.page_size and info.limit and info.limit >= info.committed):
             system = (info.limit - info.committed) * info.page_size
-        local = _Memory(c.sizeof(_Memory))
-        if _try(self.memory, c.byref(local)) and local.page and local.page_free <= local.page:
+        if local is None:
+            local = self.status()
+        if local.page and local.page_free <= local.page:
             process = local.page_free
         if system is not None and process is not None:
             return min(system, process)
@@ -137,6 +189,8 @@ class _Host:
 
 class _Gpu:
     """Optional English wildcard counters, no HIP or graphics context."""
+    stop_on_shared = False
+
     def __init__(self, pid):
         self.prefix = f"pid_{pid}_"
         pdh = c.WinDLL("pdh.dll", winmode=0x800)
@@ -222,7 +276,12 @@ class _Gpu:
         self.partial_shared_stop = False
         if not any(self.counters) or self.collect(self.query):
             return None, None
-        dedicated, shared = (_try(self._counter, counter) for counter in self.counters)
+        shared = _try(self._counter, self.counters[1])
+        # Do not let a stalled dedicated query delay an already proven stop.
+        if self.stop_on_shared and shared and shared[0] >= _SHARED_STOP_MIB * _MIB:
+            self.partial_shared_stop = shared[1] is None
+            return None, None if self.partial_shared_stop else shared[0]
+        dedicated = _try(self._counter, self.counters[0])
         if dedicated and dedicated[1] is None:
             dedicated = None
         if shared and shared[1] is None:
@@ -239,8 +298,22 @@ def _mib(*values):
     return tuple(None if n is None else n // _MIB for n in values)
 
 
-def _host_values(host):
-    return _mib(_try(host.ram), _try(host.commit)) if host else (None, None)
+def _host_values(host, guard=False):
+    if not host:
+        return None, None
+    # GlobalMemoryStatusEx supplies both values in one snapshot. Never
+    # carry the local limit into another tick or the independent preflight.
+    info = host.status()
+    ram = _try(host.ram, info)
+    if guard:
+        host.partial_commit_stop = False
+        if ram is not None and ram < _HOST_FLOOR_MIB * _MIB:
+            return _mib(ram, None)
+        if (isinstance(info, _Memory) and info.page and
+                info.page_free <= info.page and info.page_free < _HOST_FLOOR_MIB * _MIB):
+            host.partial_commit_stop = True
+            return _mib(ram, None)
+    return _mib(ram, _try(host.commit, info))
 
 
 def _host_stop(ram, commit, strict):
@@ -252,14 +325,19 @@ def _host_stop(ram, commit, strict):
         return "host_unknown"
 
 
+def _private(proc, host, deadline=None):
+    child = _try(lambda: host.private(int(proc._handle)))
+    if deadline is not None and time.monotonic() >= deadline:
+        return None, None
+    return _mib(child, _try(host.private, -1))
+
+
 def _values(proc, host, gpu, host_values=None):
     if host_values is None:
         host_values = _host_values(host)
-    private = (None, None)
-    if host:
-        private = (_try(lambda: host.private(int(proc._handle))), _try(host.private, -1))
     device = (_try(gpu.read) if gpu else None) or (None, None)
-    return host_values + _mib(*private, *device)
+    private = _private(proc, host) if host else (None, None)
+    return host_values + private + _mib(*device)
 
 
 class _Watch:
@@ -285,10 +363,7 @@ class _Watch:
         self.count = 0
         self.window_phase = None
         self.window_start = 0
-        self.window_count = self.window_pairs = 0
-        self.window = [None] * len(_FIELDS)
-        self.device_low = None
-        self.handle_window = []
+        self._reset_window()
 
     def phase(self, name):
         if name not in ("load", "ready", "prepare", "chat", "idle", "direct"):
@@ -342,6 +417,10 @@ class _Watch:
         if h:
             fields.append(f"handle_samples81={len(h)} first_handles81={h[0]} last_handles81={h[-1]} "
                           f"min_handles81={min(h)} max_handles81={max(h)}")
+        if self.probe81[0] == self.window_count:
+            fields.append("probe81=" + ",".join(map(str, self.probe81)))
+            if self.steps81[0]:
+                fields.append("resource_steps81=" + ",".join(map(str, self.steps81)))
         if self.device_low is not None:
             fields.append(f"min_gpu_dedicated_mib={self.device_low}")
         try:
@@ -349,10 +428,16 @@ class _Watch:
                       f"gpu_pairs={self.window_pairs} " + " ".join(fields))
         except Exception:
             pass
+        self._reset_window()
+
+    def _reset_window(self):
         self.window_count = self.window_pairs = 0
         self.window = [None] * len(_FIELDS)
         self.device_low = None
         self.handle_window = []
+        self.probe81 = [0] * len(_PROBE81)
+        self.steps81 = [0] * len(_STEPS81)
+        self.previous81 = None
 
     @staticmethod
     def _accumulate(target, values):
@@ -365,13 +450,43 @@ class _Watch:
         if phase in ("ready", "prepare", "chat", "idle") and values[5] is not None:
             self.peak_since_ready = max(self.peak_since_ready or 0, values[5])
 
-    def record(self, phase, values, now, handles=None):
+    def _observe81(self, values, handles, elapsed):
+        guard, diagnostic = elapsed
+        costs = self.probe81
+        costs[0] += 1
+        costs[1] += guard
+        costs[2] += diagnostic
+        costs[3] = max(costs[3], guard)
+        costs[4] = max(costs[4], diagnostic)
+        # Compare adjacent, fresh, complete polls inside this window only.
+        # RAM/commit are host limits, private and shared belong to the child.
+        prev, self.previous81 = self.previous81, None
+        ram, commit, private, _, dedicated, shared = values
+        if (type(handles) is not int or not 0 <= handles < 2**32 or
+                None in (ram, commit, private, dedicated, shared) or not dedicated or
+                guard + diagnostic >= _FRESH_SECONDS * 1_000_000):
+            return
+        self.previous81 = handles, commit, ram, private, shared
+        if prev is None:
+            return
+        steps = self.steps81
+        steps[0] += 1
+        if handles > prev[0]:
+            steps[1] += 1
+            steps[2] += commit < prev[1]
+            steps[3] += ram < prev[2]
+            steps[4] += private > prev[3]
+            steps[5] += shared > prev[4]
+
+    def record(self, phase, values, now, handles=None, elapsed=None):
         self._runtime_peak(phase, values)
         if self.guard:
             if phase != self.window_phase or now - self.window_start >= 15 or self.window_count >= 60:
                 self.flush_window()
                 self.window_phase, self.window_start = phase, now
             self.window_count += 1
+            if elapsed is not None:
+                self._observe81(values, handles, elapsed)
             if type(handles) is int and 0 <= handles < 2**32:
                 self.handle_window.append(handles)
             if values[4] is not None:
@@ -455,7 +570,7 @@ class _Watch:
                     self.wake.clear()
                     phase = self.current
                 sampled_at = time.monotonic()
-                host_values = _host_values(host)
+                host_values = _host_values(host, self.guard)
                 if (self.guard and not self.stop.is_set()
                         and getattr(host, "partial_commit_stop", False) is True):
                     self.halt("commit")
@@ -465,8 +580,10 @@ class _Watch:
                 else:
                     if not initialized:
                         gpu = _try(_Gpu, self.proc.pid)
+                        if gpu:
+                            gpu.stop_on_shared = self.guard
                         initialized = True
-                    values = _values(self.proc, host, gpu, host_values)
+                    values = _values(self.proc, None, gpu, host_values)
                     # A partial sum can prove pressure even though the exact
                     # reading stays unknown in samples, windows and summaries.
                     if (self.guard and not self.stop.is_set()
@@ -480,14 +597,27 @@ class _Watch:
                 self.check(values, sampled_at)
                 # A child process count, not the adapter's own handles. Only
                 # after all stop decisions and never under the phase lock.
+                checked = time.monotonic()
                 handles = None
-                if self.guard and host and not self.failed.is_set():
-                    handles = _try(lambda: host.handles(int(self.proc._handle)))
+                deadline = sampled_at + _FRESH_SECONDS if self.guard else None
+                if host and not self.failed.is_set() and (deadline is None or checked < deadline):
+                    values = (*values[:2], *_private(self.proc, host, deadline), *values[4:])
+                    if self.guard and not self.stop.is_set() and time.monotonic() < deadline:
+                        handles = _try(lambda: host.handles(int(self.proc._handle)))
+                finished = time.monotonic()
+                if self.guard and finished >= deadline:
+                    handles = None
+                if self.guard and not self.stop.is_set() and finished - sampled_at > _TIMEOUT_SECONDS:
+                    self.halt("monitor")
+                if self.stop.is_set():
+                    break
+                elapsed = (round((checked - sampled_at) * 1e6), round((finished - checked) * 1e6))
                 with self._publish:
                     if self.wake.is_set():
                         # Even A -> B -> A during a query is not a phase sample.
                         # Retain global peaks and trips, then poll immediately.
                         self.overlaps += 1
+                        self.previous81 = None
                         # A sample spanning readiness may include runtime
                         # pressure. Never assign it to a single phase.
                         self._runtime_peak(self.current, values)
@@ -496,7 +626,7 @@ class _Watch:
                         if self.failed.is_set():
                             break
                         continue
-                    self.record(phase, values, time.monotonic(), handles)
+                    self.record(phase, values, finished, handles, elapsed)
                 if self.failed.is_set():
                     break
                 self.wake.wait(0.25 if self.guard else _PERIOD)

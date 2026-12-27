@@ -1,0 +1,171 @@
+"""Isolated optional gfx1151 check. Never load a model or change the serving binaries."""
+import argparse
+import json
+import os
+from contextlib import ExitStack
+from pathlib import Path
+import re
+import secrets
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+import adapter_config
+import budget67
+import hip79
+import memory_watch
+import pairs72
+import win_guard
+
+ROOT = Path(__file__).resolve().parents[2]
+PROGRAM = "lab82/prefill82.exe"
+LIBS = ("rocm_kpack.dll", "amd_comgr.dll", "msvcp140.dll", "vcruntime140.dll",
+        "vcruntime140_1.dll")
+EXE_SHA = "e272c367ad53ab46d12d1027a858d47e76b12b370a9a1bab6114826a02cf3cb7"
+SOURCE = "c104cbe14b999ba4d072e88610d4fa41e0e2ce6a"
+END = ("PASS lab=82 mode=hip rows=644 overflow=6 fallback=545 ids=1318912 "
+       "mutations=8 selective=6 candidates=5141836")
+CASES = ((65536, 512, 1, 256 << 20), (130000, 33, 5, 65536 + 8*33*16*4095))
+
+
+class Stop(ValueError):
+    """Fixed codes only. No driver messages, raw streams or local paths."""
+
+
+def require(ok, code):
+    if not ok:
+        raise Stop(code)
+
+
+def parse(data):
+    require(type(data) is bytes and 0 < len(data) <= 8192, "output_size")
+    lines = data.decode("ascii").replace("\r\n","\n").split("\n")
+    require(len(lines) == 13 and lines[-1] == "" and lines[-2] == END, "incomplete")
+    device = re.fullmatch(r"DEVICE arch=gfx1151 wave=32 runtime=([1-9][0-9]{0,9}) driver=([1-9][0-9]{0,9})", lines[0])
+    require(device, "device")
+    out = dict(arch="gfx1151", wave=32, runtime=int(device[1]), driver=int(device[2]), cases=[],
+               rows=644, overflow=6, fallback=545, selective=6, ids=1318912, candidates=5141836, mutations=8)
+    for i, (end, rows, failed, size) in enumerate(CASES):
+        pos = 1 + 5*i
+        require(lines[pos] == f"CASE end={end} rows={rows} per_split=4095 scratch_bytes={size}", "geometry")
+        times = {"A":[], "B":[]}
+        for j, arm in enumerate("ABBA", pos+1):
+            work = rows if arm == "A" else failed
+            prefix = f"RECOVERY end={end} rows={rows} arm={arm} work={work} us="
+            require(lines[j].startswith(prefix), "order_or_work")
+            value = lines[j][len(prefix):]
+            require(re.fullmatch(r"(?:0|[1-9][0-9]{0,8})[.][0-9]{3}", value) and
+                    0 < float(value) <= 180_000_000, "duration")
+            times[arm].append(float(value))
+        a, b = times["A"], times["B"]
+        out["cases"].append(dict(end=end, rows=rows, failed=failed, scratch_bytes=size,
+            full_us=a, selective_us=b,
+            selective_change_pct=round(100*(statistics.mean(b)/statistics.mean(a)-1),3),
+            shorter_in_both_pairs=all(y < x for x,y in zip(a,b))))
+    return out
+
+
+def capacity():
+    (size, used, budget, current), ram, commit = budget67._snapshot()
+    require(all(type(v) is int and v >= 0 for v in (size, used, budget, current, ram, commit)),
+            "memory_unknown")
+    # Leave the production reserves plus 1 GiB for the bounded synthetic job.
+    require(min(size-used, budget-current) >= budget67.GPU_RESERVE + (1 << 30), "gpu_low")
+    require(min(ram, commit) >= budget67.HOST_RESERVE + (1 << 30), "host_low")
+
+
+def stage(root, target):
+    files = hip79._manifest(root)
+    info = json.loads((root / "manifest.json").read_bytes(), object_pairs_hook=hip79._unique)
+    require(info["lab82_source"] == SOURCE and info["lab82_exe_sha256"] == EXE_SHA, "version")
+    expected = {PROGRAM:EXE_SHA, hip79.DEFAULT:info["hip_runtime_sha256"]}
+    expected.update({"gufo/"+lib:files["gufo/"+lib] for lib in LIBS})
+    for name, value in expected.items():
+        path = root / name
+        require(not path.is_symlink() and 0 < path.stat().st_size <= 128 << 20, "input")
+        dest = target / path.name
+        with path.open("rb") as src, dest.open("xb") as dst:
+            shutil.copyfileobj(src,dst)
+        require(hip79._digest(dest) == files[name] == value, "binding")
+    require(files[hip79.DEFAULT] == (root / hip79.PIN).read_text("ascii").strip(), "hip_pin")
+    return dict(exe=files[PROGRAM], hip=files[hip79.DEFAULT], source=info["lab82_source"])
+
+
+def execute(target, check):
+    # Load the pinned runtime beside the executable. No working directory,
+    # user PATH entry or SDK installation is needed for either variant.
+    env = dict(os.environ)
+    env["PATH"] = os.pathsep.join(str(Path(env["SystemRoot"])/part) for part in ("System32", ""))
+    args = [target/"prefill82.exe", "--check-install" if check else "--run-gfx1151"]
+    if check:
+        result = subprocess.run(args,cwd=target,env=env,capture_output=True,timeout=25)
+        require(result.returncode == 0 and result.stdout.strip() == b"PREFILL82 READY", "load")
+        return {}
+    capacity()
+    # Kill and join before closing pipes. A blocked stdout reader can
+    # otherwise postpone the process-tree cleanup indefinitely on timeout.
+    with ExitStack() as cleanup:
+        with win_guard.child(args,env,cwd=target,capture=True) as proc:
+            cleanup.callback(proc.stdin.close)
+            cleanup.callback(proc.stdout.close)
+            with memory_watch.monitor(proc, lambda _:None, strict=True) as watch:
+                deadline = time.monotonic() + 180
+                while True:
+                    require(not watch.unhealthy(), "memory_stop")
+                    require(time.monotonic() < deadline, "timeout")
+                    try:
+                        output, _ = proc.communicate(timeout=.25)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+                require(not watch.unhealthy(), "memory_stop")
+                require(proc.returncode == 0, "operator")
+    return parse(output)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-install",action="store_true")
+    check = parser.parse_args().check_install
+    if not check:
+        print("Nur fuer Radeon 8060S auf Windows. Modelle entladen und laufende Server beenden.")
+        try:
+            if input("Separaten GPU-Prefill-Test ohne Modell starten? [ja/Nein] ").strip().casefold()!="ja":
+                print("Abgebrochen. Kein GPU-Test.")
+                return 0
+        except EOFError:
+            print("Abgebrochen. Kein GPU-Test.")
+            return 0
+    report = dict(verdict="incomplete", lab=82, adapter_revision=adapter_config.ADAPTER_REVISION)
+    path = None
+    try:
+        require(os.name=="nt", "windows_required")
+        if not check:
+            reserved = ROOT/"Adapter"/(time.strftime("Nano-G81-Prefill-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
+            reserved.touch(exist_ok=False)
+            path = reserved
+            pairs72.replace_report(path, report)
+            print("Bericht", path.name,flush=True)
+        with tempfile.TemporaryDirectory(prefix="OwnGufo Operator ") as tmp:
+            folder = Path(tmp)
+            report["inputs"] = stage(ROOT, folder)
+            report["operator"] = execute(folder, check)
+        report["verdict"]="pass"
+    except Stop as exc:
+        report.update(verdict="fail",reason=str(exc))
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError, KeyboardInterrupt):
+        report.update(verdict="fail",reason="installation_or_process")
+    if path:
+        pairs72.replace_report(path, report)
+    if report["verdict"]!="pass":
+        print("Abbruch",report["reason"])
+        return 2
+    print("PREFILL82 READY" if check else "Operator bestanden. Modellleistung weiterhin separat messen.")
+    return 0
+
+
+if __name__=="__main__":
+    sys.exit(main())

@@ -35,6 +35,7 @@ def _host_work(run, mode):
     Histogram equality covers source, verifier width, head depth, tree shape
     and invocation counts. It does not assert an identical order of rounds.
     """
+    require(metrics79.run_consistent81(run), "work_changed")
     profiles = metrics79.summarize(run)
     require(len(profiles) == 3 and all(p["status"] == "matched" for p in profiles), "coverage")
     work = []
@@ -54,7 +55,8 @@ def _host_work(run, mode):
                                  for k in fields) + (pairs72.number(cell.get("proposing_rounds", 0), integer=True),)
         calls = tuple(handoff[k] for k in ("rounds", "head_calls", "eligible_handoffs",
                                           "greedy_rounds", "greedy_calls", "guided_rounds", "guided_calls"))
-        work.append((cells, calls, row["finish"], row["prompt_tokens"], row["cached_tokens"],
+        expanded = row["draft_sources"].get("lookup", {}).get("expanded", 0)
+        work.append((cells, calls, expanded, row["finish"], row["prompt_tokens"], row["cached_tokens"],
                      row["cache_reuse"], row.get("mtp_first_dispatch")))
     return work, skipped
 
@@ -78,6 +80,13 @@ def _same_run(run, mode, trial):
             and run["load"]["speculative"] == "mtp" and run["load"]["sessions"] == 1
             and run["hip_module_status"] == "verified" and SHA.fullmatch(run["loaded_hip_sha256"]),
             "invalid_run")
+    if trial["generation"] == 81:
+        require(run.get("capacity_check") is True and run.get("hip_runtime_verified") is True
+                and run["load"]["context_tokens"] == 131072 and run.get("adapter_revision")
+                and info["scheme"] in (*pairs72.SCHEMES.values(), "unknown")
+                and SHA.fullmatch(info["engine"]) and SHA.fullmatch(info["model_stat"])
+                and all(re.fullmatch("[a-f0-9]{24}", info[k]) for k in ("id", "series_id")),
+                "environment")
     require(info["engine"] == trial["engine"] and info["series_id"] == trial["id"]
             and info["model_stat"] == trial["model"] and info["unchanged"] is True
             and info["scheme"] == info["scheme_end"], "setup")

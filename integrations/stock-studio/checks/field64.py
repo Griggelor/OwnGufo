@@ -89,7 +89,7 @@ def summarize(lines):
     placements, chats, errors, stats = [], [], {}, []
     model_needs = []
     native, issues = {}, set()
-    media, reads = {}, {}
+    media, reads, wire = {}, {}, {}
     retention = Retention(262144)  # Adapter maximum, not a per-request context.
     cache_events = {}
     gpu_wait_gave_up = chat_failures = pending = 0
@@ -137,10 +137,22 @@ def summarize(lines):
                         reads[key] = reads.get(key, 0) + n
                     continue
             reads["invalid"] = reads.get("invalid", 0) + 1
+        if event == "media_wire81":
+            route = f.get("route")
+            numbers = [f.get(k, "") for k in ("images", "uri_bytes", "output_bytes")]
+            if (route in ("chat", "count", "responses", "response_count", "template", "other")
+                    and len(f) == len(pairs) and all(re.fullmatch(r"[1-9][0-9]{0,8}", n) for n in numbers)):
+                images, covered, size = map(int, numbers)
+                if 1 <= images <= 32 and images * 262144 <= covered <= 128 << 20 and covered < size <= 129 << 20:
+                    totals = wire.setdefault(route, dict(sends=0, images=0, uri_bytes=0, output_bytes=0))
+                    for key, n in dict(sends=1, images=images, uri_bytes=covered, output_bytes=size).items():
+                        totals[key] += n
+                    continue
+            wire["invalid"] = wire.get("invalid", 0) + 1
         if event == "media_json80":
             mode = f.get("mode")
             counts = [f.get(k, "") for k in ("input_bytes", "output_bytes")]
-            if (mode in ("chunked", "unchanged", "fallback") and len(f) == len(pairs)
+            if (mode in ("chunked", "unchanged", "fallback", "segments") and len(f) == len(pairs)
                     and all(re.fullmatch(r"[1-9][0-9]{0,9}", n) for n in counts)
                     and int(counts[0]) >= 1 << 20
                     and (mode != "unchanged" or counts[0] == counts[1])):
@@ -409,6 +421,8 @@ def summarize(lines):
         result["guard_anomalies81"] = malformed_guards
     if reads:
         result["media_read80"] = reads
+    if wire:
+        result["media_wire81"] = wire
     if media:
         result["media_json80"] = media
     observed = retention.report()

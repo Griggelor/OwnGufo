@@ -13,11 +13,14 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import agent73
 import cache73
 import filter80
+import long73
 import metrics79
 import probe70
 import pairs72
+import smoke71
 import trials80
 from pairs72 import Invalid, SCHEMES, number, require
 
@@ -74,12 +77,20 @@ def grouped(run, long_stage):
     totals = dict.fromkeys(FILTER_FIELDS, 0)
     for i, row in enumerate(run["requests"]):
         tokens = number(row["prefill_tokens"], integer=True)
-        if tokens == 0:
+        # Match filter80.finish on the deliberate Plus disconnect. The
+        # submitted passes still contribute to the native process total.
+        interrupted = (not long_stage and run.get("plus") is True and i == 5
+                       and row.get("step") == "cancel" and row.get("finish") == "cancelled")
+        if interrupted:
+            cached = number(row["cached_tokens"], integer=True)
+            require(number(row["prompt_tokens"], 1, integer=True) == tokens + cached
+                    and (not cached or row["cache"] != "miss"), "cancel_work")
+        if tokens == 0 and not (interrupted and "filter80" in row):
             require("filter80" not in row and not row.get("prefill_passes"), "filter80_empty")
             continue
         c = counts(row)
-        require(sum(number(v["rows"], 1, integer=True) for v in row["prefill_passes"].values())
-                == tokens, "filter80_tokens")
+        submitted = sum(number(v["rows"], 1, integer=True) for v in row["prefill_passes"].values())
+        require(interrupted or submitted == tokens, "filter80_tokens")
         if long_stage and i == 0:
             require(c["saved_checks"] > 0, "filter80_no_grouping")
         for k in totals:
@@ -96,21 +107,31 @@ def verified81(run, stage, capacity, duration):
     if stage in (1, 2):
         pairs72.normalized(run, capacity)
     elapsed = number(run["load"]["elapsed_ms"], .001) + number(run["idle_ms"], 60000, integer=True)
+    require(metrics79.run_consistent81(run), "aggregate81")
+    if stage == 0:
+        require(run.get("short_gate") is True and tuple(r["step"] for r in run["requests"]) == smoke71.STEPS,
+                "plus81")
+        elapsed += number(run["short_idle_ms"], 60000, integer=True)
+    no_drafts = set()
     for i, row in enumerate(run["requests"]):
         # The deliberate Plus disconnect can discard already submitted work.
         if stage == 0 and i == 5:
             require(row.get("step") == "cancel" and row.get("finish") == "cancelled", "cancel81")
+            elapsed += number(row["client_ms"], .001)
             continue
         require(row.get("finish") in ("stop", "stop_sequence")
                 and pairs72.clock_valid(row), "clock81")
         elapsed += row["client_ms"]
+        if i and metrics79.no_drafts81(row, 1):
+            no_drafts.add(i)
+            continue
         host = metrics79.handoff81(row)
         require(host is not None and host["mode"] == 1, "coverage81")
     require(elapsed <= duration+34, "duration81")
     profiles = metrics79.summarize(run)
     require(profiles == run.get("verification_profile")
             and all(p["status"] == "matched" for i,p in enumerate(profiles)
-                    if stage != 0 or i != 5), "profile81")
+                    if i not in no_drafts and (stage != 0 or i != 5)), "profile81")
 
 
 def stages(data, g, engine, ids):
@@ -159,12 +180,39 @@ def stages(data, g, engine, ids):
     return start, end, scheme
 
 
+def check_image81(run, row, sample):
+    """Replay the decision with the full precision HTTP rates, not the rounded log."""
+    observed = dict(row, prefill_tps=sample["prefill_tps"], decode_tps=sample["decode_tps"])
+    expected = dict(run)
+    expected.pop("cold_image_sample", None)
+    probe70.score_image_run(expected, [observed, *run["requests"][1:]])
+    rebuilt = expected.get("cold_image_sample", {})
+    require("time_budget81" in rebuilt, "image_timing81")
+    if run.get("adapter_revision") == "G81":
+        # Original G81 allowed only one microsecond for all truncated tree
+        # waits. Replay that stored flag, never use it to qualify the pairing.
+        budget = rebuilt["time_budget81"]
+        for name, target in budget["targets"].items():
+            rate = int(name.split("_")[1])
+            gap = max(0., row["decode_ms"] - 1000*row["generated_tokens"]/rate)
+            target["exceeds_all_recorded_tree_wait"] = gap*1000 > budget["tree_wait_including_gpu_us"] + 1
+    # Python equality alone would accept True == 1 inside nested counters.
+    left = {key: sample.get(key) for key in rebuilt}
+    require(json.dumps(left, sort_keys=True) == json.dumps(rebuilt, sort_keys=True), "image_score81")
+
+
 def long_case(run, image):
     test = run["long_test"]
     require(test["fixture"]==(2 if image else 1) and test.get("multimodal",False) is image
             and not test.get("boundary79") and not test.get("switch_test")
             and test["answers_verified"]==3 and test["reuse_verified"] is True
             and re.fullmatch("[a-f0-9]{64}", test["fixture_digest"]), "fixture")
+    if run["generation"] == 81:
+        limits = agent73.LIMITS if image else (long73.LIMIT,) * 3
+        require(test.get("target") == long73.TARGET and test.get("max_tokens") == limits[0]
+                and tuple(r.get("step") for r in run["requests"]) == long73.STEPS
+                and all(number(r["generated_tokens"], 1, limit, integer=True)
+                        for r, limit in zip(run["requests"], limits)), "long_work81")
     if image:
         require(test["codes_verified"]==32 and test.get("vision_answer") is True
                 and test["readback"] is True and test["tool_cleanup"] is True, "tool")
@@ -188,8 +236,7 @@ def long_case(run, image):
     if image:
         sample = run["cold_image_sample"]
         if run["generation"] == 81:
-            require(sample.get("verified_rounds") == {s: v["rounds"] for s,v in row["draft_sources"].items()}
-                    and sample.get("mtp_first_dispatch") == row.get("mtp_first_dispatch", []), "image_work")
+            check_image81(run, row, sample)
         require(row["vision_encoded"]==1 and sample["fresh"]==130000 and sample["generated"]==output
                 and all(abs(number(sample[k])-stats[k])<=.050001 for k in ("ttft_ms","prefill_tps","decode_tps")), "image")
     stats["peak_shared_mib"] = number(run["max_gpu_shared_mib"],0,4095)
