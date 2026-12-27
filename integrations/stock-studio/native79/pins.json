@@ -1,0 +1,22 @@
+{
+  "src/families/qwen/qwen4exp_engine/rocm/kernels.hip.cpp": [
+    "aad004beb8feb8fd0fb04271075283ae0239e1ff99b7ebc4910be99a590f2019",
+    0,
+    0
+  ],
+  "src/models/nemochonk_nano/hip/nemochonk_kernels.hpp": [
+    "8a6dc05f60c9ad215a4bd7e2af818f2f4ab877e5bbe26c4dcc0ad466d922263e",
+    0,
+    0
+  ],
+  "src/models/nemochonk_nano/hip/nemochonk_mega_misc.hip": [
+    "c0a4894bff36d9227f43e0c9a0d1d13cf58219c27857c0dd21a783aa085ddeb4",
+    0,
+    0
+  ],
+  "src/models/nemochonk_nano/hip/nemochonk_mega_misc.hpp": [
+    "3c565289ac8f8b9f398105b72954448b5633513642762d5bee1d36a665e0ef21",
+    0,
+    0
+  ]
+}
