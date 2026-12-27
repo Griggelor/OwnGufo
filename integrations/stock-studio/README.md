@@ -1,16 +1,19 @@
-# OwnGufo G81R3 für Unsloth Studio
+# OwnGufo G81R4 für Unsloth Studio
 
-Windows x64, ein lokaler Modellprozess und eine Sitzung. Im Vollpaket liegen **Adapter**, **gufo**, **reference**, **lab82**, **lab83** und **lab84** nebeneinander. Das Manifest und alle sechs Ordner zusammen lassen. Studio bleibt unverändert. [Projekt und aktuelle Abnahme](https://github.com/Griggelor/OwnGufo/blob/studio/START_HERE.md).
+Windows x64, ein lokaler Modellprozess und eine Sitzung. Im Vollpaket liegen **Adapter**, **gufo**, **reference**, **lab82**, **lab83**, **lab84** und **lab85** nebeneinander. Das Manifest und alle sieben Ordner zusammen lassen. Studio bleibt unverändert. [Projekt und aktuelle Abnahme](https://github.com/Griggelor/OwnGufo/blob/studio/START_HERE.md).
 
 **Flash Next nach dem Systemstillstand auf der betroffenen 8060S weiter pausieren.** G81 stoppt dieses Profil vor beiden Modellstarts. Die Diagnose ohne Modellstart steht unten. Die Sperre gilt für den Adapter, direkte Aufrufe von gufo.exe sind davon unabhängig. `inventory_complete=1` bestätigt den geprüften Dateiaufbau. Das ist keine GPU-Freigabe. Die Summen für unterschiedliche Puffergrößen oder Speicherpfade sind Alternativen.
 
-**G81R3** verwendet dieselbe G81-Engine und die segmentierte Bildübertragung aus G81R1. Der Windows-Starter prüft große unveränderte ASCII-Bildsegmente ab 256 KiB in geeigneten Anfragen ab 1 MiB mit SSE2. Das Adapterprotokoll nennt bei erfolgreicher Medienaufbereitung den tatsächlich verwendeten Prüfpfad unter `media_scan84`. Vor dem Start müssen beide RAM- und Commit-Messungen die Reserven einhalten. Bei unvollständigen Shared-Werten verfällt die bisherige Startfreigabe früher. In der Nano-Serie weist `verification_profile[].prefix83` Runden, angenommene Präfixlängen und den Zeitaufwand einschließlich vollständig verworfener Entwürfe aus. Die Berichte behalten den Namen G81 und tragen `adapter_revision=G81R3`.
+**G81R4** erhält die Bildzählung, wenn Studio nach dem Rendern die Steuerzeichen des Tokenizers prüft. Das Protokoll nennt diese Zwischenfrage unter `studio_control85`. Der Speicherwächter prüft die Freigabe direkt vor dem Senden erneut. Eine beim Beenden bereits laufende Messung kann einen Grenzübertritt noch melden.
+
+G81R4 verwendet dieselbe G81-Engine und die segmentierte Bildübertragung aus G81R1. Der Windows-Starter prüft große unveränderte ASCII-Bildsegmente ab 256 KiB in geeigneten Anfragen ab 1 MiB mit SSE2. Das Adapterprotokoll nennt bei erfolgreicher Medienaufbereitung den tatsächlich verwendeten Prüfpfad unter `media_scan84`. Vor dem Start müssen beide RAM- und Commit-Messungen die Reserven einhalten. Bei unvollständigen Shared-Werten verfällt die bisherige Startfreigabe früher. In der Nano-Serie weist `verification_profile[].prefix83` Runden, angenommene Präfixlängen und den Zeitaufwand einschließlich vollständig verworfener Entwürfe aus. Die Berichte behalten den Namen G81 und tragen `adapter_revision=G81R4`.
 
 **Zuerst nur die Nano-Serie durchführen.** Bei Speicherstopp, auffälligem Shared-Anstieg oder Systemproblemen keine weitere Last starten. Die folgenden Einzeltests sind optional und laufen nie automatisch. Erst nach fehlerfreier Serie alle Modelle entladen, Server beenden und auf der 8060S nur einen Test zugleich mit `ja` starten. Sie laden keine Gewichte und ändern die Engine nicht.
 
-| Starter unter Adapter | Vergleich A und B mit künstlichen Eingaben | Bericht unter Adapter |
+| Starter unter Adapter | Vergleich mit künstlichen Eingaben | Bericht unter Adapter |
 |---|---|---|
 | `Nano-MTP.cmd` | Einzelübergaben und Verkettung von bis zu drei Greedy-Schritten. Nur bei `eligible_handoffs > 0` für die kalte Bildanfrage relevant. | `Nano-G81-MTP83-*.json` |
+| `Nano-Register.cmd` | Dichte Eingaben mit drei Filtervarianten. C hält die Stichprobe in Registern. Das Zeitkriterium prüft C gegen A und B in beiden Reihenfolgen. | `Nano-G81-Held85-*.json` |
 | `Nano-Reuse.cmd` | Bereits berechnete Indexwerte im Filter weiterverwenden. Bei aktivem Filter auch ohne Überläufe relevant. | `Nano-G81-Reuse84-*.json` |
 | `Nano-Prefill.cmd` | Ganze Gruppe und selektive Neuberechnung bei Überlauf. | `Nano-G81-Prefill-*.json` |
 | `Nano-Kompakt.cmd` | Selektive Neuberechnung mit Host-Auswahl und GPU-Liste. Nur bei Überläufen im Prefill relevant. | `Nano-G81-Compact83-*.json` |
@@ -35,7 +38,7 @@ Bei `request_clock` passen mindestens eine gemeldete Zeit und die Zeitmessung de
 
 **Einzelprüfung mit manueller Entscheidung vor höherer Last**
 
-1. Das ganze ZIP in ein frisches, beschreibbares Verzeichnis entpacken. Das bisherige G81R1-Paket als Rückweg separat aufheben. Andere Modelle entladen, laufende Server schließen.
+1. Das ganze ZIP in ein frisches, beschreibbares Verzeichnis entpacken. Das bisherige G81R3-Paket als Rückweg separat aufheben. Andere Modelle entladen, laufende Server schließen.
 2. **`Adapter/Nano-Plus.cmd`** doppelklicken. Den ersten Teil des Nano-GGUF auswählen. Der Test findet den zweiten Teil, den MTP-Kopf und den BF16-Projektor bei der unten beschriebenen Ablage.
 3. Der Test prüft den Start, eine Textantwort und 65 Sekunden Leerlauf. Bei Erfolg folgen Bild und Folgefrage, ein lokaler Testschreibvorgang in einem eigenen temporären Verzeichnis mit Rücklesung, ein abgebrochener Stream, eine neue Anfrage und nochmals 65 Sekunden Leerlauf. Der Prozessbaum wird beendet. Keine externen Werkzeuge, kein Upload.
 4. Den Bericht `Adapter/Nano-G81-Plus-*.json` prüfen. Bei `fail`, `incomplete`, Speicherstopp oder auffälligem Shared-Anstieg keine längere Last starten. `reasons`, `stop_details`, `phases` und `cache_limits` helfen beim Eingrenzen. Bei vorzeitigem Abbruch zeigt `last_stage` im Zwischenstand die zuletzt begonnene Prüfung. Vor dem ersten erfolgreichen Schreibzugriff oder bei einem Datenträgerfehler kann der Bericht fehlen. Ein noch laufender Versuch trägt ebenfalls `incomplete`.

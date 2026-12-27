@@ -4,7 +4,7 @@ import mmap
 from pathlib import Path
 import re
 
-ADAPTER_REVISION = "G81R3"
+ADAPTER_REVISION = "G81R4"
 STOCK67 = "Gufo-ci-db9b741c"
 NATIVE68 = "OwnGufo-G68-db9b741c"
 NATIVE69 = "OwnGufo-G69-fbb2a8cb"

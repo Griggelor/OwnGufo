@@ -77,8 +77,8 @@ for variant in 'AB':
 
 def exercise(folder):
     info = json.loads((folder / "manifest.json").read_bytes())
-    if info["adapter"] != "G81R3":
-        raise ValueError("Expected G81R3 adapter manifest")
+    if info["adapter"] != "G81R4":
+        raise ValueError("Expected G81R4 adapter manifest")
     native = bool(info["native_overlay"])
     rt = folder / "Adapter/runtime"
     probe = [rt / "python.exe", "-I", "-B", "-u", rt / "probe70.py"]
@@ -86,7 +86,8 @@ def exercise(folder):
     for name, args, banner in (("Prefill", [], b"PREFILL82 READY"),
                                ("MTP", ["--lab83", "mtp"], b"MTP83 READY"),
                                ("Kompakt", ["--lab83", "compact"], b"COMPACT83 READY"),
-                               ("Reuse", ["--lab84"], b"REUSE84 READY")):
+                               ("Reuse", ["--lab84"], b"REUSE84 READY"),
+                               ("Register", ["--lab85"], b"HELD85 READY")):
         check = subprocess.run(lab+args+["--check-install"],capture_output=True,timeout=60)
         if check.returncode or check.stdout.strip()!=banner:
             raise ValueError(f"{name} installation check failed {check!r}")
@@ -94,11 +95,11 @@ def exercise(folder):
                                    capture_output=True,input=b"nein\r\nx\r\n",timeout=30)
         if cancelled.returncode or b"Abgebrochen. Kein GPU-Test." not in cancelled.stdout:
             raise ValueError(f"{name} cancellation failed {cancelled!r}")
-        print(f"G81R3 optional {name} operator load + cancel PASS")
+        print(f"G81R4 optional {name} operator load + cancel PASS")
     valid = type(info.get("native_generation")) is int and info["native_generation"] == 81
     for host in ("llama-server.exe", "Gufo-Direct.exe"):
         banner = subprocess.check_output([folder / "Adapter" / host, "--version"], timeout=20)
-        if b"Gufo Studio G81R3," not in banner or (valid and NATIVE81.encode() not in banner):
+        if b"Gufo Studio G81R4," not in banner or (valid and NATIVE81.encode() not in banner):
             raise ValueError(f"Wrong adapter version in {host}")
     check = subprocess.run(probe+["--flash-plan", "--check-install"], capture_output=True, timeout=20)
     if check.returncode or check.stdout.strip() != b"Flash dialog OK":
@@ -218,7 +219,7 @@ def exercise(folder):
                 if offline.returncode or len(out) != 1:
                     raise ValueError("Offline runner broke")
                 data = json.loads(out[0].read_bytes())
-                if (data.get("adapter_revision") != "G81R3" or data.get("launch_allowed") is not False
+                if (data.get("adapter_revision") != "G81R4" or data.get("launch_allowed") is not False
                         or len(data["context_scenarios"][data["draft"]]) != 5):
                     raise ValueError("Missing G81 offline Flash matrix")
                 if not data["flash_hold"] or data["verdict"] != "unknown" or data["gpu_est_bytes"] is not None:

@@ -98,7 +98,7 @@ class Assembly73(unittest.TestCase):
         (rt.parent / "diagnose.py").write_bytes((src / "checks/field64.py").read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
-        info = dict(adapter="G81R3", engine=None, runtime_sha256=package.PY_SHA,
+        info = dict(adapter="G81R4", engine=None, runtime_sha256=package.PY_SHA,
                     sha256=package.hashes(stage), source=self.source)
         with ZipFile(self.adapter, "x") as z:
             z.writestr("manifest.json", json.dumps(info))
@@ -142,6 +142,11 @@ class Assembly73(unittest.TestCase):
                 z.writestr("reuse84.exe", b"reuse")
             self.pin.update(reuse84_exe_sha256=sha(b"reuse"), lab84_source="e"*40,
                             lab84_zip_sha256=package.digest(self.reuse))
+            self.held = self.engine.with_name("lab85.zip")
+            with ZipFile(self.held, "x") as z:
+                z.writestr("held85.exe", b"held")
+            self.pin.update(held85_exe_sha256=sha(b"held"), lab85_source="f"*40,
+                            lab85_zip_sha256=package.digest(self.held))
 
     def assemble(self, archive_sha=None):
         original = Path.read_bytes
@@ -327,6 +332,23 @@ class Assembly81(Assembly79):
         with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab84 contents"):
             self.assemble()
 
+    def test_unbound_held85_archive(self):
+        self.pin["lab85_zip_sha256"] = sha(b"other")
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab85 archive"):
+            self.assemble()
+
+    def test_wrong_held85(self):
+        self.pin["held85_exe_sha256"] = self.pin["mtp83_exe_sha256"]
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab85 executable"):
+            self.assemble()
+
+    def test_reject_extra_lab85_members(self):
+        with ZipFile(self.held, "a") as z:
+            z.writestr("extra.exe", b"extra")
+        self.pin["lab85_zip_sha256"] = package.digest(self.held)
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab85 contents"):
+            self.assemble()
+
     def test_strict_g80_downgrade(self):
         self.assemble()
         rt = self.dist / "Adapter/runtime"
@@ -335,7 +357,7 @@ class Assembly81(Assembly79):
         self.assertEqual(cfg.NATIVE81, "OwnGufo-G81-4da5cd87")
         self.assertIn(cfg.NATIVE81, cfg.CAPACITY)
         self.assertIn(cfg.NATIVE81, cfg.PINNED)
-        self.assertEqual(cfg.ADAPTER_REVISION, "G81R3")
+        self.assertEqual(cfg.ADAPTER_REVISION, "G81R4")
         self.assertEqual(set(cfg.WAVE81), {b"OWNGUFO_BASE81", b"fast81=", b"possible81=", b"skip81=", b"probe81=", b"guided81="})
         index = rt / "native81.index"
         with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
@@ -462,7 +484,7 @@ from smoke71 import Stop
 assert Path(p.__file__).parent == runtime
 with redirect_stdout(StringIO()) as out:
     assert bridge.main(["--version"], p.ADAPTER.parent / "gufo") == 0
-assert "Gufo Studio G81R3," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
+assert "Gufo Studio G81R4," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
 p.os = SimpleNamespace(name="nt")
 with patch.object(p, "select_model") as dialog, patch.object(p, "filter_trial") as trial:
     sys.argv = ["probe70.py", "--host-trial", "--check-install"]

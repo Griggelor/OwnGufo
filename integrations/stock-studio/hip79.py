@@ -95,7 +95,7 @@ def _manifest(root):
     _require(not path.is_symlink() and path.stat().st_size <= 16 << 20, "manifest")
     info = json.loads(path.read_bytes(), object_pairs_hook=_unique)
     files = info["sha256"]
-    _require(info["adapter"] == "G81R3" and type(info["native_generation"]) is int
+    _require(info["adapter"] == "G81R4" and type(info["native_generation"]) is int
              and info["native_generation"] == 81 and isinstance(files, dict),
              "generation")
     _require(files[ENGINE] == info["engine_exe_sha256"] and files[DEFAULT] == info["hip_runtime_sha256"]

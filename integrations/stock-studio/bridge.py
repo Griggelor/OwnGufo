@@ -370,6 +370,15 @@ class PreparedPrompts:
         return json.loads(entry[1])
 
 
+class ClearanceLost(Exception):
+    """The monitor withdrew admission while opening the backend connection."""
+
+
+def check_post(service):
+    if not service.watch.admits():
+        raise ClearanceLost
+
+
 def send_native(conn, method, path, body):
     headers = {"Content-Type": "application/json", "Connection": "close"}
     segmented = isinstance(body, transport80.WireBody)
@@ -392,6 +401,8 @@ def request_json(service, path, body=None, timeout=2, limit=1024 * 1024, *, clie
     try:
         if client is not None:
             watch.start(client, conn.sock)
+        if body is not None:
+            check_post(service)
         send_native(conn, "GET" if body is None else "POST", path, body)
         res = conn.getresponse()
         data = res.read(limit + 1)
@@ -649,10 +660,58 @@ class StudioCount:
         write(self.tail)
 
 
+# Unsloth 2a8a0417 probes delimited control tokens before its full
+# length request. Accept exactly the shape from _control_tokens.
+_CONTROL85 = re.compile(r"(?:a \n(?:<[^\s<>]{1,60}>|\[[^\s\[\]]{1,40}\]))+")
+
+
+def control_probe85(body):
+    return (isinstance(body, dict)
+            and set(body) == {"content", "add_special", "parse_special", "with_pieces"}
+            and body["add_special"] is False and body["parse_special"] is False
+            and body["with_pieces"] is True and isinstance(body["content"], str)
+            and len(body["content"]) <= 65536
+            and _CONTROL85.fullmatch(body["content"]) is not None)
+
+
+def bind85(pair, response):
+    # The caller encoded a dict with a single string field. Hash the entire
+    # expected HTTPX request, including both quotes, without copying the JSON.
+    head, tail = b'{"content":', b',"add_special":true}'
+    prefix = b'{"prompt":'
+    if not response.startswith(prefix + b'"') or not response.endswith(b'"}'):
+        return pair
+    value = memoryview(response)[len(prefix):-1]
+    expected = hashlib.sha256(head)
+    expected.update(value)
+    expected.update(tail)
+    return (*pair, len(head) + len(value) + len(tail), expected.digest())
+
+
+def exact85(pair, payload):
+    return (pair is not None and len(pair) == 5 and len(payload) == pair[3]
+            and hmac.compare_digest(hashlib.sha256(payload).digest(), pair[4])
+            and time.monotonic() < pair[2])
+
+
+def native_count85(server, original, client):
+    status, counted = request_json(server, COUNT, original, 180, client=client)
+    if status != 200:
+        return status, counted
+    count = counted.get("input_tokens") if isinstance(counted, dict) else None
+    if type(count) is not int or not 0 < count <= 1048576:
+        raise ValueError("Invalid prepared count")
+    # This private Studio call reads only len(tokens). Nulls explicitly carry
+    # no token identity. Ordinary /tokenize requests go to Gufo unchanged.
+    note(f"event=studio_tokenize source=studio_count_only count={count}")
+    return 200, StudioCount(count)
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG81R3"
+    server_version = "GufoStudioG81R4"
     protocol_version = "HTTP/1.1"
     pair = None
+    probed = False
 
     def finish(self):
         try:
@@ -665,33 +724,48 @@ class Handler(BaseHTTPRequestHandler):
             self.pair = None
             self.server.pair_gate.release()
 
+    def can_pair(self):
+        return self.request_version == "HTTP/1.1" and not any(
+            flag.strip().lower() == "close" for field in self.headers.get_all("Connection", [])
+            for flag in field.split(","))
+
+    def control_probe(self, body, payload):
+        pair = self.previous
+        if (pair is None or self.probed or not self.can_pair() or
+                time.monotonic() >= pair[2] or not control_probe85(body)):
+            return None
+        self.probed = True
+        status, result = request_json(self.server, "/tokenize", payload, 180, client=self.connection)
+        error = result.get("error") if isinstance(result, dict) else None
+        left = pair[2] - time.monotonic()
+        if (status == 400 and isinstance(error, dict) and error.get("code") == "invalid_request"
+                and error.get("type") == "invalid_request_error"
+                and error.get("message") == "'parse_special' is supported only as true" and left > 0):
+            # Keep the SAME gate, socket, payload, prompt digest and deadline.
+            self.close_connection = False
+            self.connection.settimeout(left)
+            note("event=studio_control85 status=400 paired=1")
+        return status, result
+
     def defer(self, prompt, payload):
-        # The Studio counter makes two adjacent calls on one httpx.Client.
+        # Studio may insert one control-token probe between the two calls.
         # Keep at most one original body, only for this authenticated connection.
-        if self.request_version != "HTTP/1.1" or self.headers.get("Connection", "").lower() == "close":
+        if not self.can_pair():
             return
         digest = hashlib.sha256(prompt.encode()).digest()
         if self.server.pair_gate.acquire(blocking=False):
+            self.probed = False
             self.pair = (digest, payload, time.monotonic() + 5)
             self.close_connection = False
             self.connection.settimeout(5)
 
     def paired_count(self, pair, body, *, client=None):
-        if (pair is None or time.monotonic() > pair[2] or not isinstance(body, dict)
+        if (pair is None or time.monotonic() >= pair[2] or not isinstance(body, dict)
                 or set(body) != {"content", "add_special"} or body["add_special"] is not True
                 or not isinstance(body["content"], str)
                 or hashlib.sha256(body["content"].encode()).digest() != pair[0]):
             return None
-        status, counted = request_json(self.server, COUNT, pair[1], 180, client=client)
-        if status != 200:
-            return status, counted
-        count = counted.get("input_tokens") if isinstance(counted, dict) else None
-        if type(count) is not int or not 0 < count <= 1048576:
-            raise ValueError("Invalid prepared count")
-        # This private Studio call reads only len(tokens). Nulls explicitly carry
-        # no token identity. Ordinary /tokenize requests go to Gufo unchanged.
-        note(f"event=studio_tokenize source=studio_count_only count={count}")
-        return 200, StudioCount(count)
+        return native_count85(self.server, pair[1], client)
 
     sys_version = ""
     timeout = 60
@@ -701,7 +775,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, status, data):
         if not isinstance(data, StudioCount):
+            bind = (status == 200 and self.pair is not None and len(self.pair) == 3
+                    and type(data) is dict and set(data) == {"prompt"} and type(data["prompt"]) is str)
             data = encode(data)
+            if bind:
+                self.pair = bind85(self.pair, data)
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -741,10 +819,9 @@ class Handler(BaseHTTPRequestHandler):
             if not service.busy.acquire(timeout=0.25):
                 return self.fail(503, "busy", "One Studio request is already in progress.")
             try:
-                if self.previous is not None:
+                if self.previous is not None and (path != "/tokenize" or url.query):
                     self.release_pair()
-                    if path != "/tokenize":
-                        self.previous = None
+                    self.previous = None
                 service.watch.phase("chat" if path in (CHAT, "/v1/responses", "/completion", "/v1/completions") else "prepare")
                 return self.forward(service, url, path)
             finally:
@@ -764,7 +841,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail(413, "request_size", "Invalid request size")
             route_name = path.strip("/").replace("/", "_")
             note(f"event=adapter_input unix_ms={time.time_ns()//1000000} route={route_name} bytes={length}")
+            # A normal tokenizer request can outlive the pairing window.
+            # Expire the association, not the underlying HTTP request.
             raw = self.rfile.read(length)
+            if path == "/tokenize" and self.previous is not None and time.monotonic() >= self.previous[2]:
+                self.release_pair()
+                self.previous = None
             if len(raw) != length:
                 return
             try:
@@ -784,12 +866,21 @@ class Handler(BaseHTTPRequestHandler):
                     return self.fail(502, "invalid_template", "Invalid Gufo template or count")
                 return self.reply(status, result)
             if path == "/tokenize" and not url.query:
+                if exact85(self.previous, payload):
+                    self.release_pair()
+                    note("event=studio_pair85 match=wire")
+                    return self.reply(*native_count85(service, self.previous[1], self.connection))
                 try:
                     body = json.loads(payload, object_pairs_hook=unique)
                 except (ValueError, TypeError, RecursionError):
                     return self.fail(400, "invalid_request", "Invalid tokenizer arguments")
+                probe = self.control_probe(body, payload)
+                if probe is not None:
+                    return self.reply(*probe)
+                self.release_pair()
                 counted = self.paired_count(self.previous, body, client=self.connection)
                 if counted is not None:
+                    note("event=studio_pair85 match=parsed")
                     return self.reply(*counted)
                 matched = service.rendered.take(body)
                 if matched is not None:
@@ -820,6 +911,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.command == "POST":
                 watch.start(self.connection, conn.sock)
+                check_post(service)
             send_native(conn, self.command, self.path, payload)
             del payload  # The synchronous send has completed. Do not retain images during decode.
             watch.phase = "before_headers"
@@ -865,6 +957,10 @@ class Handler(BaseHTTPRequestHandler):
         self.started = False
         try:
             self.handle_one()
+        except ClearanceLost:
+            self.close_connection = True
+            if not self.started:
+                self.fail(503, "memory_guard", "Memory clearance expired while connecting.")
         except ClientDisconnected:
             self.close_connection = True
         except (OSError, http.client.HTTPException, ValueError, AttributeError):
@@ -972,18 +1068,21 @@ def run_studio(args, key, build, env, home):
                             watch.phase("ready")
                             server.live.set()
                             note(f"ready context={args.ctx_size} session=1 vision=on draft={args.draft_mode}")
-                            return wait_guarded(proc, watch, field=os.environ.get("OWNGUFO_FIELD_TEST") == "1")
+                            result = wait_guarded(proc, watch, field=os.environ.get("OWNGUFO_FIELD_TEST") == "1")
+                            break
                     except (OSError, http.client.HTTPException, ValueError, AttributeError):
                         pass
                     if time.monotonic() > deadline:
                         raise ValueError("Gufo readiness failed. Check model, actual context and projector.")
                     time.sleep(.25)
-                return proc.returncode or 1
+                else:
+                    return proc.returncode or 1
             finally:
                 server.live.clear()
                 server.shutdown()
                 if proc.poll() is not None:
                     server.drain_post()
+        return result or int(watch.failed.is_set())
 
 
 def main(argv, home, direct=False):
@@ -1086,7 +1185,8 @@ def main(argv, home, direct=False):
         note(f"Native local provider http://127.0.0.1:{args.port}/v1 (no authentication)")
         with child(build(args.port), env, home) as proc, monitor(proc, note, strict=args.strict_vram, guard=args.memory_guard) as watch:
             watch.phase("direct")
-            return wait_guarded(proc, watch)
+            result = wait_guarded(proc, watch)
+        return result or int(watch.failed.is_set())
     return run_studio(args, get_key(args), build, env, home)
 
 

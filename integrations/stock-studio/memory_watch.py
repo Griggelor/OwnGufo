@@ -534,7 +534,7 @@ class _Watch:
             with contextlib.suppress(Exception):
                 self.note(f"event=memory_stop phase={self.current} reason={reason} action={action}")
 
-    def check(self, values, sampled_at=None):
+    def check(self, values, sampled_at=None, *, closing=False):
         if not self.guard or self.failed.is_set():
             return
         now = time.monotonic()
@@ -542,10 +542,14 @@ class _Watch:
             sampled_at = now
         ram, commit, _, _, dedicated, shared = values
         # A sampled cutoff limits damage, not a reservation or residency proof.
-        if reason := _host_stop(ram, commit, self.strict):
+        # A query already in flight can still prove pressure at shutdown.
+        # Disappearing counters after child exit are not a new loss or grant.
+        if reason := _host_stop(ram, commit, self.strict and not closing):
             return self.halt(reason)
         if shared is not None and shared >= _SHARED_STOP_MIB:
             return self.halt("shared")
+        if closing:
+            return
         # A blocked sampler may return just before the supervisor polls.
         if now - self.last_check > _TIMEOUT_SECONDS:
             return self.halt("monitor")
@@ -585,10 +589,10 @@ class _Watch:
                     phase = self.current
                 sampled_at = time.monotonic()
                 host_values = _host_values(host, self.guard, self.strict)
-                if (self.guard and not self.stop.is_set()
-                        and getattr(host, "partial_commit_stop", False) is True):
+                if self.guard and getattr(host, "partial_commit_stop", False) is True:
                     self.halt("commit")
-                if self.guard and (self.failed.is_set() or _host_stop(*host_values, self.strict)):
+                if self.stop.is_set() or (self.guard and (
+                        self.failed.is_set() or _host_stop(*host_values, self.strict))):
                     # Stop before any optional private or PDH query can block.
                     values = host_values + (None,) * 4
                 else:
@@ -602,15 +606,17 @@ class _Watch:
                     values = _values(self.proc, None, gpu, host_values)
                     # A partial sum can prove pressure even though the exact
                     # reading stays unknown in samples, windows and summaries.
-                    if (self.guard and not self.stop.is_set()
-                            and getattr(gpu, "partial_shared_stop", False) is True):
+                    if self.guard and getattr(gpu, "partial_shared_stop", False) is True:
                         self.halt("shared")
-                if self.stop.is_set():
-                    break
                 if self.strict and time.monotonic() - sampled_at > _FRESH_SECONDS:
                     # No current host/device pair; preserve the shared stop.
                     values = (*values[:4], None, values[5])
-                self.check(values, sampled_at)
+                self.check(values, sampled_at, closing=self.stop.is_set())
+                if self.stop.is_set():
+                    if self.failed.is_set():
+                        self._accumulate(self.extrema, values)
+                        self._runtime_peak(phase, values)
+                    break
                 # A child process count, not the adapter's own handles. Only
                 # after all stop decisions and never under the phase lock.
                 checked = time.monotonic()
@@ -681,3 +687,8 @@ def monitor(proc, note, *, strict=False, guard=False):
         watch.stop.set()
         watch.wake.set()
         worker.join(timeout=1)
+        if watch.guard and worker.is_alive():
+            # The worker may itself be blocked in note(). Do not wait on
+            # publication here. The owner closes the child job on exit.
+            watch.failed.set()
+        watch.verified.clear()

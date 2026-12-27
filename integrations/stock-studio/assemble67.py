@@ -83,7 +83,7 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
         z.extractall(root)
     manifest = root / "manifest.json"
     info = json.loads(manifest.read_bytes())
-    require(info["adapter"] == "G81R3" and info["source"] == source and
+    require(info["adapter"] == "G81R4" and info["source"] == source and
             info["runtime_sha256"] == PY_SHA and info["engine"] is None and
             info["sha256"] == hashes(root), "Bad adapter manifest")
     a = root / "Adapter"
@@ -155,17 +155,22 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
                 require(digest(exe) == pin[key], "Unexpected lab83 executable")
                 info[key] = pin[key]
         info.update(lab83_source=pin["lab83_source"], lab83_zip_sha256=pin["lab83_zip_sha256"])
-        lab = engine.with_name("lab84.zip")
-        require(digest(lab) == pin["lab84_zip_sha256"], "Unexpected lab84 archive")
-        with ZipFile(lab) as z:
-            require(z.namelist()==["reuse84.exe"] and 0 < z.infolist()[0].file_size < 8<<20,
-                    "Unexpected lab84 contents")
-            target_exe = root / "lab84/reuse84.exe"
-            target_exe.parent.mkdir()
-            target_exe.write_bytes(z.read("reuse84.exe"))
-        require(digest(target_exe) == pin["reuse84_exe_sha256"], "Unexpected lab84 executable")
-        info.update(lab84_source=pin["lab84_source"], lab84_zip_sha256=pin["lab84_zip_sha256"],
-                    reuse84_exe_sha256=pin["reuse84_exe_sha256"])
+        for number, name in ((84, "reuse84"), (85, "held85")):
+            folder = f"lab{number}"
+            exe = name + ".exe"
+            archive_key = folder + "_zip_sha256"
+            lab = engine.with_name(folder + ".zip")
+            require(digest(lab) == pin[archive_key], f"Unexpected {folder} archive")
+            with ZipFile(lab) as z:
+                require(z.namelist()==[exe] and 0 < z.infolist()[0].file_size < 8<<20,
+                        f"Unexpected {folder} contents")
+                target_exe = root / folder / exe
+                target_exe.parent.mkdir()
+                target_exe.write_bytes(z.read(exe))
+            exe_key = name + "_exe_sha256"
+            require(digest(target_exe) == pin[exe_key], f"Unexpected {folder} executable")
+            for key in (folder + "_source", archive_key, exe_key):
+                info[key] = pin[key]
     info.update(adapter_zip_sha256=digest(adapter), engine="gufo-org/gufo CI " + {69: UPSTREAM69, 70: UPSTREAM70, 71: UPSTREAM71, 72: UPSTREAM72, 73: UPSTREAM73, 79: UPSTREAM73, 80: UPSTREAM73, 81: UPSTREAM73}.get(native, UPSTREAM),
                 native_generation=native or None,
                 native_overlay=native_source if native else None, engine_zip_sha256=engine_sha,

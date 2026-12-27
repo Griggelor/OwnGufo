@@ -209,6 +209,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"prompt": "☀ / template", "tokens": [1, 0, 262143]})
         if self.path == "/tokenize" and body.get("add_special"):
             return self.send({"error": "invalid_request"}, 400)
+        if self.path == "/tokenize" and body.get("parse_special") is False:
+            # Gufo 4da5cd87 checks parse_special before with_pieces.
+            return self.send({"error": {"code": "invalid_request", "type": "invalid_request_error",
+                                        "message": "'parse_special' is supported only as true"}}, 400)
         if self.path in ("/completion", "/tokenize", "/apply-template"):
             return self.send({"content": "ok", "prompt": "prompt", "tokens": [1]})
         self.send({}, 404)

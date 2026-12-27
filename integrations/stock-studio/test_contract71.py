@@ -38,8 +38,9 @@ class Contract71(unittest.TestCase):
                                    ["--think", "on", "--reasoning-effort", "high"])):
             with patch.object(budget67, "_snapshot", return_value=OK), redirect_stderr(self.logs), \
                     patch.object(b, "identity", return_value=(cfg.NATIVE71, "0"*64)), \
-                    patch.object(b, "child") as proc, patch.object(b, "monitor"), \
+                    patch.object(b, "child") as proc, patch.object(b, "monitor") as monitor, \
                     patch.object(b, "wait_guarded", return_value=0):
+                monitor.return_value.__enter__.return_value.failed.is_set.return_value = False
                 self.assertEqual(b.main(self.base + choices + ["--reasoning-budget", "-1",
                                   "--cache-ram", "0"], self.root, direct=True), 0)
                 cmd = proc.call_args.args[0]
@@ -56,6 +57,21 @@ class Contract71(unittest.TestCase):
             self.assertNotIn("--think", cmd)
             self.assertNotIn("--reasoning-budget", cmd)
             self.assertNotIn("--stream-experts=false", cmd)
+
+    def test_direct_stop_during_monitor_close(self):
+        with patch.object(budget67, "_snapshot", return_value=OK), redirect_stderr(self.logs), \
+                patch.object(b, "identity", return_value=(cfg.NATIVE71, "0"*64)), \
+                patch.object(b, "child"), patch.object(b, "monitor") as monitor, \
+                patch.object(b, "wait_guarded", return_value=0):
+            failed = monitor.return_value.__enter__.return_value.failed
+            failed.is_set.return_value = False
+
+            def close(*args):
+                failed.is_set.return_value = True
+                return False
+
+            monitor.return_value.__exit__.side_effect = close
+            self.assertEqual(b.main(self.base, self.root, direct=True), 1)
 
     def test_readiness(self):
         args = SimpleNamespace(engine_label="OwnGufo-G71-3eeeacf6", alias="nano", ctx_size=8192)
