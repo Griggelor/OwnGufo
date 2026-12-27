@@ -1,4 +1,4 @@
-"""Group only the host decisions for G79's long Nano prefill filter."""
+"""Group Nano prefill decisions and make Top-K failure detection row-local."""
 
 BASE = "src/models/nemochonk_nano/"
 ENGINE = BASE + "nemochonk_engine.cpp"
@@ -119,11 +119,37 @@ def engine(src):
   }""")
 
 
+def candidates(src):
+    # Stage 2 already counts ALL candidates, even when the stores are
+    # truncated. Stage 3 reads those immutable counts after stream ordering.
+    # Never branch around a block barrier on another block's mutable flag.
+    store = "\n                else\n                  *overflow = 1u;"
+    if src.count(store) != 2:
+        raise ValueError("G80 candidate store drift")
+    src = src.replace(store, "")
+    for ending in (") {", ", int tree_mode) {"):
+        marker = "std::uint32_t* __restrict__ overflow" + ending
+        src = once(src, marker, marker + "\n  (void)overflow;  // Stage 3 checks the full split counts.")
+    src = once(src, "  if (*overflow != 0u || longest > per_split",
+               "  // All waves decide from this row alone. Only publish failures.\n"
+               "  if (longest > per_split")
+    src = once(src, "      *overflow = 1u;", "      atomicOr(overflow, 1u);")
+    # A truncated 20-bit bound can decode to NaN (even for -infinity).
+    # Allow unordered values through the coarse gate. The exact OrderedKey
+    # test below remains authoritative for every candidate.
+    for total, offset in (("total0", ""), ("total1", "16 + "), ("total", "")):
+        expr = total + "[e] >= lbf[" + offset + "2 * e + hi]"
+        src = once(src, expr, "!(" + expr.replace(">=", "<") + ")")
+    return src
+
+
 def transform(name, src):
     if name == ENGINE:
         return engine(src)
     if name not in (HEADER, KERNEL):
         return src
+    if name == KERNEL:
+        src = candidates(src)
     start = src.index("bool IndexerTopKFiltered(")
     stop = src.index("bool IndexerTopKDecodeFiltered(", start)
     old = src[start:stop]
