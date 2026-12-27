@@ -110,6 +110,7 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
         info.update(hip_runtime_sha256=hip, hip_runtime_source="AMD ROCm 10.2.0 wheel",
                     compiler_sdk="TheRock 10.1.0")
     if native == 79:
+        require(pin.get("exe_sha256") == exe_sha, "Unverified G79 executable")
         # Keep the control outside all executable search directories.
         ref = engine.with_name("reference.zip")
         require(digest(ref) == pin["reference_zip_sha256"], "Unexpected reference archive")

@@ -2,7 +2,26 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
-## G73 · Aktueller Arbeitsstand
+## G79 · Aktueller Entwicklungsstand vom 27.12.2026
+
+[Umsetzung, Wirkung und Grenzen](G79.md) · [Prüfergebnisse](STATUS.md) · [Paket und Rückweg](PORTABLE.md) · [Quellenvergleich](NANO_OPTIMIERUNG_2026-12-27.md)
+
+Die Ziele bleiben korrekte Bild- und Werkzeugantworten bei 130.000 frischen Eingabepositionen, stabile Speichernutzung und kurze Folgerunden. Erste Leistungsstufen 2.000 Token/s Prefill und 50, dann 70 Token/s Decode. Forschungsziele 2.500–3.000 und 100–130 Token/s. Für eine Stufe müssen beide Raten aus derselben korrekten kalten Bildantwort stammen. Jeder Feldbericht behält die Versionsgrenzen. G73 bleibt die unveränderte Referenz.
+
+| Reihenfolge | Schon umgesetzt | Nächster Schritt und Entscheidungskriterium |
+|---|---|---|
+| 1 · Feldabnahme | Eine Serie für Plus, Kapazitätspaar, Langtext und Agent. Kontrollierter Abbruch bei fehlender Speicherfreigabe. Gebundene Engine und Prüfung der geladenen HIP-Datei. | Auf der 8060S die G79-Serie einmal auswerten. Bei Fehlern vor weiterer Last den ersten fehlerhaften Abschnitt nachstellen. Liegt eine passende G73-Serie vor, zusätzlich die beiden langen Kaltstarts und verlorenen Präfixpositionen mit [compare79.py](checks/compare79.py) vergleichen. |
+| 2 · Kalter Prefill | Auslassen überflüssiger Indexbewertungen im Anfangsbereich. Erste Einreichung und Schichtzähler sichtbar. | Aus realer Verteilung der dichten, gefilterten und nachgearbeiteten Zeilen sowie den finalen Wartezeiten den größten Anteil isolieren. Bei relevantem Nachbearbeitungsanteil die Filtergrenze um 49.152 prüfen. Bei überwiegendem Speicherverkehr die Überlappung von Datenübernahme und WMMA testen. Eine CPU-Referenz genügt für den Auswahlvergleich, eine GPU-Messung entscheidet über die Laufzeit. |
+| 3 · Langer Decode | 2/4/8-Zeilen-Kacheln im direkten Pfad, eine redundante Ladung der langen Kandidatenliste entfernt. Eigener Grenztest über 65.536. | Nach erfolgreicher Serie `Nano-Grenze.cmd`. Tatsächliche Kacheln und Filtereinsatz prüfen. Bei dominantem Top-K-Anteil 32 gegen 64 Teilbereiche für die dichte Auswahl kontrolliert vergleichen. Gleiche Positionen, Gleichstände und identische Ausgaben sind Voraussetzung. |
+| 4 · MTP und Wörterbuch | Verifikations-IDs gelangen als Kernelargumente zum Embedding. Einspurige Textaktivierungen beim Batch-Drafter direkt lesen. Getrennte Kosten, Annahmen und Transferzähler pro Quelle und Breite. | Erst die abgedeckten Runden von Baum und Lanes getrennt auswerten. Bei fehlender Ein-Zeilen-Referenz gezielt nachmessen. Günstige Tiefe offline bestimmen und gegen die reale Ausgabezeit im Gesamtlauf prüfen. Bei echten GPU-Leerlücken die nächste Auswahl zunächst für eine Greedy-Sitzung auf das Gerät verlagern. Verworfenes, Stopptokens, Alternativen, GDP-Rücksetzung und nächste Antwort müssen mit G73 übereinstimmen. |
+| 5 · Warme Runden | Live-Sitzung, RAM-Restore, erneuter Prefill und optionaler Dialogwechsel getrennt auswertbar. | Bei Wiederholungsarbeit prüfen, welche Präfixgrenzen das Ledger verwirft. Erst danach Checkpoint-Größe oder Wiederherstellung ändern. Bei fehlendem Bildtreffer zuerst das Bildschlüssel- und Präfixverhalten untersuchen. Bei ähnlichen Raten entscheidet die Zeit bis zur tatsächlichen Werkzeugwirkung. |
+| 6 · ROCm und Qualität | Isolierter A–B–B–A-Lauf für HIP 10.1/10.2 mit derselben EXE, Kontrollantwort und Treiberabfrage. Explizite Qwen4-RMS-Reduktion. | `Nano-ROCm.cmd` optional nach Kurztest. Bei Abweichung Ursache mit längeren Greedy-Folgen, Logits und eigenem Qwen4-Q4-MTP/DFlash2-Vergleich eingrenzen. SDK 10.2 erst getrennt mit Register- und Spillvergleich qualifizieren. Kein automatischer Wechsel aus vier kurzen Läufen. |
+| 7 · Werkzeuge und Abbruch | Begrenzte Prüfung gepufferter Testargumente, Schutz vor doppelten Effekten und ein reproduzierbarer Abbruchversuch mit Folgeanfrage. | `Nano-Abbruch.cmd` nach Kurztest. Nächster fehlender Nachweis ist das Ende der tatsächlichen GPU-Arbeit. Eine zusätzliche Zeitmarke darf das Warten im normalen Pfad nicht verlängern. Bei produktiven Streams keine Rücknahme bereits übermittelter Inhalte voraussetzen. |
+| 8 · Speicherformate | Der FP8-Indexversuch hat bei Grenzfällen die gesamte Top-2048-Auswahl geändert. Der FP16-Zustand bleibt aktiv. | Erst bei belegtem Bandbreitenengpass wieder öffnen. Eine exakte Nachrechnung braucht eine nachgewiesene Kandidatenabdeckung. Alternativ ein getrenntes, versioniertes Qualitätsprofil mit Logit-, Fakten-, Bild-, Restore- und Werkzeugprüfung untersuchen. Kein stiller Austausch bestehender Checkpoints. |
+
+**Weiterhin gelten** die G73-Speichergrenzen und die Sperre von Flash Next. Neun Bilder oder 262.144 Plätze erst nach Messung der Reserven. Kein Upload privater Modellgewichte und kein Upstream-PR ohne Freigabe.
+
+## G73 · Historischer Arbeitsstand
 
 [Technik und Originalquellen](G73.md) · [Prüfergebnisse](STATUS.md) · [Download und Rückweg](PORTABLE.md)
 

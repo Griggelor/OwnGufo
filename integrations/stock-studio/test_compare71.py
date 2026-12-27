@@ -72,11 +72,15 @@ def serve(port, scenario):
         clock.ms = t
         watch.record(phase, (9500, 10000, 50, 20, 65000, 100), t/1000)
 
+    cancellation = scenario == "prefill-cancel"
+
     def phase(name):
         if name == "prepare":
             sample("prepare", clock.ms + 4)
         elif name == "chat":
-            sample("chat", 100500)
+            sample("chat", 100750 if cancellation and native.sent else 100500)
+        elif cancellation and clock.ms == 100500:
+            sample("idle", 100600)
         elif clock.ms < 100500:
             sample("idle", clock.ms + 4)
         else:
@@ -91,6 +95,9 @@ def serve(port, scenario):
             assert not self.headers.get("Authorization")
             raw = self.rfile.read(int(self.headers["Content-Length"]))
             body = json.loads(raw)
+            if cancellation and self.server.sent:
+                self.recover(raw, body)
+                return
             assert body["stream"] is False and body["temperature"] == 0 and body["max_tokens"] == 320
             assert body["chat_template_kwargs"]["enable_thinking"] is False
             assert body["reasoning_budget_tokens"] == 0
@@ -105,6 +112,22 @@ def serve(port, scenario):
                 # Last calibration, the adapter's own count, actual inference.
                 assert self.server.counted[-2:] == [raw, raw] and count_tokens(raw) == 6001
                 self.server.sent = True
+                if cancellation:
+                    # No status line, headers or body. Release only once the
+                    # adapter closes the upstream socket on client disconnect.
+                    print(prefill(5632))
+                    self.connection.settimeout(4)
+                    try:
+                        assert self.connection.recv(1) == b""
+                    except ConnectionResetError:
+                        pass
+                    # A single write, like Gufo. Adapter shutdown is logged
+                    # concurrently and stdout/stderr share the same pipe.
+                    sys.stdout.write(
+                        "event=completed method=POST path=/v1/chat/completions status=499 "
+                        "outcome=disconnected prompt_tokens=6001 prefill_tokens=0 generated_tokens=0 "
+                        "finish=cancelled cache=miss cached_tokens=0 draft_rounds=0 draft_proposed=0 draft_accepted=0\n")
+                    return
                 obj = response(raw)
                 if scenario == "corrupt":
                     obj["choices"][0]["message"]["content"] = "private"
@@ -126,6 +149,39 @@ def serve(port, scenario):
                       "prompt_tokens=6001 prefill_tokens=6001 generated_tokens=140 finish=stop "
                       "cache=miss cached_tokens=0 cache_restore_ms=0.0 acceptance_pct=46.9 draft_rounds=80 draft_proposed=128 draft_accepted=60 "
                       "duration_ms=5655.2 ttft_ms=3100.2 prefill_tps=2000.0 decode_tps=57.1")
+            self.answer(obj)
+
+        def recover(self, raw, body):
+            assert not self.server.recovered and not body.get("stream") and "tools" not in body
+            assert body["messages"] == [{"role": "user", "content": "What is 23 plus 19? Answer with the number only."}]
+            assert body["max_tokens"] == 24 and body["temperature"] == 0
+            tokens = count_tokens(raw)
+            if self.path == bridge.COUNT:
+                assert self.server.recount is None
+                self.server.recount = raw
+                print("event=completed method=POST path=/v1/chat/completions/input_tokens status=200 outcome=completed")
+                self.answer(dict(input_tokens=tokens))
+                return
+            assert self.path == bridge.CHAT and raw == self.server.recount
+            self.server.recovered = True
+            print(prefill(tokens))
+            print("event=nano_wait final_us=9")
+            clock.ms = 101000
+            print("event=completed method=POST path=/v1/chat/completions status=200 outcome=completed "
+                  f"prompt_tokens={tokens} prefill_tokens={tokens} generated_tokens=1 finish=stop "
+                  "cache=miss cached_tokens=0 cache_restore_ms=0.0 draft_rounds=0 draft_proposed=0 draft_accepted=0 "
+                  f"duration_ms=250.0 ttft_ms=200.0 prefill_tps={tokens*5}.0 decode_tps=20.0")
+            self.answer(dict(choices=[dict(finish_reason="stop", message=dict(role="assistant", content="42"))],
+                             usage=dict(prompt_tokens=tokens, completion_tokens=1, total_tokens=tokens+1,
+                                        draft_tokens=0, draft_tokens_accepted=0, cached_tokens=0,
+                                        prompt_tokens_details=dict(cached_tokens=0), prompt_tokens_per_second=tokens*5,
+                                        completion_tokens_per_second=20, gufo=dict(
+                                            cache_hit=False, cache_disk_hit=False, prefill_tokens=tokens,
+                                            prefill_ms=200, decode_ms=50, ttft_ms=200, draft_rounds=0,
+                                            cache_restore_ms=0, cache_snapshot_bytes=0, cache_restore_bytes=0,
+                                            cache_disk_queued_bytes=0, prefill_chunks=1))))
+
+        def answer(self, obj):
             data = json.dumps(obj).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(data)))
@@ -139,7 +195,8 @@ def serve(port, scenario):
     with http.server.HTTPServer(("127.0.0.1", 0), Native) as native, \
             bridge.StudioServer(args, os.environ["LLAMA_API_KEY"]) as adapter:
         native.counted = []
-        native.sent = False
+        native.sent = native.recovered = False
+        native.recount = None
         adapter.inner = native.server_port
         adapter.proc = process
         adapter.watch = SimpleNamespace(admits=lambda: True, phase=phase)
@@ -148,7 +205,7 @@ def serve(port, scenario):
             threading.Thread(target=host.serve_forever, args=(.02,), daemon=True).start()
         assert input() == "field-stop"
         adapter.drain_post()
-        assert native.sent
+        assert native.sent and (not cancellation or native.recovered)
         print("G79 event=field_stopped")
         watch.flush_window()
         clock.ms = 166002
@@ -235,6 +292,34 @@ class Comparison(unittest.TestCase):
         for private in ("secret", "private", "pid", "719406", "RUSH", "manifest", "Authorization"):
             self.assertNotIn(private, json.dumps(result, allow_nan=False))
         return result
+
+    def test_calibrated_prefill_cancel_and_recovery(self):
+        port = free_port()
+        cmd = [sys.executable, "-B", "-u", Path(__file__).resolve(), "--serve", str(port),
+               "prefill-cancel", "-c", "8192"]
+        with patch.object(probe, "now_ms", side_effect=[101001, 166001]):
+            r = probe.run(cmd, Path(__file__).resolve().parent, port,
+                          idle=.1, prefill_cancel=True, context=8192)
+        self.assertEqual(r["verdict"], "pass", r)
+        self.assertEqual((r["generation"], r["context"], r["chats"], r["generated_tokens"]), (79, 8192, 2, 1))
+        counts = r["cancel_calibration"]["counts"]
+        self.assertEqual(counts[-1], 6001)
+        self.assertEqual((r["calibration_requests"], r["count_completions"]), (len(counts), len(counts)+2))
+        cut, recovered = r["requests"]
+        self.assertEqual((cut["finish"], recovered["finish"]), ("cancelled", "stop"))
+        self.assertEqual(cut["prefill_passes"]["narrow"]["rows"], 5632)
+        self.assertEqual(recovered["generated_tokens"], 1)
+        self.assertTrue(r["shutdown_confirmed"])
+        test = r["cancel_test"]
+        self.assertTrue(test["before_headers"] and test["native_cancelled"] and test["recovery_ok"])
+        self.assertEqual(test["generated_tokens"], 0)
+        self.assertIsNone(test["gpu_stop_ms"])
+        self.assertGreaterEqual(r["chat_samples"], 2)
+        self.assertGreater(r["prepare_samples"], 0)
+        self.assertGreaterEqual(r["idle_samples"], 260)
+        self.assertEqual(r["idle_ms"], 65000)
+        for private in ("719406", "RUSH", "Authorization", "23 plus 19"):
+            self.assertNotIn(private, json.dumps(r, allow_nan=False))
 
     def test_one_generation_after_counts(self):
         r = self.simulate("ok")

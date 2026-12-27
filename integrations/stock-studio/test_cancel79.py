@@ -135,7 +135,7 @@ class CancelTests(unittest.TestCase):
     def test_field_probe_via_real_adapter(self):
         import cancel79
         with servers() as (front, back):
-            result = cancel79.probe(front.proc, front.server_port, KEY, back.logs)
+            result = cancel79.probe(front.proc, front.server_port, KEY, back.logs, body=BODY)
             self.assertEqual(result["verdict"], "pass", (result, back.logs))
             self.assertEqual(result["prefill_submitted_rows"], 512)
             self.assertTrue(result["before_headers"] and result["native_cancelled"] and result["recovery_ok"])
@@ -158,7 +158,7 @@ class CancelTests(unittest.TestCase):
         ]:
             with self.subTest(value=value), servers() as (front, back):
                 setattr(back, attribute, value)
-                result = cancel79.probe(front.proc, front.server_port, KEY, back.logs)
+                result = cancel79.probe(front.proc, front.server_port, KEY, back.logs, body=BODY)
                 verdict = "incomplete" if reason == "cancel_window_missed" else "fail"
                 self.assertEqual(result["verdict"], verdict)
                 self.assertEqual(result["reasons"], [reason], back.logs)
@@ -174,7 +174,7 @@ class CancelTests(unittest.TestCase):
             with self.subTest(line=line), servers() as (front, back):
                 # Single append to the pump list before a polling cycle.
                 back.burst = [line]
-                result = cancel79.probe(front.proc, front.server_port, KEY, back.logs)
+                result = cancel79.probe(front.proc, front.server_port, KEY, back.logs, body=BODY)
                 self.assertEqual(result["verdict"], "incomplete", back.logs)
                 self.assertEqual(result["reasons"], ["cancel_window_missed"])
                 self.assertFalse(result["recovery_ok"])
@@ -186,7 +186,7 @@ class CancelTests(unittest.TestCase):
         for key in ("generated_tokens", "draft_accepted", "draft_proposed", "draft_rounds"):
             with self.subTest(key=key), servers() as (front, back):
                 back.finish = back.finish.replace(key + "=0", key + "=7")
-                result = cancel79.probe(front.proc, front.server_port, KEY, back.logs)
+                result = cancel79.probe(front.proc, front.server_port, KEY, back.logs, body=BODY)
                 self.assertEqual(result["verdict"], "incomplete", back.logs)
                 self.assertEqual(result["reasons"], ["cancel_window_missed"])
                 self.assertEqual(len(back.calls), 2)
@@ -197,7 +197,7 @@ class CancelTests(unittest.TestCase):
             back.marker = "event=nano_prefill rows=4001 stage=submitted"
             back.after_cut = ["event=nano_wait final_us=22"]
             back.status = 499
-            result = cancel79.probe(front.proc, front.server_port, KEY, back.logs)
+            result = cancel79.probe(front.proc, front.server_port, KEY, back.logs, body=BODY)
             self.assertEqual(result["verdict"], "pass", back.logs)
             self.assertIsNone(result["gpu_stop_ms"])
             self.assertEqual(len(back.calls), 4)
@@ -206,11 +206,11 @@ class CancelTests(unittest.TestCase):
         import cancel79
         with servers() as (front, back):
             with patch.object(cancel79, "owns_listener", return_value=False):
-                result = cancel79.probe(front.proc, front.server_port, KEY, back.logs)
+                result = cancel79.probe(front.proc, front.server_port, KEY, back.logs, body=BODY)
                 self.assertEqual(result["reasons"], ["listener_owner"])
                 self.assertFalse(back.calls)
             with patch.object(cancel79, "CANCEL_SECONDS", 0):
-                result = cancel79.probe(front.proc, front.server_port, KEY, back.logs)
+                result = cancel79.probe(front.proc, front.server_port, KEY, back.logs, body=BODY)
                 self.assertEqual(result["reasons"], ["cancel_timeout"])
                 self.assertTrue(back.closed.wait(2))
                 front.drain_post()

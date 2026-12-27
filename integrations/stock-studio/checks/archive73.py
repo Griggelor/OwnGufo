@@ -67,6 +67,7 @@ def audit(bundle, native, source, pin):
                 "index")
         require(rt+"native72.index" not in files and len({files["Adapter/"+h] for h in HOSTS}) == 1, "host")
         if generation == 79:
+            require(exe == pin["exe_sha256"], "pinned executable")
             require(rt+"native73.index" not in files and files["reference/amdhip64_7.dll"]
                     == info["hip_reference_sha256"] == pin["reference_sha256"] != pin["hip_sha256"],
                     "control DLL")

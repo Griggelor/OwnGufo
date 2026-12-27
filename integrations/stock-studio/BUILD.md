@@ -2,6 +2,41 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G79 · Engine, Referenzlaufzeit und Adapter
+
+[Overlay](native79/apply.py) · [Nativer Start](../../.github/workflows/studio-g79.yml) · [Windows-Build](../../.github/workflows/windows-g79.yml) · [Regressionen](../../.github/workflows/studio-checks.yml) · [Zusammenbau](../../.github/workflows/studio-adapter.yml)
+
+1. Das Repository `gufo-org/gufo` unter `4da5cd873eee8af0baa9ff267770fa9ea1119518` mit sauberer Arbeitskopie verwenden. Der Build übernimmt die native Basis von G73 und ergänzt vier geprüfte Quelldateien. Für G79 direkt den neuen Einstieg auf der sauberen Basis ausführen. Die älteren Generationen werden darin bereits angewendet.
+2. In `integrations/stock-studio` vor dem Overlay die folgenden Prüfungen ausführen. `upstream` zeigt auf den absoluten Pfad der frischen Gufo-Kopie. Die Prüfungen der historischen Stände auf ihren jeweiligen Revisionen sind im Workflow aufgeführt.
+
+```bash
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I checks/mcp61.py
+python3 -B checks/native79_test.py "$upstream"
+python3 -B checks/mtp79_test.py "$upstream"
+python3 -B checks/index79_test.py "$upstream"
+python3 -B checks/fp8_index79.py
+python3 -B checks/lookup73_test.py "$upstream" --sanitize
+python3 -B checks/feedback73_test.py "$upstream"
+python3 -B checks/prefill73_test.py "$upstream"
+python3 -B checks/host73_test.py "$upstream"
+python3 -B checks/wait69_test.py "$upstream"
+python3 -B checks/mutations73.py "$upstream"
+python3 -B native79/apply.py "$upstream"
+(cd "$upstream" && cargo test --locked -p gufo-text-launch)
+```
+
+3. Der native Windows-Workflow kompiliert für gfx1151. Er sichert zuerst die Originaldatei `amdhip64_7.dll` aus dem geprüften 10.1-SDK als eigenes Artefakt. Für das normale Paket kommt wie bei G73 die 10.2-Datei zum Einsatz. Erst nach Erfolg des vollständigen Laufs beide IDs und ZIP-Hashes desselben Laufs sowie die inneren Prüfsummen von EXE und beiden DLLs in [engine67.json](engine67.json) eintragen. Dazu gehören die native Commit-ID, Laufkennung und `generation=79`. Die Verifikation der Referenz allein genügt nicht.
+4. Der Adapter-Workflow prüft die Verträge, kompiliert beide Starter und prüft das ZIP. Er lädt die beiden gebundenen Archive binär als `engine.zip` und `reference.zip` in dasselbe Verzeichnis. Der separate Referenzordner bleibt außerhalb des normalen DLL-Suchpfads. Die echte Paketprobe erzeugt je eine isolierte A- und B-Kopie, ruft die Installationsprüfung und die native Hilfe auf und kontrolliert danach das Original. Der Feldtest selbst benötigt Modell und Hardware.
+5. Mit der zum Paket passenden Revision und der SHA des **Adapterlaufs** das innere ZIP gegen die gebundene native Eingabe prüfen. Die letzte Zeile ist optional, sobald zwei vollständige echte Serien vorliegen. Die Dateien lokal halten.
+
+```bash
+python3 -B checks/archive73.py "$BUNDLE_ZIP" "$NATIVE_ZIP" "$ADAPTER_COMMIT"
+python3 -B checks/compare79.py "$G73_SERIE_JSON" "$G79_SERIE_JSON"
+```
+
+Bei einer späteren Revision des Adapters für die Archivprüfung den im Manifest genannten Commit in einem getrennten Arbeitsverzeichnis auschecken. Native Quellrevision, Adapterrevision und die spätere Dokumentation haben verschiedene Aufgaben. Der folgende G73-Abschnitt beschreibt den damaligen Stand.
+
 ## G73 · Bau und unabhängige Prüfung
 
 [Aufrufer](../../.github/workflows/studio-g73.yml) · [Windows-Build](../../.github/workflows/windows-g73.yml) · [Verträge und native Hosttests](../../.github/workflows/studio-checks.yml) · [Paket](../../.github/workflows/studio-adapter.yml)

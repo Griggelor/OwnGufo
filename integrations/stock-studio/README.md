@@ -28,7 +28,7 @@ Im Sammelbericht zeigt `capacity_pair` die Unterschiede zwischen 8.192 und 131.0
 | `Nano-Wechsel.cmd` | Optional nach der Serie. Unabhängiger Dialog zwischen zwei Anfragen an das lange Register. |
 | `Nano-Serie.cmd` | Alle fünf Stufen in Reihenfolge, mit Bestätigung vor dem ersten Start. Kein Flash-Start. |
 | `Nano-Grenze.cmd` | Optional nach der Serie. Beginnt bei 65.528 frischen Positionen. Die erste Antwort muss 65.536 überschreiten, dann folgen zwei Fragen mit Präfixwiederverwendung. |
-| `Nano-Abbruch.cmd` | Optional nach bestandenem Kurztest. Trennt während des Prefills die Verbindung und prüft unmittelbar danach eine neue Antwort. |
+| `Nano-Abbruch.cmd` | Optional nach bestandenem Kurztest. Zählt mit dem geladenen Tokenizer auf 6.001 frische Positionen, trennt während des Prefills die Verbindung und prüft unmittelbar danach eine neue Antwort. |
 | `Nano-ROCm.cmd` | Optional nach bestandenem Kurztest. Vergleicht vier getrennte Kurzläufe mit derselben EXE und HIP 10.1, 10.2, 10.2, 10.1. |
 | `Nano-Auswertung.cmd` | Liest ausschließlich lokale G79-Vergleichsberichte. Schreibt bei einem auswertbaren Paar `Vergleich-G79-*.json`. Kein Serverstart. |
 | `Flash-Plan.cmd` | Nur Dateien untersuchen. Für Flash Next den ersten von vier Teilen auswählen. Die JSON-Datei führt Host- und Geräteteile für alternative Puffergrößen separat auf. `plan_complete=0` bedeutet, dass weiterhin Grenzen fehlen. |

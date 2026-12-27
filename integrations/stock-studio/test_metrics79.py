@@ -5,7 +5,7 @@ import unittest
 
 import field70
 import metrics79
-from test_evidence73 import DRAFTS, run73, run79
+from test_evidence73 import COUNT, DRAFTS, run73, run79
 
 
 def measured():
@@ -32,12 +32,16 @@ def interrupted():
     # Consecutive chat samples in the same window, half a second in total.
     old = lines[start:ready]
     recovery = [s.replace("100500", "100720").replace("100505", "100730") for s in old]
-    return (lines[:ready+3] + [
+    lines = [s + (" checkpoint_bytes=off" if "event=memory_plan" in s else
+                  " disk_cache=off" if "event=load_completed" in s else "") for s in lines]
+    lines[start+2] = lines[start+2].replace("input_tokens=42", "input_tokens=6001")
+    return (lines[:start] + ["G79 event=adapter_input unix_ms=100260 route=v1_chat_completions_input_tokens bytes=10", COUNT] +
+            lines[start:start+2] + [COUNT] + lines[start+2:ready+3] + [
         "G79 event=adapter_cancel phase=before_headers shutdown=1",
         "G79 event=chat_end unix_ms=100690",
         "event=completed method=POST path=/v1/chat/completions status=499 outcome=disconnected "
         "finish=cancelled generated_tokens=0",
-        *recovery, lines[ready+1].replace("100510", "100760").replace("samples=3", "samples=4")
+        *recovery[:2], COUNT, *recovery[2:], lines[ready+1].replace("100510", "100760").replace("samples=3", "samples=4")
     ] + lines[ready+2:])
 
 
@@ -131,12 +135,12 @@ class Evidence79(unittest.TestCase):
 
     def test_cancel_then_recover(self):
         def evaluate(lines):
-            return field70.evaluate(lines, measure=True, cancel_index=0, prefill_cancel=True)
+            return field70.evaluate(lines, measure=True, cancel_index=0, prefill_cancel=True, calibration=1)
         r = evaluate(interrupted())
         self.assertEqual(r["verdict"],"pass", r["reasons"])
         self.assertEqual([x["finish"] for x in r["requests"]], ["cancelled", "stop"])
         raw = "\n".join(interrupted())
-        for old,new in (("shutdown=1","shutdown=0"), ("before_headers","body"),
+        for old,new in (("input_tokens=6001", "input_tokens=6000"), ("shutdown=1","shutdown=0"), ("before_headers","body"),
                         ("generated_tokens=0","generated_tokens=1"), ("generated_tokens=0",""),
                         ("generated_tokens=0","generated_tokens=0 draft_rounds=1"),
                         ("status=499","status=503"),("finish=cancelled","finish=stop")):

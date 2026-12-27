@@ -290,7 +290,8 @@ def chat(proc, port, key, state, step, body):
 
 def evidence(lines, state, *, live=False):
     if state.get("prefill_cancel"):
-        return evaluate(lines.copy(), context=8192, measure=True, cancel_index=0, prefill_cancel=True)
+        return evaluate(lines.copy(), context=8192, measure=True, cancel_index=0, prefill_cancel=True,
+                        calibration=len(state["cancel_calibration"].get("counts", ())))
     calibration = len(state["comparison"].get("counts", ())) if "comparison" in state else None
     report = evaluate(lines.copy(), context=state.get("requested_context", 8192), live=live,
                       cancel_index=state.get("cancel_index"), calibration=calibration,
@@ -418,11 +419,19 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
         time.sleep(.25)
     else:
         raise Stop("load_timeout")
+    def count(body, remaining):
+        data = request(proc, port, key, body=body, count_timeout=remaining)
+        return data.get("input_tokens")
+
     if state.get("prefill_cancel"):
         import cancel79
+        # Always cross the first 5632-row narrow pass, with output headroom.
+        # A wide pass may still finish too soon. Never count that as success.
+        stage(state, "cancel_calibration")
+        body = compare71.calibrate(count, state["cancel_calibration"])
         stage(state, "prefill_cancel")
         start = len(lines)
-        result = cancel79.probe(proc, port, key, lines)
+        result = cancel79.probe(proc, port, key, lines, body=body)
         state["cancel_test"] = result
         if result["verdict"] != "pass":
             errors.update(result["reasons"])
@@ -433,10 +442,6 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
             if time.monotonic() >= deadline or proc.poll() is not None:
                 raise Stop("recovery_end")
             time.sleep(.025)
-    if "comparison" in state or "long_test" in state:
-        def count(body, remaining):
-            data = request(proc, port, key, body=body, count_timeout=remaining)
-            return data.get("input_tokens")
 
     if "long_test" in state:
         def send(step, body):
@@ -533,8 +538,9 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
         raise Stop("context")
     state = dict(_journal=journal, plus=plus, requested_context=context, temperature=0, reasoning_budget_tokens=0)
     if prefill_cancel:
-        state["prefill_cancel"] = True
-    if compare or long_test:
+        state.update(prefill_cancel=True, cancel_calibration={})
+        argv = [*argv, "--cache-ram-mib", "0"]
+    if compare or long_test or prefill_cancel:
         if plus or (compare and long_test):
             raise Stop("exclusive_mode")
         if argv.count("-c") != 1 or ("-c", str(context)) not in zip(argv, argv[1:]):
@@ -776,7 +782,7 @@ def main():
             return 0
     if args.prefill_cancel:
         try:
-            ok = input("Separater Abbruch im Prefill nach bestandener Kurzpruefung? [ja/Nein] ").strip().casefold() == "ja"
+            ok = input("Abbruch bei 6001 frischen Positionen nach bestandener Kurzpruefung? [ja/Nein] ").strip().casefold() == "ja"
         except EOFError:
             ok = False
         if not ok:

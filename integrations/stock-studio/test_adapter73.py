@@ -119,7 +119,7 @@ class Assembly73(unittest.TestCase):
             self.control = self.engine.with_name("reference.zip")
             with ZipFile(self.control, "x") as z:
                 z.writestr("amdhip64_7.dll", b"reference")
-            self.pin.update(reference_sha256=sha(b"reference"), reference_zip_sha256=package.digest(self.control))
+            self.pin.update(exe_sha256=sha(files["gufo.exe"]), reference_sha256=sha(b"reference"), reference_zip_sha256=package.digest(self.control))
 
     def assemble(self, archive_sha=None):
         original = Path.read_bytes
@@ -186,6 +186,12 @@ class Assembly73(unittest.TestCase):
 
 class Assembly79(Assembly73):
     generation = 79
+
+    def test_foreign_exe_pin(self):
+        self.pin["exe_sha256"] = sha(b"different engine")
+        with self.assertRaisesRegex(ValueError, "Unverified G79 executable"):
+            self.assemble()
+        self.assertFalse(self.full.exists())
 
     def test_control_dll_cannot_be_substituted(self):
         self.pin["reference_sha256"] = sha(b"runtime")

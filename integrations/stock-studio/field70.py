@@ -453,7 +453,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
         "nano_upload": dict(allocator="device", stream="0"),
         "engine_contract": dict(slots="1", context=str(context), vision="1"),
     }
-    if prefill_cancel and (cancel_index != 0 or context != 8192 or long_test is not None or calibration is not None or live):
+    if prefill_cancel and (cancel_index != 0 or context != 8192 or long_test is not None or calibration is None or live):
         failed.add("prefill_cancel_mode")
     agent_run = isinstance(long_test, dict) and long_test.get("multimodal") is True
     counting = calibration is not None or long_test is not None
@@ -463,7 +463,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
         counts.update(calibration_requests=0, count_completions=0)
     if calibration is not None:
         expected["memory_plan"]["checkpoint_bytes"] = "off"
-        if context not in (8192, 131072) or cancel_index is not None or live:
+        if context not in (8192, 131072) or (cancel_index is not None and not prefill_cancel) or live:
             failed.add("comparison_mode")
     order = list(expected)
     seen = set()
@@ -691,7 +691,9 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                         or chats[-1].get("draft_sources") or chats[-1].get("verify_costs")
                         or not chats[-1].get("prefill_passes")):
                     failed.add("cancel_evidence")
-                counts["requests"].append(dict(finish="cancelled", prefill_passes=chats[-1].get("prefill_passes", {})))
+                counts["requests"].append(dict(finish="cancelled", generated_tokens=_number(f,"generated_tokens"),
+                                               input_tokens=chats[-1].get("count", {}).get("input_tokens"),
+                                               prefill_passes=chats[-1].get("prefill_passes", {})))
                 counts["chats"] += 1
                 continue
             if f.get("method") != "POST" or f.get("status") != "200":
@@ -870,7 +872,15 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             samples = n
             memory.append((ts, phase))
 
-    if calibration is not None:
+    if prefill_cancel and calibration is not None:
+        import compare71
+        first = counts["requests"][0] if counts["requests"] else {}
+        submitted = sum(v["rows"] for v in first.get("prefill_passes", {}).values())
+        if (type(calibration) is not int or not 1 <= calibration <= compare71.MAX_COUNTS
+                or counts["calibration_requests"] != calibration or counts["count_completions"] != calibration + 2
+                or first.get("input_tokens") != compare71.TARGET or not 0 < submitted <= compare71.TARGET):
+            failed.add("cancel_calibration")
+    elif calibration is not None:
         _compare(counts, calibration, failed, missing)
     if long_test is not None:
         _long_run(counts, long_test, failed, missing)

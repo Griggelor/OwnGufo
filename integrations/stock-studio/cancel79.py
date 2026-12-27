@@ -5,7 +5,6 @@ import select
 import socket
 import time
 
-import compare71
 import smoke71
 from smoke71 import Stop
 from win_guard import owns_listener
@@ -38,10 +37,9 @@ def _events(proc, lines, start, deadline):
         yield start, event, fields
 
 
-def _abort(proc, port, key, lines, result, host, path):
+def _abort(proc, port, key, lines, result, host, path, body):
     # A non-streaming request keeps response headers pending even on servers
     # that send SSE headers before scheduling the first model operation.
-    body = compare71.payload(compare71.records()[:200], 0)
     index = len(lines)
     conn = http.client.HTTPConnection(host, port, timeout=5)
     try:
@@ -120,7 +118,7 @@ def _confirm(proc, lines, index, buffered, start, result, path):
     raise Stop("cancel_timeout")
 
 
-def probe(proc, port, key, lines):
+def probe(proc, port, key, lines, *, body):
     """Call after readiness with the field log pump active. Never execute tools.
 
     Times include log delivery and polling. Neither prefill submission nor the
@@ -131,7 +129,7 @@ def probe(proc, port, key, lines):
     result = dict(verdict="fail", reasons=[], prefill_submitted_rows=None, before_headers=False,
                   native_cancelled=False, recovery_ok=False, gpu_stop_ms=None)
     try:
-        index, buffered, start = _abort(proc, port, key, lines, result, HOST, CHAT)
+        index, buffered, start = _abort(proc, port, key, lines, result, HOST, CHAT, body)
         _confirm(proc, lines, index, buffered, start, result, CHAT)
         recovery = smoke71.body([smoke71.user("What is 23 plus 19? Answer with the number only.")])
         sent = time.monotonic()
