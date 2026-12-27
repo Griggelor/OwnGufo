@@ -2,6 +2,21 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G80R2 · Vollpaket geprüft, 8060S-Abnahme offen
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326/artifacts/17984425673)** · [Quellstand](https://github.com/Griggelor/OwnGufo/commit/de52b36b9b7d17c53b56ae1cd6b088600d4cbf37) · [CI](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326) · [Hash und Paketaufbau](PORTABLE.md) · [Befunde](G80R2.md) · [Messdaten](lab80/R2.md)
+
+| Prüfung | Ergebnis vom 27.12.2026 |
+|---|---|
+| Linux im Arbeitsbereich | 483 Tests in 95,264 s, davon 478 bestanden und fünf Windows-Tests ausgelassen. Fünf isolierte MCP-Szenarien bestanden. |
+| [Windows-Vertrag](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326/job/161191774650) und [Linux-Allokator](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326/job/161191774172) | 483 von 483 Tests in 118,789 s bestanden, darunter die fünf Windows-Prüfungen. MCP sowie separater Linux-Lauf mit Overlay und Speicherprüfungen erfolgreich. |
+| [Windows-Paket](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326/job/161192740267) | Weitere 25 Tests bestanden. Beide Starter melden G80R2 und die richtige native Identität, die entpackte Installation besteht die Offline- und Sperrprüfungen. Native CLI mit minimalem PATH geprüft. |
+| Heruntergeladen und unabhängig zusammengesetzt | CRC und SHA-256 der äußeren und inneren Archive geprüft. 468 Dateien, 374 native Nutzdateien, 29 Module und 16 Starter gegen die Eingaben abgeglichen. Alle 467 Nutzdateien im zweiten Aufbau bytegleich, Manifest als JSON identisch. |
+| Frisch entpackter Adapter | Identität, große Bildanfrage mit und ohne Umschreiben, Diagnose und Ereignisstrom bestanden. [Flash-Prüfung](lab80/flash_fixture_r2.py) mit virtuellen GGUF-Längen aus Quellstand, zweitem Aufbau und ausgeliefertem Paket ergibt dieselben zehn Zeilen ohne GPU-Zugriff. |
+| Separates Labor | 347 Differenzfälle gegen G80 ohne Abweichung. 32.000 simulierte Verifikationssituationen, 16.366 Abbrüche mit erneutem Aufruf. Optimierter und instrumentierter C++-Lauf liefern gleiche Zähler. |
+
+**Ausstehend** sind Nano mit echten Gewichten, 130.000 frische Eingabepositionen mit Bild, die physische Speicherbelegung, Qualitätskontrolle und beide Zielraten auf derselben 8060S. Der Offline-Planer beschreibt Teilkosten. Die Ursache des [Flash-Systemstillstands](FIELD64.md#7-flash-next-systemstillstand) ist offen. Keine Flash-Ausführung.
+
 ## G80R1 · Vollpaket geprüft, 8060S-Abnahme offen
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52123863662/artifacts/17981513576)** · [Quellstand](https://github.com/Griggelor/OwnGufo/commit/3d53f93ed2b95ec82598bca1d88b0d60c6ed1b50) · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52123863662) · [Prüfsummen](PORTABLE.md) · [Übernahmen](G80R1.md) · [Rohdaten und Grenzen](lab80/R1.md)

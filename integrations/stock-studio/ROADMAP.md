@@ -2,11 +2,21 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G80R2 · Nächste Entscheidungen mit der 8060S
+
+[Implementierter Stand](G80R2.md) · [Versuchsprotokoll](lab80/R2.md) · [Paket](PORTABLE.md)
+
+1. **Nano als erste Messung.** Bei fehlendem Vergleichslauf eine Serie mit G80R2. Nur gleiches Modell, Energieprofil, Vision, 130.000 frische Positionen und korrekte Antwort für den Zielvergleich nutzen. 2.500–3.000 t/s Prefill und 100–130 t/s Decode bleiben Forschungsziele. Für den Prefill entsprechen 130.000 Positionen höchstens 52,0 s bzw. 43,33 s. Für den Decode entsprechen die Ziele 10,0 bzw. 7,69 ms je ausgegebenem Token. Bildzeit, TTFT und Gesamtanfrage getrennt ausweisen.
+2. **Decode.** Der [neue Kandidat](lab80/gap80r2.cpp) ersetzt die feste Dreiergruppe als bevorzugten Laborversuch. Zuerst Greedy-Anteil und Zahl echter Rückgaben am Host erheben, reine Wartezeit von laufender GPU-Arbeit trennen. Bei relevantem Anteil auf gfx1151 den Übergang zum nächsten Token auf dem Gerät, inaktive Köpfe ohne schwere Rechenarbeit, identische Stoppmenge und Rücksetzung von MTP/KV getrennt nachweisen. Bei unbekannter Stoppmenge, Sampling oder Grammatik Einzelpfad behalten. Erst nach Ausgabe-, Zustands- und Zeitvergleich freigeben.
+3. **Prefill.** Im kalten Bildfall aktive Q8- und Filterpfade sowie Zeitanteile prüfen. Bei Bedarf genau einen passenden Kontrolllauf wählen. Den FP16-Index erst nach Prüfung der kausalen Grenzfälle, Kandidaten und Einzelzeilen gegen mehrere Zeilen auf echter Hardware ändern. Kein pauschaler HIP-Wechsel.
+4. **Flash Next.** Mit `Flash-Plan.cmd` für den konkreten Dateisatz beide Drafter prüfen, sofern vorhanden. Als Nächstes zeitliche Überlappungen von Upload, Umwandlungsquellen, Workspace, PLE, Cache, Vision und Leerlauf modellieren. Die zusätzliche spekulative KV-Region unter DFlash2 auf Leser, Snapshots und Wiederherstellungen prüfen. Vorhandene Windows-Ereignisse und Prozessdaten zeitlich abgleichen. Auch bei kleinen Teilwerten bleibt der betroffene Rechner für Flash gesperrt.
+5. **Nachweis der Wirkung.** `required_time_cut_pct` je Phase gegen den tatsächlichen Anteil des Engpasses halten. Keine Addition von Adapterzeit, Prefill- und Decode-Prozenten. Alte Adapter getrennt als Vergleich behalten.
+
 ## G80R1 · Entscheidung vor der ersten Messung
 
 [Neue Befunde und Quellen](G80R1.md) · [Versuche](lab80/R1.md) · [Prüfstatus](STATUS.md) · [Paket](PORTABLE.md)
 
-1. **Eine Serie auf Windows.** `Nano-Serie.cmd` mit G80R1, bei vorhandener G80-Serie diese zuerst auswerten. `required_time_cut_pct` beziffert den verbleibenden Abstand getrennt nach Prefill und Decode im gültigen kalten Bildfall. Den realen Zeitanteil des Adapters unabhängig von der Engine bewerten.
+1. **Eine Serie auf Windows.** Eine bereits vorhandene G80- oder G80R1-Serie zuerst auswerten. `required_time_cut_pct` beziffert den verbleibenden Abstand getrennt nach Prefill und Decode im gültigen kalten Bildfall. Den realen Zeitanteil des Adapters unabhängig von der Engine bewerten.
 2. **Decode.** Den Anteil der Baumrunden, reale Tiefenverteilung, Wartezeiten und Verifikationskosten auswerten. Der [MTP-Versuch](lab80/draft80r.csv) widerlegt eine pauschale Einsparung durch Dreiergruppen. Bei relevanten Hostkosten als Nächstes eine begrenzte Greedy-Kette mit separatem Entwurfszustand gegen den bisherigen Planer vergleichen. Stop, verworfene Zeilen, beide alternativen Äste, Abbruch, Kontextende und Folgezustand prüfen. Keine Vermischung mit Sampling oder erzwungenen Tokens.
 3. **Prefill und Index.** Bei bestätigter Q8-Ausführung und hohem Anteil gezielt `Nano-Q8.cmd` oder `Nano-Filter.cmd` nutzen. Die [neuen kausalen Grenzfälle](lab80/edge_r1.py) auf echte gfx1151-Kernel mit getrennter Sollwertberechnung übertragen. Dazu Überdeckung der Stichprobe sowie Einzelzeile gegen 4 und 8 Zeilen prüfen. 131.109 Positionen nur in einem ausreichend großen separaten Laborpuffer testen. Die Serie bleibt bei 131.072 Plätzen.
 4. **Bei neuem nativen Build** die äußere [Q8-Argumentprüfung](lab80/q8_abi.py) erneut ausführen und die Hoststruktur gegen die neue Quelle prüfen. In einem späteren Gufo-Rebase auch die neue Funktion für nicht mitgezählten Managed-Speicher in #2625 gegen StrictVRAM prüfen. Keine automatische Übernahme von Expertenstreaming oder HIP-Tabellen ohne belegten Aufrufpfad.

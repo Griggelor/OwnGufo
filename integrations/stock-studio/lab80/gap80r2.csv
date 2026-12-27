@@ -1,0 +1,5 @@
+distribution,steps,requested_heads,handoffs,extra_heads
+peaked,320,840,480,0
+near_pair,320,490,280,0
+tied,320,280,280,0
+mixed,31040,50180,29000,0

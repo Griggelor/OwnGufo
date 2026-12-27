@@ -4,6 +4,8 @@
 
 Die folgenden Versuche haben unterschiedliche Reichweiten. Der Bildpfad ist im Adapter enthalten. Die Compiler-Varianten und die neuen Indexformate bleiben ausschließlich in diesem Entwicklungsverzeichnis. Sie ändern weder das Modell noch die ausgelieferte HIP-Laufzeit. Stand 27. Dezember 2026.
 
+**Aktuell [G80R2](R2.md)** mit konservativer Greedy-Entscheidung, Messpaaren für große Bilder und zehn synthetischen Flash-Szenarien.
+
 **Fortsetzung [G80R1](R1.md)** mit Messpaaren zum Bildleser und zum Streaming, binärer Argumentprüfung, kausalen Indexgrenzen und einem MTP-Versuch mit verzögerter Rückgabe. Die folgenden G79/G80-Messungen behalten den ursprünglichen Leser in beiden Armen.
 
 ## Bildanfragen aus Studio

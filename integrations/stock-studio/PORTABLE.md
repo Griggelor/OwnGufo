@@ -2,7 +2,22 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
-## G80R1 · 27.12.2026 · Empfohlen für den ersten Test
+## G80R2 · 27.12.2026 · Empfohlen für den ersten Test
+
+**[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326/artifacts/17984425673)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326) · [Quellstand](https://github.com/Griggelor/OwnGufo/commit/de52b36b9b7d17c53b56ae1cd6b088600d4cbf37) · [Bedienung](README.md) · [Änderungen](G80R2.md)
+
+Die GitHub-Hülle enthält genau `OwnGufo-Windows-x64.zip`. Das innere Windows-ZIP wird bytegleich als `OwnGufo-G80R2-StrictVRAM-Windows-x64.zip` weitergegeben. 151.584.605 Byte und 468 Dateien einschließlich beider Manifeste. Die Modellgewichte bleiben lokal. Alle drei Verzeichnisse zusammen in einen frischen beschreibbaren Ordner entpacken. Mit `Adapter/Nano-Serie.cmd` beginnen. `Adapter/Flash-Plan.cmd` ist optional und arbeitet nur offline.
+
+| Bestandteil | SHA-256 |
+|---|---|
+| Vollpaket, inneres ZIP | `238e6c3acea41b691fd1a65e51ea771a645bdd059ed06cc1f443b5d35014e2d9` |
+| GitHub-Hülle 17984425673 | `0fb105a3264bfbea719b6e2d8b4fdbef3366dece8ceaffeda36c8b32e7ef66d8` |
+| Adapter vor Bindung, inneres ZIP | `96f67e86d5a8ac500d17117c78099e3fbebbad2bf199c8907b753c2527a0dd73` |
+| [Adapterhülle 17983863971](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326/artifacts/17983863971) | `6a2fe9b2b1041bb16c1fa2a209d7e63cf5b6bce582b4a721411c6fbc4cb11427` |
+
+`manifest.json` enthält unter `source` den Adapter-Commit `de52b36b9b7d17c53b56ae1cd6b088600d4cbf37`. Die Generation bleibt G80, beide Starter nennen G80R2. [Native Engine, HIP und Referenz](engine67.json) wie bei G80. Die GitHub-Artefaktnamen bleiben über Adaptergenerationen gleich. Quelle und Hash sind maßgeblich.
+
+## G80R1 · 27.12.2026 · Vorheriger Adapter
 
 **[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52123863662/artifacts/17981513576)** · [Paketprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52123863662) · [Quellstand](https://github.com/Griggelor/OwnGufo/commit/3d53f93ed2b95ec82598bca1d88b0d60c6ed1b50) · [Bedienung](README.md) · [Änderungen](G80R1.md)
 

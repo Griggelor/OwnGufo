@@ -2,6 +2,12 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G80R2 · Wiederaufbau des Windows-Pakets
+
+[Code](https://github.com/Griggelor/OwnGufo/commit/de52b36b9b7d17c53b56ae1cd6b088600d4cbf37) · [CI](https://github.com/Griggelor/OwnGufo/actions/runs/52129188326) · [Prüfsummen](PORTABLE.md)
+
+Die folgenden G80-Schritte mit `ADAPTER_COMMIT=de52b36b9b7d17c53b56ae1cd6b088600d4cbf37` und dem Adapter-ZIP aus Lauf 52129188326 durchführen. Bei der unabhängigen Archivprüfung diesen Commit angeben, auch nach späteren Dokumentations-Commits. Die Quellbindung des nativen Eingangs bleibt bei `53120555c728575bec91f545abe9564c0b7e6347`. Beide Starter müssen `Gufo Studio G80R2` und `OwnGufo-G80-4da5cd87` melden. Die ergänzenden [CPU-Prüfungen einschließlich der Flash-Dateisätze](lab80/R2.md#reproduktion-unter-linux) laufen separat. Reproduzierbar sind Nutzdateien und Manifestinhalt. Die Zeitstempel im Archiv können den ZIP-Hash eines Neuaufbaus ändern.
+
 ## G80R1 · Wiederaufbau mit unverändertem nativen Eingang
 
 Den [Adapter-Commit](https://github.com/Griggelor/OwnGufo/commit/3d53f93ed2b95ec82598bca1d88b0d60c6ed1b50) aus [Lauf 52123863662](https://github.com/Griggelor/OwnGufo/actions/runs/52123863662) für die Prüfung des ausgelieferten ZIP verwenden. Die Bindung bleibt auf G80. Für den Wiederaufbau die folgenden G80-Schritte mit `ADAPTER_COMMIT=3d53f93ed2b95ec82598bca1d88b0d60c6ed1b50` durchführen. Im inneren Archiv muss `--version` für beide Starter `Gufo Studio G80R1` und `OwnGufo-G80-4da5cd87` enthalten. Die [zusätzlichen CPU- und Binärprüfungen](lab80/R1.md) laufen separat. Der [Paketnachweis](PORTABLE.md) führt beide Hüllen und beide inneren ZIPs.
