@@ -3,7 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches: [studio]
-    paths: ['.github/workflows/studio-gpu-lab81.yml']
+    paths:
+      - '.github/workflows/studio-gpu-lab81.yml'
+      - 'integrations/stock-studio/lab81/prefill.inc'
+      - 'integrations/stock-studio/lab81/prefill.py'
 permissions:
   contents: read
 jobs:

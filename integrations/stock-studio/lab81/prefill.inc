@@ -18,6 +18,7 @@ constexpr int S=16384, splits=16, cap=8704;  // 17 full tiles per split
 
 #ifdef DEVICE_TEST
 #include <hip/hip_runtime.h>
+#include <hip/hip_fp16.h>
 using v16h = _Float16 __attribute__((ext_vector_type(16)));
 using v8f = float __attribute__((ext_vector_type(8)));
 void check(hipError_t result) {
