@@ -17,6 +17,15 @@ Die Themen G73 bis G78 werden zusammen qualifiziert. Die Nummern bezeichnen Arbe
 | G77 · Wörterbuch | Exakte SSE2-Suche mit skalarem Rückweg. Nur nach zweimaliger vollständiger Annahme mehr Vorschläge im zulässigen Greedy-Fall. Bei jeder Unterbrechung neu qualifizieren. | `draft_sources.lookup` nach Zeit, Annahmen und tatsächlich erweiterten Runden bewerten. Eine schnellere Suche ist nur ein Teil der Gesamtlatenz. Nachdraften nur für gemessene, günstige Sequenzen gegen unveränderte Zielverifikation abgleichen. |
 | G78 · Verifikation und Decode | Wiederverwendete Arbeitsvektoren, Sortierung einzelner Einträge entfällt. Erste Kopfwahl und Quellen der konkreten Verifikationsrunden sind sichtbar. | Die Rate der ersten Bildantwort und längere Folgen je Quelle vergleichen. Vor W2-Layout, zusätzlicher Vorauswahl oder weiterem Parallelisieren Identität der Auswahl bei Grenzwerten, Gleichständen, Vision und Sampling separat sichern. |
 
+### 27.12.2026 · Prioritäten nach dem Vergleich mit Plasm, Gufo und Crucible
+
+[Codevergleich, Speicherrechnung, Quellen und Abnahmekriterien](NANO_OPTIMIERUNG_2026-12-27.md) · Planungsstand, Paket G73 unverändert.
+
+- **Kalter 130k-Lauf (G75/G76).** Nach der Serie Verteilung der Prefill-Zeit, dichte Nacharbeit und Präfixverluste prüfen. Nur bei relevantem Indexanteil die Kacheln für wenige Zeilen und die parallele Top-2048-Auswahl einzeln vergleichen. Den Wechsel zwischen Filter und dichter Berechnung auch an den Grenzen testen.
+- **Warme Folgerunden (G77/G78).** Zuerst Verifikationszeiten für 1–8 Zeilen nach Kontext und Vorschlagsquelle nachmessen. Dann den Planer kalibrieren und die Übergabe der MTP-Token auf der GPU für eine Greedy-Sitzung prüfen. Ausgabe pro vollständiger Runde einschließlich verworfener Arbeit auswerten.
+- **Windows und Speicher (G73/G74).** Den Nutzen der HIP-Laufzeit 10.2 im 10.1-Build isolieren. Vor einem Compilerwechsel Qwen4-Korrektheit und Kernelregister prüfen. FP8 zuerst nur für den Index untersuchen, sobald die Messungen einen relevanten Leseengpass zeigen. Die maximalen 706,5 MiB Ersparnis beim vollständigen Wechsel der K/V- und Indexnutzdaten für 131.072 Positionen rechtfertigen allein kein Qualitätsrisiko.
+- **Agentenbetrieb.** Abbruch während des Prefills und anschließende Nutzbarkeit prüfen. Bei Werkzeugen syntaktische Gültigkeit, Schutz vor Endlosschleifen und tatsächliche Wirkung getrennt testen.
+
 ### Reihenfolge nach dem Paket
 
 1. Einen frischen Nano-Serienlauf auf der 8060S auswerten. Bei funktionalem Fehler, Erschöpfung der Reserven oder einem Zeitlimit zuerst die fehlerhafte Stufe isolieren. Das alte G64-Protokoll enthält keinen direkt vergleichbaren langen Bildlauf.
