@@ -11,7 +11,12 @@ import sys
 import tempfile
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
-EXPECTED = "0f2d1e7bf8434e20e2d65e3f201d66cea83c4f2ccdf783a7c40e305ba1b7c043"
+RELEASES = {
+    "G81R2": ("1de482aad87feeff56039cfac241ea41778b9bfd", 477,
+              "0f2d1e7bf8434e20e2d65e3f201d66cea83c4f2ccdf783a7c40e305ba1b7c043"),
+    "G81R3": ("dfd62c6e1b2a3f7f9fa60aa3e04aee0c53aab328", 480,
+              "f24cb03d2768c79c3b5a4a7ec65cae1e8bac152086aa631fa2da667ed2cb021d"),
+}
 
 
 def reproduce(root):
@@ -21,9 +26,13 @@ def reproduce(root):
     meta = json.loads(path.read_bytes())
     files = [p for p in root.rglob("*") if p.is_file()]
     entries = {p.relative_to(root).as_posix():p for p in files if p != path}
-    if (meta["adapter"] != "G81R2" or meta["source"] != "1de482aad87feeff56039cfac241ea41778b9bfd"
+    release = meta["adapter"]
+    if release not in RELEASES:
+        raise ValueError("release")
+    source, count, expected = RELEASES[release]
+    if (meta["source"] != source
             or any(p.is_symlink() for p in files) or set(entries) != set(meta["sha256"])
-            or len(entries) != 477):
+            or len(entries) != count):
         raise ValueError("input drift")
     hashes = {}
     for key in sorted(entries, key=PureWindowsPath):
@@ -47,9 +56,9 @@ def reproduce(root):
                             shutil.copyfileobj(src,dst,length=1<<20)
         output.seek(0)
         actual = hashlib.file_digest(output,"sha256").hexdigest()
-    if actual != EXPECTED:
+    if actual != expected:
         raise ValueError("ZIP mismatch: "+actual)
-    print("G81R2 binary reproduction PASS",actual)
+    print(release, "binary reproduction PASS",actual)
 
 
 if __name__=="__main__":

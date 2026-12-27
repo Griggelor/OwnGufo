@@ -1,12 +1,12 @@
-name: OwnGufo Studio full package
+name: OwnGufo Studio historical G64 package
+# Build this historical distribution only for explicit G64 packaging inputs.
+# The current MSVC host and runtime are built and tested by studio-adapter.yml.
 on:
   push:
     branches: [studio]
     paths:
-      - '.github/workflows/studio-package.yml'
       - 'integrations/stock-studio/engine64.json'
       - 'integrations/stock-studio/package.py'
-      - 'integrations/stock-studio/host.cpp'
   workflow_dispatch:
 permissions:
   contents: read
