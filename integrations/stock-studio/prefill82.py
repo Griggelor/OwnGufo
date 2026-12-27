@@ -98,7 +98,7 @@ def execute(target, check):
     # Load the pinned runtime beside the executable. No working directory,
     # user PATH entry or SDK installation is needed for either variant.
     env = dict(os.environ)
-    env["PATH"] = os.pathsep.join(str(Path(env["SystemRoot"])/part) for part in ("System32", ""))
+    env["PATH"] = os.pathsep.join(str(Path(env["SYSTEMROOT"])/part) for part in ("System32", ""))
     args = [target/"prefill82.exe", "--check-install" if check else "--run-gfx1151"]
     if check:
         result = subprocess.run(args,cwd=target,env=env,capture_output=True,timeout=25)

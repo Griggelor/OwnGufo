@@ -20,6 +20,17 @@ def transcript():
 
 
 class Operator(unittest.TestCase):
+    def test_windows_environment_copy_and_load_only(self):
+        # Windows os.environ folds lookups to uppercase. A normal dict does not.
+        system = Path.cwd()
+        result = Mock(returncode=0, stdout=b"PREFILL82 READY\r\n")
+        with patch.dict(os.environ, {"SYSTEMROOT":str(system), "PATH":"do-not-use"},clear=True), \
+                patch.object(lab.subprocess, "run",return_value=result) as process, \
+                patch.object(lab,"capacity",side_effect=AssertionError):
+            self.assertEqual(lab.execute(system,True),{})
+        self.assertEqual(process.call_args.args[0], [system/"prefill82.exe","--check-install"])
+        self.assertEqual(process.call_args.kwargs["env"]["PATH"],os.pathsep.join(map(str,[system/"System32",system])))
+
     def test_pairs(self):
         for end in lab.parse(transcript())["cases"]:
             self.assertEqual(end["selective_change_pct"], -50)
@@ -57,7 +68,7 @@ class Operator(unittest.TestCase):
     def run_lab(self, proc, health, clock=(0,1,2)):
         watch = Mock()
         watch.unhealthy.side_effect = health
-        with patch.dict(os.environ, {"SystemRoot":str(Path.cwd())}), \
+        with patch.dict(os.environ, {"SYSTEMROOT":str(Path.cwd())}), \
                 patch.object(lab.win_guard, "child", return_value=nullcontext(proc)) as child, \
                 patch.object(lab.memory_watch,"monitor",return_value=nullcontext(watch)) as monitor, \
                 patch.object(lab, "capacity") as capacity, \
@@ -85,7 +96,7 @@ class Operator(unittest.TestCase):
             note("event=memory_stop phase=load reason=shared action=already_exited")
             watch.unhealthy.return_value = True
 
-        with patch.dict(os.environ, {"SystemRoot":str(Path.cwd())}), \
+        with patch.dict(os.environ, {"SYSTEMROOT":str(Path.cwd())}), \
                 patch.object(lab.win_guard,"child",return_value=nullcontext(proc)), \
                 patch.object(lab.memory_watch,"monitor",side_effect=monitor), \
                 patch.object(lab,"capacity"), self.assertRaisesRegex(lab.Stop,"^memory_stop_shared$"):
