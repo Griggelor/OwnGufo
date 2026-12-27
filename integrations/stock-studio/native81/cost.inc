@@ -1,7 +1,7 @@
     // Scoped to the runner's locked solo step. Evidence for possible future
     // device batching only. Never affects the draft or verification policy.
     bool top_ready81 = false, skip81 = false, lookup81 = false;
-    bool greedy81 = false;
+    bool greedy81 = false, guided81 = false;
     int reach81 = 1, saved81 = 0;
     static bool Fast81() {
       static const bool enabled = [] {

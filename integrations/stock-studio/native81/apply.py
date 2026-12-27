@@ -56,7 +56,7 @@ def speculative(src):
                                         std::size_t rows) {""", """void NemoChonkTargetExecutor::BeginPass(std::uint32_t start_pos,
                                         std::size_t rows, bool top_ready81) {""")
     src = once(src, """  shared_->SettleAll();
-  Session& s = session();""", """  // Only the locked, unmodified greedy path may carry a completion.
+  Session& s = session();""", """  // Only a completed draft top in this locked tree may carry a completion.
   // Never skip an accept, a frontier update or any pending verification.
   if (!top_ready81 || pending_ || !shared_->pending_.empty())
     shared_->SettleAll();
@@ -66,7 +66,7 @@ def speculative(src):
     return once(src, "        BeginPass(static_cast<std::uint32_t>(pos0), rows);", """        // MtpDraftTop just completed Synchronize and TakeWaitError.
         // No device calls intervene on this path. Scope is one locked step.
         const bool ready81 = e.solo79_ && e.solo79_->top_ready81 &&
-                             !coupled_ && !guide && s.mtp_rows() == pos0 &&
+                             s.mtp_rows() == pos0 &&
                              shared_->batch_sessions() == 1 && Engine::Cost79::Fast81();
         BeginPass(static_cast<std::uint32_t>(pos0), rows, ready81);""")
 
@@ -76,13 +76,61 @@ def cost(src):
     key = "    bool trace = false;"
     src = once(src, key, key + "\n" + (HERE / "cost.inc").read_text())
     src = once(src, r'"mode=%d direct=%d inline_ids=%d\n",',
-               r'"mode=%d direct=%d inline_ids=%d fast81=%d probe81=%d skip81=%d greedy81=%d possible81=%d\n",')
+               r'"mode=%d direct=%d inline_ids=%d fast81=%d probe81=%d skip81=%d greedy81=%d guided81=%d possible81=%d\n",')
     return once(src, "round_us, mode, direct, inline_ids);",
                 """round_us, mode, direct, inline_ids, int(Fast81()), int(lookup81),
-                   int(skip81), int(greedy81), saved81);""")
+                   int(skip81), int(greedy81), int(guided81), saved81);""")
+
+
+def guided(src):
+    # The sole new call site always asks for the eight-element draft top.
+    # Copy the pinned picker to preserve the arithmetic, order of state
+    # queries and fallback. Never prefilter nominally forbidden tail tokens.
+    start = src.index("CoupledDraft GuidedDraftPick(")
+    end = src.index("\nstd::vector<std::int32_t> GuidedForced(", start)
+    picker = src[start:end]
+    picker = once(picker, "CoupledDraft GuidedDraftPick(",
+                  "static CoupledDraft GuidedDraftPick81(")
+    picker = once(picker, "  CoupledDraft out;", """  if (k != kCoupledDraftTop)
+    return GuidedDraftPick(g, ids, logits, k, pos, state);
+  CoupledDraft out;""")
+    picker = once(picker, """  std::vector<std::int32_t> kept;
+  std::vector<float> values;""", """  std::array<std::int32_t, kCoupledDraftTop> kept;
+  std::array<float, kCoupledDraftTop> values;
+  int used = 0;""")
+    picker = once(picker, """      kept.push_back(ids[i]);
+      values.push_back(logits[i]);""", """      kept[used] = ids[i];
+      values[used] = logits[i];
+      ++used;""")
+    picker = once(picker, """  while (!kept.empty()) {
+    const int n = static_cast<int>(kept.size());""", """  while (used > 0) {
+    const int n = used;""")
+    picker = once(picker, "for (const float v : values)\n        z += std::exp(static_cast<double>(v - values[0]));",
+                  "for (int i = 0; i < n; ++i)\n        z += std::exp(static_cast<double>(values[i] - values[0]));")
+    picker = once(picker, """    const auto at = std::find(kept.begin(), kept.end(), refused);
+    values.erase(values.begin() + (at - kept.begin()));
+    kept.erase(at);""", """    int at = 0;
+    while (at < n && kept[at] != refused) ++at;
+    if (at == n) throw std::logic_error("nemochonk: invalid guided candidate");
+    for (int i = at + 1; i < n; ++i) {
+      kept[i-1] = kept[i];
+      values[i-1] = values[i];
+    }
+    --used;""")
+    src = src[:end] + "\n" + picker + src[end:]
+    return once(src, """    if (guided_state)
+      return GuidedDraftPick(guide->rule, ids, lg, kCoupledDraftTop, pos,""",
+                """    if (guided_state && e.solo79_ && e.solo79_->trace)
+      e.solo79_->guided81 = true;
+    if (guided_state && e.solo79_ && Engine::Cost79::Fast81())
+      return GuidedDraftPick81(guide->rule, ids, lg, kCoupledDraftTop, pos,
+                               *guided_state);
+    if (guided_state)
+      return GuidedDraftPick(guide->rule, ids, lg, kCoupledDraftTop, pos,""")
 
 
 def coupled(src):
+    src = guided(src)
     src = once(src, "    return GreedyDraftPick(ids, lg, kCoupledDraftTop);",
                """    if (e.solo79_ && e.solo79_->trace)
       e.solo79_->Observe81(step, ids, lg, kCoupledDraftTop);
@@ -125,7 +173,7 @@ def apply(root):
         previous.previous.previous.apply(root)
     finally:
         base.FILES, base.transform = old_files, old_transform
-    print("G81 Nano bounded lookup, greedy barrier elision and host handoff observation installed")
+    print("G81 Nano bounded lookup, tree barrier elision and host handoff observation installed")
 
 
 if __name__ == "__main__":
