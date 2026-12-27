@@ -11,6 +11,19 @@ if __name__ == "__main__" and Path(__file__).name == "field64.py":
 from field70 import NATIVE_EVENTS, record_native, q8_marker
 from filter80 import COUNTERS, LAYERS, WIDTH
 from retention80 import Retention
+from metrics79 import HOST81
+from memory_watch import handles81, PAL_LABELS81
+
+PLAN_PHASES81 = " ".join(
+    key for side, phases in (
+        ("device", "conversion mtp_split vision_upload ready prefill prefill_vision"),
+        ("host", "weight_upload vision_upload ready_disk prefill_disk promotion ready_resident "
+                 "prefill_resident prefill_resident_if_cache_kept"))
+    for phase in phases.split()
+    for key in (f"{side}_{phase}_subset_bytes", f"reference_{side}_{phase}_excess_bytes"))
+
+GUARDS = {"strict_vram": ("allow", "device"), "memory_preflight": ("pass",),
+          "capacity_plan": ("allow",), "memory_stop": ()}
 
 INTERVAL = re.compile(
     r"expert cache interval: ([\d.]+)% route hits, ([\d.]+) MiB read/token .*?, "
@@ -86,6 +99,7 @@ def summarize(lines):
     short = prepared = count_only = 0
     memory, plans, options = {}, [], []
     safety = []
+    malformed_guards = 0
     placement_evidence, queue_budgets, queue_policies, engine_contracts = set(), [], [], []
     memory_fields = ("ram_free_mib", "commit_free_mib", "private_mib", "adapter_private_mib",
                      "gpu_dedicated_mib", "gpu_shared_mib")
@@ -106,6 +120,13 @@ def summarize(lines):
         pairs = re.findall(r"(?:^|\s)([a-z_][a-z_0-9]*)=(\S*)", line)
         f = dict(pairs)
         event = f.get("event")
+        # Do not let a second event, result or status hide an earlier stop.
+        # Treat ambiguous guard lines as failures without retaining raw fields.
+        if (len(f) != len(pairs) and any(k == "event" and v in GUARDS for k,v in pairs)
+                or event in GUARDS and event != "memory_stop" and
+                (f.get("status", "0") != "0" or f.get("result") not in
+                 (*GUARDS[event], "deny", "blocked", "failed"))):
+            malformed_guards += 1
         if event == "media_read80":
             numbers = [f.get(k, "") for k in ("images", "uri_bytes", "input_bytes")]
             if len(f) == len(pairs) and all(re.fullmatch(r"[1-9][0-9]{0,8}", n) for n in numbers):
@@ -142,6 +163,14 @@ def summarize(lines):
             else:
                 # Whole-log observations only, never infer which completion
                 # owns a pass from nearby, interleaved stdout/stderr lines.
+                if event == "nano_cost79":
+                    present = sum(k in f for k in ("fast81", *HOST81))
+                    if (present and present != 1 + len(HOST81)) or (
+                            "verify_costs" in native and bool(present) != ("fast81" in native)):
+                        issues.add("verify_cost_marker")
+                        continue
+                    if present:
+                        native["generation"] = 81
                 record_native(event, f, {}, native, issues)
         elif event in ("adapter_incomplete", "adapter_drain_timeout"):
             transport_errors += 1
@@ -164,9 +193,12 @@ def summarize(lines):
                    if re.fullmatch(r"[0-9]{1,14}", f.get(k,""))}
             if event == "memory_summary":
                 row.update(counters(f, "phase_overlaps peak_since_ready_mib"))
+                if f.get("pal_override81") in PAL_LABELS81:
+                    row["pal_override81"] = f["pal_override81"]
                 summaries.append(row)
             elif row.get("samples", 0) > 0 and 0 <= row.get("gpu_pairs", -1) <= row["samples"]:
                 bucket = sampled.setdefault(f["phase"], {})
+                handles81(bucket, f, row["samples"])
                 for key, value in row.items():
                     if key in ("samples", "gpu_pairs"):
                         bucket[key] = bucket.get(key, 0) + value
@@ -246,6 +278,8 @@ def summarize(lines):
                 "device_subset_with_vision_growth_bytes reference_vision_subset_excess_bytes "
                 "reference_promotion_excess_bytes device_wide_with_narrow_floor_bytes device_index_rings_narrow_bytes "
                 "device_index_rings_wide_bytes kv_state_est_bytes workspace_est_bytes plan_complete"))
+            plan.update(counters(f, "device_dflash2_workspace_request_bytes device_workspace_subset_bytes "
+                                  "checkpoint_slot_floor_bytes " + PLAN_PHASES81))
             if f.get("checkpoint_bytes") == "off":
                 plan["checkpoint_bytes"] = "off"
             if f.get("draft") in ("mtp","dflash2"):
@@ -356,7 +390,10 @@ def summarize(lines):
                 if row.get("draft_rounds"):
                     row["output_per_round"] = round(row["generated_tokens"] / row["draft_rounds"], 3)
             chats.append(row)
-    guard_failed = any(row["event"] == "memory_stop" or row.get("result") in ("blocked", "deny", "failed")
+    for bucket in sampled.values():
+        if "handles81" in bucket and bucket["handles81"]["samples"] != bucket["samples"]:
+            bucket["handles_incomplete81"] = True
+    guard_failed = malformed_guards or any(row["event"] == "memory_stop" or row.get("result") in ("blocked", "deny", "failed")
                        for row in safety)
     status = ("failed" if gpu_wait_gave_up or chat_failures or guard_failed or transport_errors or "wide_allocation" in issues else
               "incomplete" if incomplete or pending else "completed" if chats else "unknown")
@@ -368,6 +405,8 @@ def summarize(lines):
                   memory_plans=plans, chat_options=options,
                   actual_placement=next(iter(placement_evidence)) if len(placement_evidence) == 1 else "unknown",
                   queue_budgets=queue_budgets, queue_policies=queue_policies, engine_contracts=engine_contracts)
+    if malformed_guards:
+        result["guard_anomalies81"] = malformed_guards
     if reads:
         result["media_read80"] = reads
     if media:
@@ -380,6 +419,13 @@ def summarize(lines):
         for row in native.get("draft_sources", {}).values():
             row["acceptance_pct"] = round(100 * row["accepted"] / row["proposed"], 2)
             row["mean_round_us"] = round(row["us"] / row["rounds"], 2)
+        if not issues and native.get("generation") == 81 and native.get("verify_costs"):
+            # Scope is the observed lines of this whole file, not a paired
+            # request. Never infer a matched HTTP response from log order.
+            groups = native["verify_costs"]
+            native["observed_host81"] = dict(
+                tree_rounds=sum(v["rounds"] for k, v in groups.items() if k.startswith("tree_")),
+                **{name:sum(v[name] for v in groups.values()) for name in HOST81})
         result["nano_native"] = native
     # These are internal work units. They can differ from delivered tokens with speculation.
     for name, items in (("large_blocks", [s for s in stats if s[-1] >= 1024]),

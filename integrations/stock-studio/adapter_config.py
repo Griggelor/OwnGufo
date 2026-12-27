@@ -4,7 +4,7 @@ import mmap
 from pathlib import Path
 import re
 
-ADAPTER_REVISION = "G80R2"
+ADAPTER_REVISION = "G81"
 STOCK67 = "Gufo-ci-db9b741c"
 NATIVE68 = "OwnGufo-G68-db9b741c"
 NATIVE69 = "OwnGufo-G69-fbb2a8cb"
@@ -14,7 +14,8 @@ NATIVE72 = "OwnGufo-G72-9f626137"
 NATIVE73 = "OwnGufo-G73-4da5cd87"
 NATIVE79 = "OwnGufo-G79-4da5cd87"
 NATIVE80 = "OwnGufo-G80-4da5cd87"
-CAPACITY = (NATIVE71, NATIVE72, NATIVE73, NATIVE79, NATIVE80)
+NATIVE81 = "OwnGufo-G81-4da5cd87"
+CAPACITY = (NATIVE71, NATIVE72, NATIVE73, NATIVE79, NATIVE80, NATIVE81)
 COUNTED = (NATIVE69, NATIVE70, *CAPACITY)
 NATIVES = (NATIVE68, *COUNTED)
 PINNED = (STOCK67, *NATIVES)
@@ -33,6 +34,9 @@ WAVE79 = (b"event=nano_cost79", b"event=nano_index79", b"identity_rows=")
 STRICT79 = STRICT73 + WAVE79
 WAVE80 = (b"event=nano_filter80", b"OWNGUFO_PREFILL80", b"event=nano_q8_80", b"OWNGUFO_Q8_BASE80")
 STRICT80 = STRICT79 + WAVE80
+WAVE81 = (b"OWNGUFO_BASE81", b"fast81=", b"possible81=", b"skip81=", b"probe81=", b"guided81=")
+STRICT81 = STRICT80 + WAVE81
+INDEXED = {72: STRICT72, 73: STRICT73, 79: STRICT79, 80: STRICT80, 81: STRICT81}
 STOCK_SHA = "6043a0498399fb8598be19f737b3fa43b45bbbe6f7170c997ef44885ae0e4910"
 # Native assembly writes the verified native hash beside the adapter, never in the exchangeable engine folder.
 def native_hash():
@@ -79,7 +83,7 @@ def verify_hip71(home, generation=71):
 
 
 def marker_offsets(binary, generation=72):
-    markers = {72: STRICT72, 73: STRICT73, 79: STRICT79, 80: STRICT80}[generation]
+    markers = INDEXED[generation]
     offsets = [binary.find(k) for k in markers]
     if -1 in offsets:
         raise ValueError(f"Incomplete G{generation} engine markers")
@@ -133,7 +137,14 @@ def identity(home):
         if label == "external":
             if f.seek(0, 2):
                 with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as binary:
+                    if _matches(binary, digest, 81, STRICT81):
+                        if any(Path(__file__).with_name(f"native{n}.index").exists() for n in INDEXED if n != 81):
+                            raise ValueError("G81 engine index conflicts with an older engine index")
+                        verify_hip71(home, 81)
+                        return NATIVE81, digest
                     if _matches(binary, digest, 80, STRICT80):
+                        if any(binary.find(key) >= 0 for key in WAVE81):
+                            raise ValueError("G80 engine index conflicts with G81 engine markers")
                         verify_hip71(home, 80)
                         return NATIVE80, digest
                     if _matches(binary, digest, 79, STRICT79):
@@ -148,14 +159,16 @@ def identity(home):
                         verify_hip71(home, 72)
                         return NATIVE72, digest
                     marker = binary.find(NATIVE_MARKERS[0]) >= 0
-                    if not marker and any(binary.find(key) >= 0 for key in NATIVE_MARKERS[1:] + WAVE73 + WAVE79 + WAVE80):
+                    if not marker and any(binary.find(key) >= 0 for key in NATIVE_MARKERS[1:] + WAVE73 + WAVE79 + WAVE80 + WAVE81):
                         raise ValueError("Incomplete strict allocator markers")
+                    if marker and any(binary.find(x) >= 0 for x in WAVE81):
+                        raise ValueError("Missing or unmatched G81 engine index. Restore the complete G81 package.")
                     if marker and any(binary.find(x) >= 0 for x in WAVE80):
                         raise ValueError("Missing or unmatched G80 engine index. Restore the complete G80 package.")
                     if marker and any(binary.find(x) >= 0 for x in WAVE79):
                         raise ValueError("Missing or unmatched G79 engine index. Restore the complete G79 package.")
                     if marker and digest != native_hash():
-                        raise ValueError("Unmatched G68/G69/G70/G71/G72/G73/G79/G80 engine. Restore the matching adapter and gufo folders.")
+                        raise ValueError("Unmatched G68/G69/G70/G71/G72/G73/G79/G80/G81 engine. Restore the matching adapter and gufo folders.")
                     if marker:
                         if not all(binary.find(x) >= 0 for x in NATIVE_MARKERS):
                             raise ValueError("Incomplete strict allocator markers")

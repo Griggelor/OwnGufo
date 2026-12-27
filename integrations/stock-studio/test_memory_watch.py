@@ -185,10 +185,12 @@ class WatchTests(unittest.TestCase):
         self.assertGreater(host.ram(), 0)
         self.assertGreaterEqual(host.commit(), 0)
         self.assertIsNone(host.private(None))
+        self.assertIsNone(host.handles(None))
         with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"],
                               stdin=subprocess.PIPE) as proc:
             try:
                 self.assertGreater(host.private(int(proc._handle)), 0)
+                self.assertGreater(host.handles(int(proc._handle)), 0)
                 signal = threading.Event()
                 def log(line):
                     self.logs.append(line)

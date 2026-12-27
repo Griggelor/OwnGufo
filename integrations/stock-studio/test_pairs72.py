@@ -1,4 +1,5 @@
 """Offline comparisons and crash markers. No inference or device access."""
+from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
@@ -10,17 +11,17 @@ from unittest.mock import patch
 import compare71
 import field70
 import pairs72 as pairs
-from test_evidence73 import run80
+from test_evidence73 import run80, run81
 
 
-def make(index):
+def make(index, fixture=run81):
     ctx = pairs.CAPS[index % 2]
     ms = 100000 * (index+1)
     info = dict(id=format(index, "024x"), engine="a"*64, model_stat="b"*64, unchanged=True,
                 scheme="balanced", scheme_end="balanced", started_ms=ms, ended_ms=ms+70000)
     task = dict(answer_verified=True, fixture=1, target=6001, rows=220, tags=5, counts=[310,2900,5996,6001],
                 max_tokens=320, fixture_digest=hashlib.sha256(compare71.payload(compare71.records()[:220],5)).hexdigest())
-    report = field70.evaluate(run80())
+    report = field70.evaluate(fixture())
     report.update(context=ctx, requested_context=ctx, plus=False, run_info=info, comparison=task,
                   temperature=0, reasoning_budget_tokens=0, calibration_requests=4, count_completions=5)
     report["load"]["context_tokens"] = ctx
@@ -39,9 +40,47 @@ class Offline(unittest.TestCase):
 
     def save(self, index, report):
         kind = ("6001", "131k")[index%2]
-        path = self.root / f"Nano-G80-{kind}-20261227-0000{index:02d}-123456abcdef.json"
+        path = self.root / f"Nano-G81-{kind}-20261227-0000{index:02d}-123456abcdef.json"
         path.write_text(json.dumps(report), encoding="utf-8")
         return path
+
+    def test_archive_and_host_control_cannot_extend_a_new_pair(self):
+        sid = "1" * 24
+        a, b = make(0), make(1)
+        for run in (a, b):
+            run["run_info"]["series_id"] = sid
+        self.save(0, a)
+        self.save(1, b)
+        self.assertEqual(pairs.analyze(self.root)["generation"], 81)
+        for bad in (0, True, 1.0, "1", None, 2):
+            wrong = dict(b, fast81=bad)
+            self.save(1, wrong)
+            self.assertEqual(pairs.analyze(self.root)["pairs"], 0)
+            self.assertEqual(pairs.current_pair(a, wrong, sid)["pairs"], 0)
+        old = []
+        for i, current in enumerate((a, b)):
+            archived = make(i, run80)
+            archived["run_info"]["series_id"] = sid
+            old.append(archived)
+            path = self.save(i, archived)
+            path.rename(path.with_name(path.name.replace("G81-", "G80-")))
+        self.assertEqual(pairs.analyze(self.root)["files"], 0)
+        self.assertEqual(pairs.analyze(self.root, generation=80)["pairs"], 1)
+        self.assertEqual(pairs.current_pair(*old, sid)["pairs"], 0)
+        for wrong in (old[1], dict(old[1], generation=81), dict(b, generation=81.0),
+                      dict(b, generation=80), dict(b, adapter_revision="G80R2")):
+            self.save(0, a)
+            self.save(1, wrong)
+            self.assertEqual(pairs.analyze(self.root)["pairs"], 0)
+            self.assertEqual(pairs.current_pair(a, wrong, sid)["pairs"], 0)
+        for where in (None, 0):
+            wrong = deepcopy(b)
+            scope = wrong if where is None else wrong["requests"][where]
+            next(iter(scope["verify_costs"].values()))["fast81"] = 0
+            self.assertEqual(pairs.current_pair(a, wrong, sid)["pairs"], 0)
+        self.save(1,b)
+        self.assertEqual(pairs.analyze(self.root)["pairs"], 1)
+        self.assertEqual(pairs.analyze(self.root, generation=80)["files"], 2)
 
     def test_exact_paired_differences(self):
         self.assertEqual(pairs.analyze(self.root)["status"], "no_pair")
@@ -141,7 +180,7 @@ class Offline(unittest.TestCase):
         self.assertEqual(result["output_tokens"],140)
         with patch.object(pairs,"ADAPTER", self.root):
             self.assertEqual(pairs.main(),0)
-        output, = self.root.glob("Vergleich-G80-*.json")
+        output, = self.root.glob("Vergleich-G81-*.json")
         self.assertEqual(json.loads(output.read_text()), result)
         self.assertNotIn("719406", output.read_text())
 
@@ -189,6 +228,7 @@ class Offline(unittest.TestCase):
         journal = pairs.Journal(path,8192,"a"*64,parts)
         self.assertIn(pairs.power(), (*pairs.SCHEMES.values(), "unknown"))
         self.assertEqual(pairs.read(path)["last_stage"],"load")
+        self.assertEqual(pairs.read(path)["generation"],81)
         journal.stage("vision")
         with self.assertRaises(FileExistsError):
             pairs.Journal(path,8192,"a"*64,parts)

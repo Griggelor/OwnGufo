@@ -27,7 +27,7 @@ def schedule(scenario):
 
 
 def serve(port, scenario):
-    from test_field70 import run80
+    from test_field70 import run81
     from test_smoke71 import answer, tool_message
     from test_agent73 import EXPECTED
 
@@ -44,7 +44,7 @@ def serve(port, scenario):
 
 
     assert sys.argv[4:] == ["-c", "131072", "--cache-ram-mib", "2048"]
-    for line in run80():
+    for line in run81():
         if "event=adapter_input" in line:
             break
         if "event=memory " in line or "event=memory_window" in line:
@@ -181,8 +181,8 @@ def serve(port, scenario):
                     print(prefill(48 if turn == 1 else 207 if scenario == "lost_row" else 208,
                                   pos=usage["prompt_tokens"]-metrics["prefill_tokens"], enabled=mode))
                 print("event=nano_wait final_us=7")
-                from test_metrics79 import measured
-                for event in measured():
+                from test_evidence73 import drafts81
+                for event in drafts81(int(os.environ.get("OWNGUFO_HOST_CONTROL81") != "original")):
                     if event.startswith(("event=nano_cost79 ", "event=nano_drafts ")):
                         print(event)
                 line = (f"event=completed method=POST path={bridge.CHAT} status=200 outcome=completed "
@@ -220,7 +220,7 @@ def serve(port, scenario):
         assert input() == "field-stop"
         adapter.drain_post()
         assert len(history) == 3
-        print("G80 event=field_stopped")
+        print("G81 event=field_stopped")
         watch.flush_window()
         clock.ms = ends[-1] + 65002
         watch.emit("idle", watch.extrema, summary=True)
@@ -229,7 +229,7 @@ def serve(port, scenario):
 
 
 class LongController(unittest.TestCase):
-    def simulate(self, scenario, *, single=False, q8_base=False):
+    def simulate(self, scenario, *, single=False, q8_base=False, host_base=False):
         port = free_port()
         script = Path(__file__).resolve()
         cmd = [sys.executable, "-B", "-u", script, "--serve", str(port), scenario, "-c", "131072"]
@@ -244,7 +244,7 @@ class LongController(unittest.TestCase):
                 patch.object(probe, "now_ms", side_effect=[end + 1, end + 65001]):
             report = probe.run(cmd, script.parent, port, idle=.08, context=131072, long_test=True,
                                multimodal=scenario.startswith("agent"), switch_test=scenario.startswith("switch"),
-                               boundary=scenario == "boundary", single=single, q8_base=q8_base)
+                               boundary=scenario == "boundary", single=single, q8_base=q8_base, host_base=host_base)
         safe = json.dumps(report, allow_nan=False)
         for word in ("PRIVATE", "ALPHA", "719406", "Authorization", "Opening register", "unix_ms"):
             self.assertNotIn(word, safe)
@@ -310,6 +310,18 @@ class LongController(unittest.TestCase):
                 self.assertEqual(sample["verified_rounds"], dict(tree=2, mtp=2, lookup=1, guided=1))
                 self.assertNotIn("mtp_first_dispatch", r["requests"][1])
                 self.assertEqual((sample["prefill_tps"], sample["decode_tps"],sample["generated"]), (2080,50,140))
+                budget = sample["time_budget81"]
+                self.assertEqual(budget["eligible_handoffs"], 0)
+                self.assertEqual((budget["guided_calls"], budget["greedy_calls"]), (9,0))
+                self.assertEqual(budget["skipped_syncs"], 2)
+                self.assertEqual(budget["handoff_scope"], "no_greedy_calls")
+                self.assertEqual(budget["inner_transitions_upper_bound"],dict(guided=7,coupled=0,greedy=0))
+                self.assertEqual(budget["tree_wait_including_gpu_us"], 9)
+                self.assertEqual(budget["targets"]["2500_100"], dict(
+                    prefill_ms_to_save=10500, decode_ms_to_save=1400,
+                    required_us_per_handoff_if_only_change=None,
+                    required_us_if_every_guided_transition_saved=200000, exceeds_all_recorded_tree_wait=True))
+                self.assertEqual(budget["targets"]["3000_130"]["decode_ms_to_save"], 1723.077)
                 self.assertTrue(sample["at_least_2000_50"])
                 self.assertFalse(sample["at_least_2000_70"])
             else:
@@ -329,7 +341,7 @@ class LongController(unittest.TestCase):
     def test_long_completed(self):
         r = self.simulate("ok")
         self.assertEqual(r["verdict"], "pass", r["reasons"])
-        self.assertEqual((r["chats"], r["idle_ms"], r["generation"]), (3, 65000, 80))
+        self.assertEqual((r["chats"], r["idle_ms"], r["generation"]), (3, 65000, 81))
         self.assertEqual(r["count_completions"], len(r["long_test"]["counts"]) + 3)
         self.assertTrue(r["long_test"]["reuse_verified"])
         self.assertEqual([x["cache_reuse"] for x in r["requests"]], ["none", "live", "ram"])

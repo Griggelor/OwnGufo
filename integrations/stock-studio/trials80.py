@@ -1,8 +1,9 @@
-"""One controlled 130k Nano filter or Q8 trial on synthetic text, same executable in A/B/B/A order."""
+"""One controlled 130k Nano filter, Q8 or host trial on synthetic text, same executable in A/B/B/A order."""
 import re
 from statistics import median
 
 import cache73
+import metrics79
 import pairs72
 import filter80
 from smoke71 import Stop
@@ -28,16 +29,49 @@ def q8_evidence(run, mode, *, cold):
             and type(branch.get("split")) is int and branch["split"] == mode)
 
 
+def _host_work(run, mode):
+    """Match observed work for all three requests, independently of wall times.
+
+    Histogram equality covers source, verifier width, head depth, tree shape
+    and invocation counts. It does not assert an identical order of rounds.
+    """
+    profiles = metrics79.summarize(run)
+    require(len(profiles) == 3 and all(p["status"] == "matched" for p in profiles), "coverage")
+    work = []
+    skipped = None
+    for i, row in enumerate(run["requests"]):
+        handoff = profiles[i]["host81"]
+        require(handoff is not None and handoff["mode"] == mode, "handoff")
+        if not i:
+            skipped = handoff["skipped_syncs"]
+            require(handoff["guided_rounds"] + handoff["greedy_rounds"] > 0 and (skipped > 0 if mode else skipped == 0),
+                    "handoff")
+        cells = {}
+        for shape, cell in row["verify_costs"].items():
+            # The key includes depth, independently of the proposal length.
+            fields = ("rounds", "proposed", "accepted", "direct", "inline_ids", "greedy81", "guided81", "possible81")
+            cells[shape] = tuple(pairs72.number(cell[k], int(k == "rounds"), 2**64-1, integer=True)
+                                 for k in fields) + (pairs72.number(cell.get("proposing_rounds", 0), integer=True),)
+        calls = tuple(handoff[k] for k in ("rounds", "head_calls", "eligible_handoffs",
+                                          "greedy_rounds", "greedy_calls", "guided_rounds", "guided_calls"))
+        work.append((cells, calls, row["finish"], row["prompt_tokens"], row["cached_tokens"],
+                     row["cache_reuse"], row.get("mtp_first_dispatch")))
+    return work, skipped
+
+
 def _same_run(run, mode, trial):
     q8 = trial["experiment"] == "Q8"
+    host = trial["experiment"] == "Host"
+    require(pairs72.matching_mode(run, trial["generation"], mode if host else 1), "generation_or_arm")
     require(q8_evidence(run, mode if q8 else 1, cold=True), "q8_dispatch")
     shapes = run["q8_dispatch80"]["first"]
-    if q8:
-        mode = 1  # Same grouped filter in both Q8 arms.
+    fast = mode if host else 1
+    if q8 or host:
+        mode = 1  # Only the filter trial may disable grouping.
     info, task, cold = run["run_info"], run["long_test"], run["requests"][0]
     f = cold["filter80"]
     require(filter80.validate_run(run, mode), "filter")
-    require(run["generation"] == 80 and run["verdict"] == "pass" and run["reasons"] == []
+    require(run["verdict"] == "pass" and run["reasons"] == []
             and run["chats"] == len(run["requests"]) == 3 and run["idle_ms"] >= 60000
             and run["temperature"] == run["reasoning_budget_tokens"] == 0
             and run["context"] == run["requested_context"] == 131072
@@ -75,19 +109,23 @@ def _same_run(run, mode, trial):
     # Same two coarse wall-clock ticks as the HIP control. Each client
     # request is serial and disjoint from model loading and final idle.
     require(elapsed + sum(r["client_ms"] for r in run["requests"]) <= end-start+34, "timings")
+    work, skipped = _host_work(run, fast) if host else (None, None)
     return (info["scheme"], run["loaded_hip_sha256"], run["load"]["draft_limit"],
             task["fixture_digest"], task["answer_digests"], [x["generated_tokens"] for x in run["requests"]],
-            cold["prefill_passes"], shapes, tuple(f[k] for k in ("passes", "groups", "submitted", "overflows", "rejected")))
+            cold["prefill_passes"], shapes, tuple(f[k] for k in ("passes", "groups", "submitted", "overflows", "rejected")),
+            run.get("adapter_revision"), work), skipped
 
 
 def check(trial):
     """Check all completed stages before proceeding, compare only four complete runs."""
-    require(isinstance(trial, dict) and trial.get("experiment") in ("Filter","Q8"),"experiment")
-    require(type(trial.get("generation")) is int and trial["generation"] == 80
+    require(isinstance(trial, dict) and trial.get("experiment") in ("Filter", "Q8", "Host"), "experiment")
+    host = trial["experiment"] == "Host"
+    archived = not host and trial.get("generation") == 80 and trial.get("stage") == "complete"
+    require(type(trial.get("generation")) is int and (trial["generation"] == 81 or archived)
             and trial.get("order") == "ABBA" and isinstance(trial.get("runs"), list)
             and isinstance(trial.get("display_driver"), str), "setup")
     q8 = trial["experiment"] == "Q8"
-    ids, last = set(), 0
+    ids, last, skipped_syncs = set(), 0, []
     runs = trial["runs"]
     require(0 < len(runs) <= 4, "length")
     require((trial.get("verdict") == "pass" and trial.get("stage") == "complete" and len(runs) == 4)
@@ -95,7 +133,8 @@ def check(trial):
                 and trial["stage"] == len(runs)), "stage")
     try:
         for i, run in enumerate(runs):
-            setup = _same_run(run, ORDER[i], trial)
+            setup, skipped = _same_run(run, ORDER[i], trial)
+            skipped_syncs.append(skipped)
             if not i:
                 reference = setup
             elif reference[4] != setup[4]:
@@ -105,7 +144,7 @@ def check(trial):
             require(info["id"] not in ids and last <= info["started_ms"] < info["ended_ms"], "overlap")
             last = info["ended_ms"]
             ids.add(info["id"])
-    except (AttributeError, KeyError, TypeError, IndexError, ValueError, OverflowError) as exc:
+    except (AttributeError, KeyError, TypeError, IndexError, ValueError, ArithmeticError) as exc:
         raise Stop("trial_incomplete") from exc
     if len(runs) < 4:
         return None
@@ -114,14 +153,22 @@ def check(trial):
                    identical_answers=True, power_known=reference[0] in pairs72.SCHEMES.values(),
                    driver_known=trial["display_driver"] != "unknown", metrics={})
     summary["experiment"] = trial["experiment"]
+    summary["generation"] = trial["generation"]
+    if host:
+        summary["paired_fast81"] = [run["fast81"] for run in runs]
+        summary["paired_skipped_syncs"] = skipped_syncs
     summary["paired_q8_split"] = [run["q8_dispatch80"]["split"] for run in runs]
     summary["first_q8_submission"] = reference[7]
-    for key in METRICS:
+    for key in (METRICS + ("decode_ms", "decode_tps") if host else METRICS):
         values = [s[key] for s in samples]
         single, grouped = median((values[0], values[3])), median(values[1:3])
         change = round(100*(grouped/single-1), 4)
-        delta = (dict(original=single, split=grouped, split_change_pct=change) if q8 else
-                 dict(single=single, grouped=grouped, grouped_change_pct=change))
+        if host:
+            delta = dict(original=single, fast=grouped, fast_change_pct=change)
+        elif q8:
+            delta = dict(original=single, split=grouped, split_change_pct=change)
+        else:
+            delta = dict(single=single, grouped=grouped, grouped_change_pct=change)
         delta["paired_changes_pct"] = [round(100*(values[b]/values[a]-1), 4)
                                        for a,b in ((0,1),(3,2))]
         summary["metrics"][key] = delta

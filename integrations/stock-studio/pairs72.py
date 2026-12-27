@@ -1,4 +1,4 @@
-"""Local comparison of consecutive Nano G80 probes. Never starts a process."""
+"""Local comparison of consecutive Nano G81 probes (G80 archives separately). Never starts a process."""
 import ctypes as c
 import hashlib
 import json
@@ -12,7 +12,8 @@ import time
 
 import compare71 as fixture
 
-PATTERN = re.compile(r"Nano-G80-(6001|131k)-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
+PATTERN = re.compile(r"Nano-G81-(6001|131k)-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
+ARCHIVE = re.compile(PATTERN.pattern.replace("G81-", "G80-"))
 ADAPTER = Path(__file__).resolve().parents[1]
 CAPS = (8192, 131072)
 SCHEMES = {"381b4222-f694-41f0-9685-ff5bb260df2e": "balanced",
@@ -77,7 +78,7 @@ class Journal:
         self.stage("load")
 
     def stage(self, stage):
-        replace_report(self.path, dict(verdict="incomplete", generation=80, reasons=["interrupted_or_running"],
+        replace_report(self.path, dict(verdict="incomplete", generation=81, reasons=["interrupted_or_running"],
                                        requested_context=self.context, run_info=self.info, last_stage=stage))
 
     def finish(self, report, *, series_scheme=None):
@@ -157,9 +158,37 @@ def rate_valid(row, phase, tokens):
     return abs(rate * ms - 1000*tokens) <= .050001*ms + .000501*rate
 
 
-def normalized(data, context):
+def matching_mode(report, generation, fast=1):
+    """G80 predates the host control. Never infer the G81 arm from a missing field."""
+    if (type(generation) is not int or type(report.get("generation")) is not int
+            or report["generation"] != generation):
+        return False
+    if generation not in (80, 81) or type(fast) is not int or fast not in (0, 1):
+        return False
+    if "adapter_revision" in report and not re.fullmatch(rf"G{generation}(?:R[0-9]+)?", report["adapter_revision"]):
+        return False
+    if generation == 80 and fast != 1:
+        return False
+
+    def matches(scope):
+        if generation == 80:
+            return "fast81" not in scope
+        return type(scope.get("fast81")) is int and scope["fast81"] == fast
+
+    if not matches(report):
+        return False
+    # Guard against a relabelled control or a mixture of arms in a saved file.
+    for scope in (report, *report["requests"]):
+        if "fast81" in scope and not matches(scope):
+            return False
+        if not all(matches(cell) for cell in scope.get("verify_costs", {}).values()):
+            return False
+    return True
+
+
+def normalized(data, context, *, generation=81):
     """Read only fields needed for comparison, never copy an input object to output."""
-    require(data["verdict"] == "pass" and data["reasons"] == [] and data["generation"] == 80
+    require(data["verdict"] == "pass" and data["reasons"] == [] and matching_mode(data, generation)
             and data["plus"] is False and data["chats"] == 1 and len(data["requests"]) == 1
             and data["capacity_check"] is True and data["hip_runtime_verified"] is True
             and data["idle_ms"] >= 60000 and data["mtp_sources"]
@@ -189,7 +218,7 @@ def normalized(data, context):
     generated = number(row["generated_tokens"], 65, fixture.LIMIT, integer=True)
     key = (info["engine"], info["model_stat"], info["scheme"], digest, generated,
            number(load["draft_limit"], 1, integer=True), number(data["trunk_bytes"], 1, 2**64, integer=True),
-           number(data["mtp_bytes"], 1, 2**64, integer=True))
+           number(data["mtp_bytes"], 1, 2**64, integer=True), data.get("adapter_revision"))
     values = {k: number(row[k], .000001) for k in ("ttft_ms", "prefill_tps", "decode_tps", "client_ms")}
     values["count_ms"] = number(row["count_ms"])
     require(clock_valid(row), "clock")
@@ -219,14 +248,16 @@ def read(path):
     return json.loads(raw, object_pairs_hook=no_duplicates, parse_constant=lambda _: require(False, "number"))
 
 
-def analyze(folder):
+def analyze(folder, *, generation=81):
+    require(type(generation) is int and generation in (80, 81), "generation")
+    pattern = PATTERN if generation == 81 else ARCHIVE
     # Newest uninterrupted 8k -> 131k series only. No searching past a rejected run.
-    paths = sorted((p for p in folder.iterdir() if PATTERN.fullmatch(p.name)), reverse=True,
+    paths = sorted((p for p in folder.iterdir() if pattern.fullmatch(p.name)), reverse=True,
                    key=lambda p: p.name.split("-", 3)[-1])
     def get_report(path, expected):
-        require((PATTERN.fullmatch(path.name)[1] == "131k") == (expected == CAPS[1]), "order")
+        require((pattern.fullmatch(path.name)[1] == "131k") == (expected == CAPS[1]), "order")
         return read(path)
-    return _compare(paths, get_report)
+    return _compare(paths, get_report, generation=generation)
 
 
 def current_pair(small, large, sid):
@@ -234,13 +265,13 @@ def current_pair(small, large, sid):
     return _compare([large, small], lambda report, context: report, sid)
 
 
-def _compare(items, get_report, sid=None):
+def _compare(items, get_report, sid=None, *, generation=81):
     runs, ids = [], set()
     stop = None
     for item in items[:24]:
         try:
             expected = CAPS[1 - len(runs) % 2]
-            entry = normalized(get_report(item, expected), expected)
+            entry = normalized(get_report(item, expected), expected, generation=generation)
             if sid is not None:
                 require(entry["series"] == sid, "different_series")
             if expected == CAPS[0]:
@@ -258,7 +289,7 @@ def _compare(items, get_report, sid=None):
             stop = "invalid_report"
             break
     n = len(runs)//2
-    result = dict(pairs=n, files=len(items), unused_files=len(items)-2*n,
+    result = dict(generation=generation, pairs=n, files=len(items), unused_files=len(items)-2*n,
                   boundary=stop or ("limit" if len(items) > 24 else "end"),
                   status="no_pair", clocks_verified=False, fresh_positions=fixture.TARGET)
     if not n:
@@ -295,11 +326,11 @@ def _compare(items, get_report, sid=None):
 
 def main():
     report = analyze(ADAPTER)
-    print("G80 Offline-Vergleich. Kein Modellstart. Paare:", report["pairs"],
+    print("G81 Offline-Vergleich. Kein Modellstart. Paare:", report["pairs"],
           "Status:", report["status"], "Grenze:", report["boundary"])
     if not report["pairs"]:
         return 1
-    name = time.strftime("Vergleich-G80-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json"
+    name = time.strftime("Vergleich-G81-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json"
     with (ADAPTER/name).open("x", encoding="utf-8") as out:
         json.dump(report, out, indent=2, allow_nan=False)
     print("Median bei 8192 und 131072 Plaetzen. Je 6001 frische Positionen. Takt separat pruefen.")

@@ -63,12 +63,47 @@ def _try(func, *args):
         return None
 
 
+PAL_LABELS81 = ("unset", "zero", "one", "other")
+
+
+def pal_override81(env):
+    # Configuration intent only. It is not proof of the loaded driver/backend.
+    value = env.get("GPU_ENABLE_PAL")
+    return "unset" if value is None else "zero" if value == "0" else "one" if value == "1" else "other"
+
+
+def handles81(bucket, fields, size):
+    """Fold only typed process-handle windows. Never infer GPU allocations."""
+    keys = ("handle_samples81", "first_handles81", "last_handles81", "min_handles81", "max_handles81")
+    if not any(k in fields for k in keys):
+        return
+    raw = [fields.get(k, "") for k in keys]
+    if not all(isinstance(v, str) and 0 < len(v) <= 10 and v.isascii() and v.isdigit() for v in raw):
+        bucket["handles_incomplete81"] = True
+        return
+    n, first, last, low, high = map(int, raw)
+    if (not 0 < n <= size <= 61 or not low <= min(first, last) <= max(first, last) <= high < 2**32
+            or n == 1 and low != high or n == 2 and (low, high) != (min(first,last), max(first,last))):
+        bucket["handles_incomplete81"] = True
+        return
+    out = bucket.setdefault("handles81", dict(samples=0, first=first, low=low, high=high))
+    out.update(samples=out["samples"] + n, last=last, low=min(out["low"], low), high=max(out["high"], high))
+    if n < size:
+        bucket["handles_incomplete81"] = True
+
+
 class _Host:
     def __init__(self):
         dll = c.WinDLL("kernel32", winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+        self.handle_count = _try(_bind, dll, "GetProcessHandleCount", _HANDLE, c.POINTER(_DWORD))
         self.memory = _bind(dll, "GlobalMemoryStatusEx", c.POINTER(_Memory))
         self.performance = _try(_bind, dll, "K32GetPerformanceInfo", c.POINTER(_Performance), _DWORD)
         self.process = _try(_bind, dll, "K32GetProcessMemoryInfo", _HANDLE, c.POINTER(_Process), _DWORD)
+
+    def handles(self, handle):
+        value = _DWORD()
+        if self.handle_count and self.handle_count(handle, c.byref(value)):
+            return value.value
 
     def ram(self):
         info = _Memory(c.sizeof(_Memory))
@@ -230,6 +265,7 @@ def _values(proc, host, gpu, host_values=None):
 class _Watch:
     def __init__(self, proc, note, strict=False, guard=False):
         self.proc, self.note = proc, note
+        self.pal81 = pal_override81(os.environ) if hasattr(os, "environ") else None
         self.strict = strict
         self.guard = guard or strict
         self.verified = threading.Event()
@@ -252,6 +288,7 @@ class _Watch:
         self.window_count = self.window_pairs = 0
         self.window = [None] * len(_FIELDS)
         self.device_low = None
+        self.handle_window = []
 
     def phase(self, name):
         if name not in ("load", "ready", "prepare", "chat", "idle", "direct"):
@@ -281,6 +318,8 @@ class _Watch:
         line = (f"event={'memory_summary' if summary else 'memory'} "
                 f"unix_ms={time.time_ns() // 1_000_000} pid={self.proc.pid} "
                 f"adapter_pid={os.getpid()} phase={phase} samples={self.count} " + " ".join(fields))
+        if summary and self.pal81 is not None:
+            line += " pal_override81=" + self.pal81
         if summary and self.overlaps:
             line += f" phase_overlaps={self.overlaps}"
         if self.peak_since_ready is not None:
@@ -299,6 +338,10 @@ class _Watch:
         for i, (name, value) in enumerate(zip(_FIELDS, self.window)):
             if value is not None:
                 fields.append(("min_" if i < 2 else "max_") + name + "=" + str(value))
+        h = self.handle_window
+        if h:
+            fields.append(f"handle_samples81={len(h)} first_handles81={h[0]} last_handles81={h[-1]} "
+                          f"min_handles81={min(h)} max_handles81={max(h)}")
         if self.device_low is not None:
             fields.append(f"min_gpu_dedicated_mib={self.device_low}")
         try:
@@ -309,6 +352,7 @@ class _Watch:
         self.window_count = self.window_pairs = 0
         self.window = [None] * len(_FIELDS)
         self.device_low = None
+        self.handle_window = []
 
     @staticmethod
     def _accumulate(target, values):
@@ -321,13 +365,15 @@ class _Watch:
         if phase in ("ready", "prepare", "chat", "idle") and values[5] is not None:
             self.peak_since_ready = max(self.peak_since_ready or 0, values[5])
 
-    def record(self, phase, values, now):
+    def record(self, phase, values, now, handles=None):
         self._runtime_peak(phase, values)
         if self.guard:
             if phase != self.window_phase or now - self.window_start >= 15 or self.window_count >= 60:
                 self.flush_window()
                 self.window_phase, self.window_start = phase, now
             self.window_count += 1
+            if type(handles) is int and 0 <= handles < 2**32:
+                self.handle_window.append(handles)
             if values[4] is not None:
                 self.device_low = values[4] if self.device_low is None else min(self.device_low, values[4])
             self.window_pairs += int(values[4] is not None and values[5] is not None)
@@ -432,6 +478,11 @@ class _Watch:
                     # No current host/device pair; preserve the shared stop.
                     values = (*values[:4], None, values[5])
                 self.check(values, sampled_at)
+                # A child process count, not the adapter's own handles. Only
+                # after all stop decisions and never under the phase lock.
+                handles = None
+                if self.guard and host and not self.failed.is_set():
+                    handles = _try(lambda: host.handles(int(self.proc._handle)))
                 with self._publish:
                     if self.wake.is_set():
                         # Even A -> B -> A during a query is not a phase sample.
@@ -445,7 +496,7 @@ class _Watch:
                         if self.failed.is_set():
                             break
                         continue
-                    self.record(phase, values, time.monotonic())
+                    self.record(phase, values, time.monotonic(), handles)
                 if self.failed.is_set():
                     break
                 self.wake.wait(0.25 if self.guard else _PERIOD)

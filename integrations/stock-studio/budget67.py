@@ -234,6 +234,132 @@ def _flash_ple_overlap(fields):
         common + cached + fields["host_ple_prefetch_narrow_bytes"])
 
 
+def _dflash_workspace(vocab):
+    """Dflash2::Open allocations after upload. Excludes head2 and logits
+    already in persistent. Eight session lanes even for one active slot.
+    """
+    lanes, rows, width, ff, query, kv = 8, 8*8, 2560, 7680, 4096, 1024
+    # x/h/y, h16/hc16/a16, q/o16, successor/predecessor, anchor,
+    # k/v, g/u, convolution coefficients and selector hidden rows.
+    trunk = rows * (3*width*4 + (2*width + ff)*2 + query*6
+                    + (2*16*256 + 2*kv + 2*ff + 640 + 256)*4) + lanes*256*4
+    # Shortlist, table, split attention, TopK workspace/values/IDs, mask.
+    select = (rows*(3*64 + 1024 + (vocab+31)//32 + 2*16)
+              + lanes*32*32*8*(128+2) + width)*4
+    # 512 injection rows with five features. qa, qs, xs, xs16, c16, c
+    # and raw key and value arrays across all five layers.
+    features = 5*width
+    inject = 512*(features + (2*(features//32) + features//16)*4 + width*6 + 2*5*kv*4)
+    return trunk + select + inject
+
+
+def _flash_workspace(shape, native_context):
+    """Executor::CarveRowScratch and TakeBuffers, Windows narrow single rank.
+
+    Logical requests only. Leave format-dependent Q8 tiles, extra half
+    columns, routed maps, fused states, graph and verification buffers out.
+    """
+    rows = shape["prefill_narrow_rows"]
+    hc, hidden = 10240, 2560
+    # max_half_cols is at least 2560 from the router's FinishStack.
+    # XnHalfStride is at least hc. Exclude its optional pitch padding.
+    halves = rows * (hidden + 64 + hc + 640) * 2
+    # tokens, lo, hc_defer_w, router, ids, weights, shared gate/up/out.
+    extras = rows * (1 + 320 + 4 + 513 + 2*10 + 2*640 + hidden) * 4
+    # Stage aliases linear, attention and MoE. The linear part is already
+    # in the R2 subset. Mask width uses max(native, session), here native.
+    words = (native_context + 127) // 128
+    base = rows * (2*hc + 2*hidden) * 4
+    attention = rows * (5*6144 + 4*512 + 4*128 + 128 + words) * 4
+    experts = rows * 10 * (2*640 + hidden) * 4
+    scratch = max(shape["device_scratch_narrow_floor_bytes"], base + attention, base + experts)
+    # Lower branch of max(kVecBatch*stride, min(...)), exclusive of padding.
+    scores = min(5*1024*1024, 512*words*32) * 4
+    return (scratch + extras + halves + scores + shape["device_ple_copy_bytes"]
+            + shape["device_ple_history_shape_bytes"])
+
+
+def _flash_phases(fields, mode, shape, persistent, state, growth):
+    """Conditional coexisting subsets, never a measured peak or an admission.
+
+    GGUF order at 4da5cd87: Model::Load, DeviceModel::UploadShards,
+    Executor::Create, CreateRunner/PrepareForServing, PlaceNgramTable.
+    No allocation of a session is assumed before table placement.
+    """
+    result = {}
+
+    def record(side, phase, size):
+        result[f"{side}_{phase}_subset_bytes"] = size
+        limit = fields[f"reference_{side}_after_reserve_bytes"]
+        result[f"reference_{side}_{phase}_excess_bytes"] = max(0, size-limit)
+
+    # Target and optional MTP share a walk. All queued conversion sources
+    # survive through synchronization. DFlash2 and vision upload later.
+    conversion = sum(fields[key] for key in (
+        "device_expert_heap_if_dedicated_bytes", "device_target_dense_heap_bytes",
+        "device_ple_weights_heap_if_dedicated_bytes", "device_vocab_base_heap_bytes",
+        "device_target_conversion_source_heap_bytes"))
+    repack = max(fields["host_expert_repack_largest_bytes"], fields["host_embedding_repack_bytes"])
+    if mode == "mtp":
+        conversion += sum(fields[key] for key in (
+            "device_mtp_expert_heap_bytes", "device_mtp_dense_heap_bytes",
+            "device_q6_head_mtp_extra_heap_bytes", "device_mtp_conversion_source_heap_bytes"))
+        # SplitMtpProjection frees the combined tensor before nextn_head.
+        record("device", "mtp_split", conversion - fields["device_mtp_final_mixer_heap_bytes"]
+               + fields["device_mtp_combined_temporary_heap_bytes"])
+        head_repack = (fields["target_vocab_rows"] * 80 * 34
+                       if fields["device_q6_head_mtp_extra_heap_bytes"] else 0)
+        repack = max(repack, fields["host_mtp_expert_repack_largest_bytes"], head_repack)
+    record("device", "conversion", conversion)
+    workspace = _flash_workspace(shape, fields["target_context_length"])
+    if mode == "dflash2":
+        draft = _dflash_workspace(fields["target_vocab_rows"])
+        result["device_dflash2_workspace_request_bytes"] = draft
+        workspace += draft
+    result["device_workspace_subset_bytes"] = workspace
+    # DFlash2 feature buffers already belong to persistent in the R2 ledger.
+    ready = persistent + workspace
+    record("device", "vision_upload", ready + fields["device_vision_upload_staging_bytes"])
+    record("device", "ready", ready)
+    record("device", "prefill", ready + state)
+    record("device", "prefill_vision", ready + state + growth)
+    # CheckpointSlotBytes: one possible extra slot. MTP keeps at least
+    # one hidden row. Actual number of slots and allocator are unknown.
+    result["checkpoint_slot_floor_bytes"] = (
+        shape["device_gdn_shape_bytes"] + shape["device_ple_history_shape_bytes"]
+        + (2048*2560*2 if mode == "dflash2" else 10240*4))
+
+    cached = shape["ngram_host_cache_payload_bytes"] + shape["ngram_cache_tags_x64_bytes"]
+    # WeightUpload slots coexist with one synchronous CopyAsQ8_0 vector.
+    # Do not sum successive repacks, optional pack slots or mapped files.
+    record("host", "weight_upload", cached + shape["host_upload_slots_bytes"] + repack)
+    rows = shape["prefill_narrow_rows"]
+    # Pinned tokens, expert counts, draft token pair and at least one
+    # logit row. DFlash2 I/O outlives OpenDflash2. PLE mapping counted once.
+    common = (shape["host_ple_pinned_narrow_bytes"] + shape["host_gather_narrow_x64_bytes"]
+              + (rows + 512 + 2 + fields["target_vocab_rows"])*4
+              + fields.get("host_dflash2_pinned_io_bytes", 0))
+    record("host", "vision_upload", common + cached + fields["host_vision_upload_pinned_bytes"]
+           + fields["host_vision_patch_work_bytes"])
+    # PrefetchPle keeps tokens and decoded rows. A full-width next chunk
+    # is a sensitivity scenario. Neither idle vector capacity nor prompt
+    # cache occupancy is inferable from a directory.
+    # Dflash2::NewState also creates one pinned table for this session.
+    prefetch = (shape["host_ple_prefetch_narrow_bytes"] + rows*4
+                + fields.get("host_dflash2_table_bytes", 0))
+    record("host", "ready_disk", common + cached)
+    record("host", "prefill_disk", common + cached + prefetch)
+    if shape["ngram_promotion_row_range_ok"]:
+        resident = common + fields["ngram_encoded_bytes"]
+        record("host", "promotion", resident + cached)
+        record("host", "ready_resident", resident)
+        record("host", "prefill_resident", resident + prefetch)
+        # cache_rows_ = {} clears size but need not release vector capacity.
+        record("host", "prefill_resident_if_cache_kept",
+               resident + prefetch + shape["ngram_host_cache_payload_bytes"])
+    return result
+
+
 def _device_subset(fields, mode, context):
     """Sum a known subset of retained allocations at the given capacity.
 
@@ -268,6 +394,7 @@ def _device_subset(fields, mode, context):
     scratch = shape["device_scratch_narrow_floor_bytes"] + shape["device_ple_copy_bytes"]
     subset = persistent + state + scratch + shape["device_ple_history_shape_bytes"]
     growth = context * (2560*4 + 3*4) + 64
+    result.update(_flash_phases(fields, mode, shape, persistent, state, growth))
     result.update(device_persistent_subset_bytes=persistent,
                   device_capacity_state_subset_bytes=state,
                   device_ple_history_scratch_bytes=shape["device_ple_history_shape_bytes"],
@@ -301,6 +428,17 @@ def flash_scenarios(fields, mode):
                     row["status"] = "over_with_vision_growth"
                 else:
                     row["status"] = "partial_only"
+        # Keep status tied to the legacy R2 subtotal for existing readers.
+        # The revised status compares device phases only. Host alternatives
+        # (especially promotion) have independent excess counters.
+        row["phase_status"] = row["status"]
+        if "device_prefill_subset_bytes" in row:
+            if row["reference_device_prefill_excess_bytes"]:
+                row["phase_status"] = "over_reference"
+            elif row["reference_device_prefill_vision_excess_bytes"]:
+                row["phase_status"] = "over_with_vision_growth"
+            else:
+                row["phase_status"] = "partial_only"
         rows.append(row)
     return rows
 
@@ -336,6 +474,7 @@ def offline_fields(parts, context):
         # Never apply it to these illustrative shapes or to process peaks.
         fields.update(host_load_peak_bytes=None, device_load_peak_bytes=None,
                       host_prefill_peak_bytes=None, device_prefill_peak_bytes=None,
+                      host_idle_peak_bytes=None, device_idle_peak_bytes=None,
                       host_prompt_cache_bytes=None, ngram_resident=None,
                       device_weights_resident_bytes=None, managed_bytes=None,
                       native_count_error_bytes=None, plan_complete=0)

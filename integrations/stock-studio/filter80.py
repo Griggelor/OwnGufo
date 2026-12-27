@@ -1,4 +1,4 @@
-"""Validate G80's adjacent Nano pass and filter records for the 131k field profile.
+"""Validate G80/G81 adjacent Nano pass and filter records for the 131k field profile.
 
 Keep one pending pass and an interval for its request's possible cache prefix.
 Never retain log lines, prompts, arbitrary fields or user-controlled identifiers.
@@ -62,7 +62,7 @@ def _bounds(pass_data, v):
 
 
 def record(event, f, chat, counts, failed):
-    """Call on every native event inside the active G80 request."""
+    """Call on every native event inside the active G80/G81 request."""
     pending = chat.pop(PENDING, None)
     if pending is not None and event != "nano_filter80":
         failed.add("filter80_order")
@@ -199,9 +199,9 @@ def _position(row, buckets, rows, min_unfiltered_passes):
 
 
 def validate_run(run, mode):
-    """Validate persisted G80 filter evidence, without trusting the verdict."""
+    """Validate persisted G80/G81 filter evidence, without trusting the verdict."""
     try:
-        if type(mode) is not int or mode not in (0, 1) or _uint(run, "generation") != 80:
+        if type(mode) is not int or mode not in (0, 1) or _uint(run, "generation") not in (80, 81):
             return False
         requests = run["requests"]
         if not isinstance(requests, list) or not requests or _uint(run, "chats") != len(requests):

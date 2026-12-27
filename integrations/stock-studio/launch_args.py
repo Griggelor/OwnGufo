@@ -44,7 +44,7 @@ def schema(thinking_defaults, host):
     add("--port", integer, None, "an integer from 1 to 65535")
     add("--parallel -np", integer, 1, "one slot (1)")
     add("--ctx-size -c", integer, 0, "an integer from 0 to 262144")
-    for flag in ("--memory-check", "--strict-vram", "--direct", "--no-context-shift", "--no-mmproj-auto", "--spec-default",
+    for flag in ("--nano-trace", "--memory-check", "--strict-vram", "--direct", "--no-context-shift", "--no-mmproj-auto", "--spec-default",
                  "--jinja", "--memory-plan", "--gufo-native-loading", "--allow-flash-next",
                  "--mmap", "--no-mmap"):
         add(flag, bool)
@@ -176,6 +176,8 @@ def parse_launch(argv, *, thinking_defaults, host, note, require_model):
     errors = []
     options = schema(thinking_defaults, host)
     args, seen = scan(argv, options, errors)
+    if args.nano_trace and (args.direct or args.memory_check or args.memory_plan):
+        errors.append("--nano-trace needs a Studio Nano run.")
     if args.memory_check:
         args.strict_vram = True
         if args.memory_plan:

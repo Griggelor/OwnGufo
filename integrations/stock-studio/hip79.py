@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 import time
 
+import adapter_config as config
+
 DLL = "amdhip64_7.dll"
 DEFAULT = "gufo/" + DLL
 REFERENCE = "reference/" + DLL
@@ -18,7 +20,7 @@ PIN = "Adapter/runtime/hip71.sha256"
 ENGINE = "gufo/gufo.exe"
 ORDER = "ABBA"
 VERSIONS = {"A": "10.1", "B": "10.2"}
-REPORT = re.compile(r"Nano-G80-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
+REPORT = re.compile(r"Nano-G81-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
 # Startup (390 s), one response (120 s), idle (65 s), shutdown and reporting.
 SECONDS = 630
 
@@ -93,12 +95,14 @@ def _manifest(root):
     _require(not path.is_symlink() and path.stat().st_size <= 16 << 20, "manifest")
     info = json.loads(path.read_bytes(), object_pairs_hook=_unique)
     files = info["sha256"]
-    _require(info["adapter"] == "G80" and info["native_generation"] == 80 and isinstance(files, dict),
+    _require(info["adapter"] == "G81" and type(info["native_generation"]) is int
+             and info["native_generation"] == 81 and isinstance(files, dict),
              "generation")
     _require(files[ENGINE] == info["engine_exe_sha256"] and files[DEFAULT] == info["hip_runtime_sha256"]
              and files[REFERENCE] == info["hip_reference_sha256"] and files[DEFAULT] != files[REFERENCE],
              "binding")
-    _require({PIN, "Adapter/runtime/probe70.py", "Adapter/runtime/python.exe",
+    _require({PIN, "Adapter/runtime/native81.index", "Adapter/runtime/native68.sha256",
+              "Adapter/runtime/adapter_config.py", "Adapter/runtime/probe70.py", "Adapter/runtime/python.exe",
               "Adapter/llama-server.exe", "Adapter/runtime/hip79.py"} <= files.keys(), "incomplete_package")
     seen = set()
     for name, digest in files.items():
@@ -110,6 +114,10 @@ def _manifest(root):
                          for part in name.split("/")), "package_path")
         seen.add(name.casefold())
         _require(re.fullmatch("[a-f0-9]{64}", digest), "digest")
+    # Check the on-disk generation using the same marker index, engine hash
+    # and HIP pin as the regular adapter, before starting either variant.
+    _require(config.identity(config.engine_home(root / "Adapter")) == (config.NATIVE81, files[ENGINE]),
+             "engine_identity")
     return files
 
 
@@ -163,6 +171,7 @@ def _diagnosis(data):
 
 def _short(folder, model):
     import pairs72
+    import probe70
     from win_guard import child
 
     adapter = folder / "Adapter"
@@ -171,7 +180,11 @@ def _short(folder, model):
     _require(not any(REPORT.fullmatch(p.name) for p in adapter.iterdir()), "old_report")
     # Use the same kill-on-close Windows job as the adapter. A timeout must also
     # stop descendants before the temporary runtime files are removed.
-    with child(argv, cwd=adapter) as proc:
+    # The outer probe gets no field controls or inherited credentials.
+    # probe70 creates its own authenticated environment for the inner run.
+    env = probe70.field_env("")
+    del env["LLAMA_API_KEY"], env["OWNGUFO_FIELD_TEST"]
+    with child(argv, env=env, cwd=adapter) as proc:
         code = proc.wait(timeout=SECONDS)
     reports = [p for p in adapter.iterdir() if REPORT.fullmatch(p.name)]
     _require(len(reports) == 1, "report_count")
@@ -214,10 +227,17 @@ def _extract(data, engine, expected, variant, model_stat):
     import pairs72
     import probe70
 
-    _require(data["verdict"] == "pass" and data["reasons"] == [] and data["generation"] == 80
+    _require(data["verdict"] == "pass" and data["reasons"] == [] and type(data["generation"]) is int
+             and data["generation"] == 81 and data.get("adapter_revision") == config.ADAPTER_REVISION
              and data["plus"] is False and data["chats"] == 1 and len(data["requests"]) == 1
              and data["capacity_check"] is True and data["hip_runtime_verified"] is True
              and data["idle_ms"] >= 60000 and not data.get("wide_attempts", {}).get("failed"), "short_probe")
+
+    def active(value):
+        return type(value) is int and value == 1
+
+    _require(active(data.get("fast81")) and active(data.get("filter80", {}).get("enabled"))
+             and ("q8_dispatch80" not in data or active(data["q8_dispatch80"].get("split"))), "control_mode")
     probe70.check_growth(data)
     info, row, load = data["run_info"], data["requests"][0], data["load"]
     _require(data.get("loaded_hip_sha256") == expected, "loaded_module")
@@ -258,7 +278,9 @@ def _extract(data, engine, expected, variant, model_stat):
              and max(values["prefill_ms"], values["decode_ms"]) <= client + .001001
              and values["load_ms"] + idle + client <= end - start + 34, "timing")
     _require(re.fullmatch(r"[a-f0-9]{64}", data.get("copy_digest","")), "answer_digest")
-    return dict(variant=variant, copy_digest=data["copy_digest"], loaded_hip_sha256=expected, power=info["scheme"], id=info["id"],
+    return dict(variant=variant, fast81=data["fast81"], filter_enabled=data["filter80"]["enabled"],
+                q8_split=data.get("q8_dispatch80", {}).get("split"), copy_digest=data["copy_digest"],
+                loaded_hip_sha256=expected, power=info["scheme"], id=info["id"],
                 start_ms=start, end_ms=end, prompt_tokens=row["prompt_tokens"], generated_tokens=row["generated_tokens"],
                 draft_limit=number(load["draft_limit"], 1, integer=True), metrics=values, **drafts)
 
@@ -275,10 +297,11 @@ def series(root, model, model_stat):
     import driver79
     from smoke71 import Stop
 
-    path = root / "Adapter" / (time.strftime("Nano-G80-ROCm-%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json")
+    path = root / "Adapter" / (time.strftime("Nano-G81-ROCm-%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json")
     path.touch(exist_ok=False)
     runs = []
-    summary = dict(verdict="incomplete", order=ORDER, hip=VERSIONS, runs=runs, stage="manifest",
+    summary = dict(verdict="incomplete", generation=81, adapter_revision=config.ADAPTER_REVISION,
+                   order=ORDER, hip=VERSIONS, runs=runs, stage="manifest",
                    clocks_verified=False)
     pairs72.replace_report(path, summary)
     try:
@@ -290,7 +313,7 @@ def series(root, model, model_stat):
             print(f"Nano ROCm {i}/4: HIP {VERSIONS[variant]}", flush=True)
             summary.update(stage="copy", attempt=i)
             pairs72.replace_report(path, summary)
-            with tempfile.TemporaryDirectory(prefix="G80-") as temp:
+            with tempfile.TemporaryDirectory(prefix="G81-") as temp:
                 folder = Path(temp)
                 expected = _copy(root, folder, files, variant)
                 summary.update(stage="short_probe")

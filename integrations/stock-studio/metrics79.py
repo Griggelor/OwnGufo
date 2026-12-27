@@ -23,6 +23,132 @@ def _number(f, key):
     return int(raw)
 
 
+# G81 stores bounded counts per existing source/width/depth/branch bucket.
+# There is no per-token state, token ID, text or logit in this report.
+HOST81 = ("probe81", "skip81", "greedy81", "guided81", "possible81")
+
+
+def _read81(f, counters, source, depth):
+    if counters.get("generation") != 81:
+        if any(k in f for k in ("fast81", *HOST81)):
+            raise ValueError("wrong engine generation")
+        return None
+    fast, probe, skip, greedy, guided, possible = (_number(f, k) for k in ("fast81", *HOST81))
+    if (fast > 1 or probe > fast or skip > fast or greedy + guided > 1
+            or (greedy or guided or skip) and (source != "tree" or depth == 0)
+            or possible > greedy * min(2, max(0, depth - 1))
+            or counters.get("fast81", fast) != fast):
+        raise ValueError("host verification")
+    return dict(fast81=fast, probe81=probe, skip81=skip, greedy81=greedy, guided81=guided, possible81=possible)
+
+
+def handoff81(row):
+    """Rebuild counters from measured groups. Missing evidence is never a zero."""
+    try:
+        return _validated_handoff81(row)
+    except (AttributeError, TypeError, ValueError, KeyError, OverflowError):
+        return None
+
+
+def _validated_handoff81(row):
+    costs = row.get("verify_costs")
+    if not isinstance(costs, dict) or not costs or not _coverage(row, costs):
+        return None
+    if any(type(row.get("draft_" + k)) is not int for k in ("rounds", "proposed", "accepted")):
+        return None
+    if any(type(d.get(k)) is not int for d in row["draft_sources"].values()
+           for k in ("rounds", "proposed", "accepted", "us")):
+        return None
+    out = dict(rounds=0, head_calls=0, greedy_rounds=0, greedy_calls=0,
+               guided_rounds=0, guided_calls=0, coupled_rounds=0, coupled_calls=0,
+               skipped_syncs=0, probes=0, eligible_handoffs=0)
+    for key, v in costs.items():
+        match = re.fullmatch(r"(tree|mtp|guided|lookup)_r([1-8])_d([0-7])_m([0-2])", key)
+        if not match or not isinstance(v, dict):
+            return None
+        source, width, depth, branch = match.groups()
+        depth = int(depth)
+        fields = [v.get(k) for k in ("rounds", "fast81", *HOST81)]
+        if any(type(n) is not int or not 0 <= n < 2**64 for n in fields):
+            return None
+        rounds, mode, probe, skip, greedy, guided, possible = fields
+        for name in ("accepted", "proposed", "direct", "inline_ids", *TIMES,
+                     "proposing_rounds", "proposing_us"):
+            val = v.get(name, 0) if name.startswith("proposing_") else v.get(name)
+            if type(val) is not int or not 0 <= val < 2**64:
+                return None
+        proposing = v.get("proposing_rounds", 0)
+        if (not rounds or mode > 1 or proposing > rounds
+                or not proposing <= v["proposed"] <= 7 * proposing or v["accepted"] > v["proposed"]
+                or v.get("proposing_us", 0) > v["round_us"]
+                or v["wait_us"] > v["draft_us"] or v["draft_us"] + v["verify_us"] > v["round_us"]
+                or v["inline_ids"] > rounds or v["direct"] > depth * rounds
+                or source == "tree" and (v["direct"] or v["proposed"] != rounds * (2 if int(branch) else int(width)-1))
+                or mode != out.setdefault("mode", mode)
+                or probe > rounds*mode or skip > rounds*mode or greedy + guided > rounds
+                or (greedy or guided or skip) and (source != "tree" or not depth)
+                or possible > greedy * min(2, max(0, depth-1))
+                or branch != "0" and (source != "tree" or width != "4" or depth < 2)):
+            return None
+        out["rounds"] += rounds
+        out["head_calls"] += depth * rounds
+        out["greedy_rounds"] += greedy
+        out["greedy_calls"] += depth * greedy
+        out["guided_rounds"] += guided
+        out["guided_calls"] += depth * guided
+        if source == "tree" and depth:
+            out["coupled_rounds"] += rounds-greedy-guided
+            out["coupled_calls"] += depth*(rounds-greedy-guided)
+        out["skipped_syncs"] += skip
+        out["probes"] += probe
+        out["eligible_handoffs"] += possible
+    if any(n >= 2**64 for n in out.values()):
+        return None
+    out["eligible_pct_of_greedy_calls"] = (
+        round(out["eligible_handoffs"] * 100 / out["greedy_calls"], 3) if out["greedy_calls"] else None)
+    return out
+
+
+def time_budget81(row, http, mode):
+    """Same-work break-even on the verified cold image request only.
+
+    Tree waits include GPU execution. Summing them gives a deliberately
+    optimistic comparison, never a forecast of the price of synchronization.
+    """
+    obs = handoff81(row)
+    if obs is None or obs["mode"] != mode or type(mode) is not int or mode != 1:
+        return None
+    for phase, tokens in (("prefill", "prefill_tokens"), ("decode", "generated_tokens")):
+        ms, tps = http.get(phase + "_ms"), http.get(phase + "_tps")
+        if (any(type(x) not in (float, int) or not 0 < x <= 1e15 for x in (ms, tps))
+                or type(row.get(tokens)) is not int or http.get(tokens) != row[tokens]
+                or abs(ms - row[tokens]*1000/tps) > .000501):
+            return None
+    waits = sum(g["wait_us"] for k, g in row["verify_costs"].items() if k.startswith("tree_"))
+    n = obs["eligible_handoffs"]
+    # Count only adjacent heads, never a transition across two verification
+    # rounds. This includes constrained or data-dependent positions. It is
+    # a structural ceiling, not evidence that a device may skip the host.
+    inner = {route: obs[route+"_calls"] - obs[route+"_rounds"]
+             for route in ("guided", "coupled", "greedy")}
+    result = dict(inner_transitions_upper_bound=inner,
+                  eligible_handoffs=n, handoff_scope="greedy_only" if obs["greedy_calls"] else "no_greedy_calls",
+                  greedy_calls=obs["greedy_calls"],
+                  guided_calls=obs["guided_calls"], coupled_calls=obs["coupled_calls"],
+                  skipped_syncs=obs["skipped_syncs"], tree_wait_including_gpu_us=waits,
+                  prefill_ms=http["prefill_ms"], decode_ms=http["decode_ms"], targets={})
+    for pp, tg in ((2500, 100), (3000, 130)):
+        need = max(0., http["decode_ms"] - 1000*row["generated_tokens"]/tg)
+        result["targets"][f"{pp}_{tg}"] = dict(
+            prefill_ms_to_save=round(max(0., http["prefill_ms"] - 1000*row["prefill_tokens"]/pp), 3),
+            decode_ms_to_save=round(need, 3),
+            required_us_per_handoff_if_only_change=round(1000*need/n, 2) if n else None,
+            required_us_if_every_guided_transition_saved=(
+                round(1000*need/inner["guided"], 2) if inner["guided"] else None),
+            exceeds_all_recorded_tree_wait=need*1000 > waits + 1)
+    return result
+
+
 def record(event, f, chat, counters, failed):
     if event == "nano_index79":
         try:
@@ -51,11 +177,18 @@ def record(event, f, chat, counters, failed):
                 or source == "tree" and (v["direct"] or
                     v["proposed"] != (2 if v["mode"] else v["rows"] - 1))):
             raise ValueError
+        host = _read81(f, counters, source, v["depth"])
         # Depth counts actual head calls. Proposal length can be shortened by
         # the planner and is not a substitute for the target dispatch width.
         key = f"{source}_r{v['rows']}_d{v['depth']}_m{v['mode']}"
         for scope in (chat, counters):
             group = scope.setdefault("verify_costs", {}).setdefault(key, {})
+            if host is not None:
+                scope["fast81"] = group["fast81"] = host["fast81"]
+                for field in HOST81:
+                    group[field] = group.get(field, 0) + host[field]
+                    if group[field] >= 2**64:
+                        raise ValueError
             for field in ("proposed", "accepted", *TIMES, "direct", "inline_ids", "rounds"):
                 total = group.get(field, 0) + (1 if field == "rounds" else v[field])
                 if total >= 2**64:
@@ -163,6 +296,8 @@ def summarize(report):
                                   reference_rounds=nbase)
         out.append(dict(request=i, prompt=row.get("prompt_tokens"), fresh=row.get("prefill_tokens"),
                         status=status, cells=cells))
-        if status == "matched" and report.get("generation") == 80:
+        if status == "matched" and report.get("generation") in (80, 81):
             out[-1]["planner80"] = _planner(costs, nbase, anchor)
+            if report.get("generation") == 81:
+                out[-1]["host81"] = handoff81(row)
     return out

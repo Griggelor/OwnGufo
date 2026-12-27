@@ -1,4 +1,4 @@
-"""Independent G80 filter evidence, including missing pairs and bad group geometry."""
+"""Independent G80/G81 filter evidence, including missing pairs and bad group geometry."""
 from copy import deepcopy
 import json
 import unittest
@@ -34,6 +34,16 @@ def replay(events, row=None, counts=None):
 
 
 class FilterEvidence(unittest.TestCase):
+    def test_archived_cache_diagnostics(self):
+        import cache73
+        from test_switch_cache73 import fixture
+        for generation in (73, 79, 80, 81):
+            report = dict(fixture(), generation=generation)
+            self.assertEqual(cache73.summarize_switch(report)["status"], "observed")
+        for generation in (81.0, "81", 82):
+            report = dict(fixture(), generation=generation)
+            self.assertEqual(cache73.summarize_switch(report)["status"], "inconsistent")
+
     def test_sums_and_privacy(self):
         counts, row = {}, dict(cached_tokens=49152, prefill_tokens=1026)
         records = pair() + pair()
@@ -138,6 +148,11 @@ class FilterEvidence(unittest.TestCase):
         self.assertEqual(report["filter80"]["overflows"], 1)
         self.assertTrue(filter80.validate_run(report, 1))
         self.assertFalse(filter80.validate_run(report, 0))
+        for mode in (0, 1):
+            # A host control still has valid filter and cache diagnostics.
+            self.assertTrue(filter80.validate_run(dict(report, generation=81, fast81=mode), 1))
+        for bad in (79, 81.0, "81", 82):
+            self.assertFalse(filter80.validate_run(dict(report, generation=bad), 1))
         single = deepcopy(report)
         for scope in (single, *single["requests"]):
             f = scope["filter80"]

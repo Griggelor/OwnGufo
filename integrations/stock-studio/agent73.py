@@ -1,4 +1,5 @@
 """One fixed, opt-in long Nano image and tool conversation."""
+import hashlib
 import json
 import time
 
@@ -42,7 +43,10 @@ def _first(count, send, result, stage, tools):
     long73.record_usage(data, 0, result, LIMITS[0])
     if data["usage"]["completion_tokens"] <= 64:
         raise Stop("output_length")
-    result.update(answers_verified=1, vision_answer=True, codes_verified=len(CODES))
+    # Only the fully verified public first answer. A tool call ID and the
+    # fresh write receipt are private to the fixture and would vary by run.
+    result.update(answers_verified=1, vision_answer=True, codes_verified=len(CODES),
+                  cold_image_answer_digest=hashlib.sha256(value.encode("ascii")).hexdigest())
     return json.loads(initial)["messages"] + [dict(role="assistant", content=value)]
 
 

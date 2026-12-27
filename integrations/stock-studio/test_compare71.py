@@ -17,7 +17,7 @@ import bridge
 import compare71 as compare
 import memory_watch
 import probe70 as probe
-from test_field70 import run80
+from test_field70 import run81
 from test_evidence73 import DRAFTS, prefill80 as prefill
 from test_probe70 import free_port
 
@@ -50,7 +50,7 @@ def serve(port, scenario):
     context = int(sys.argv[5])
     assert context in (8192, 131072)
     assert sys.argv[4:] == ["-c", str(context), "--cache-ram-mib", "0"]
-    for line in run80():
+    for line in run81():
         if context == 131072:
             line = line.replace("context=8192", "context=131072").replace("context_tokens=8192", "context_tokens=131072")
         if "event=adapter_input" in line:
@@ -142,6 +142,10 @@ def serve(port, scenario):
                 print(prefill(369, pos=5632))
                 print("event=nano_wait final_us=7")
                 for i in range(80):
+                    depth = 1 + (i < 48)
+                    print(f"event=nano_cost79 source=mtp proposed={depth} accepted={int(i<60)} rows={depth+1} "
+                          f"depth={depth} draft_us=20 wait_us=10 verify_us=60 round_us=100 mode=0 "
+                          f"direct={depth} inline_ids=1 fast81=1 probe81=0 skip81=0 greedy81=0 guided81=0 possible81=0")
                     print(f"event=nano_drafts source=mtp proposed={1+(i<48)} accepted={int(i<60)} us=100 expanded=0")
                 sample("chat", 100750)
                 clock.ms = 101000
@@ -206,7 +210,7 @@ def serve(port, scenario):
         assert input() == "field-stop"
         adapter.drain_post()
         assert native.sent and (not cancellation or native.recovered)
-        print("G80 event=field_stopped")
+        print("G81 event=field_stopped")
         watch.flush_window()
         clock.ms = 166002
         watch.emit("idle", watch.extrema, summary=True)
@@ -302,7 +306,7 @@ class Comparison(unittest.TestCase):
             r = probe.run(cmd, Path(__file__).resolve().parent, port,
                           idle=.1, prefill_cancel=True, context=8192)
         self.assertEqual(r["verdict"], "pass", r)
-        self.assertEqual((r["generation"], r["context"], r["chats"], r["generated_tokens"]), (80, 8192, 2, 1))
+        self.assertEqual((r["generation"], r["context"], r["chats"], r["generated_tokens"]), (81, 8192, 2, 1))
         counts = r["cancel_calibration"]["counts"]
         self.assertEqual(counts[-1], 6001)
         self.assertEqual((r["calibration_requests"], r["count_completions"]), (len(counts), len(counts)+2))

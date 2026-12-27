@@ -9,7 +9,7 @@ import time
 
 import pairs72
 import thinking80
-from adapter_config import NATIVE80
+from adapter_config import ADAPTER_REVISION, NATIVE81
 from smoke71 import Stop
 
 PROFILE = "gufo-qwen4-q4"
@@ -34,8 +34,12 @@ class Evidence:
         pairs = re.findall(r"(?:^|\s)(\w+)=(\S*)", line)
         f = dict(pairs)
         event = f.get("event")
-        if line.startswith("G80 engine="):
-            if ("identity" in self.seen or f.get("engine") != NATIVE80 or f.get("profile") != PROFILE or
+        if sum(k == "event" for k, _ in pairs) > 1:
+            raise Stop("qwen_duplicate")
+        if re.match(r"^G[0-9]+\s", line) and not line.startswith("G81 "):
+            raise Stop("qwen_identity")
+        if line.startswith("G81 engine="):
+            if (len(f) != len(pairs) or "identity" in self.seen or f.get("engine") != NATIVE81 or f.get("profile") != PROFILE or
                     f.get("sha256") != self.report.get("engine","")[:16] or
                     f.get("draft") != self.report.get("draft","") + "," or f.get("context") != "8192"):
                 raise Stop("qwen_identity")
@@ -75,9 +79,13 @@ class Evidence:
         if event == "hip_module":
             if f.get("status") != "verified" or not re.fullmatch("[a-f0-9]{64}",f.get("sha256","")):
                 raise Stop("qwen_runtime")
+            if f["sha256"] != self.report.get("hip_runtime_sha256"):
+                raise Stop("qwen_runtime")
             self.report["loaded_hip_sha256"] = f["sha256"]
         if event == "adapter_input" and f.get("route") == "v1_responses":
             self.calls += 1
+        if event == "memory" and len(f) != len(pairs):
+            raise Stop("qwen_duplicate")
         if event == "memory" and f.get("phase") == "ready" and not self.ready.is_set():
             self.report["initial_shared_mib"] = _number(f, "gpu_shared_mib")
             self.ready.set()
@@ -87,7 +95,8 @@ class Evidence:
                 "max_gpu_shared_mib","max_gpu_dedicated_mib")}
             sample = self.report["memory"]
             if (min(sample["min_ram_free_mib"], sample["min_commit_free_mib"]) < 8192
-                    or sample["max_gpu_shared_mib"] >= 4096 or sample["samples"] < 2):
+                    or not sample["max_gpu_dedicated_mib"] or sample["max_gpu_shared_mib"] >= 4096
+                    or sample["samples"] < 2):
                 raise Stop("qwen_memory")
         if self.ready.is_set() and event in ("memory", "memory_summary"):
             peak = _number(f, "peak_since_ready_mib")
@@ -196,14 +205,32 @@ def launch(api, model, digest):
         port = sock.getsockname()[1]
     argv = [api.ADAPTER/"llama-server.exe", "-m", first, "--port", str(port),
             "-c","8192","--parallel","1","--strict-vram","--cache-ram-mib","0","--reasoning","on"]
-    path = api.ADAPTER/(time.strftime("Qwen4-G80-Budget-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
-    report = dict(verdict="incomplete", generation=80, profile=PROFILE, draft=parts.mode,
+
+    def binding():
+        # Check both before launch and after measurement. Never combine an
+        # earlier engine digest with a replaced runtime or its new pin.
+        try:
+            if api.config.identity(api.config.engine_home(api.ADAPTER)) != (NATIVE81, digest):
+                raise Stop("qwen_identity")
+            pin = (api.ADAPTER / "runtime" / "hip71.sha256").read_text(encoding="ascii").strip()
+        except (OSError, ValueError):
+            raise Stop("qwen_identity") from None
+        if not re.fullmatch("[a-f0-9]{64}", pin):
+            raise Stop("qwen_runtime")
+        return pin
+
+    path = api.ADAPTER/(time.strftime("Qwen4-G81-Budget-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
+    report = dict(verdict="incomplete", generation=81, adapter_revision=ADAPTER_REVISION,
+                  profile=PROFILE, draft=parts.mode,
                   model_stat=pairs72.model_stat(parts), engine=digest, experiment={})
     path.touch(exist_ok=False)
     pairs72.replace_report(path, report)
     print("Qwen4 Budget", path.name, flush=True)
     try:
+        report["hip_runtime_sha256"] = binding()
         run(api, argv, port, report)
+        if binding() != report["hip_runtime_sha256"]:
+            raise Stop("qwen_runtime")
         if pairs72.model_stat(api.resolve(str(first),studio=True)) != report["model_stat"]:
             raise Stop("model_changed")
         report.update(verdict="pass")

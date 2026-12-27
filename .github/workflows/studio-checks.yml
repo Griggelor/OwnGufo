@@ -80,8 +80,19 @@ jobs:
       - run: python3 -B integrations/stock-studio/checks/prefill80_test.py clean-g73
       - run: python3 -B integrations/stock-studio/checks/candidate80_test.py clean-g73
       - run: python3 -B integrations/stock-studio/checks/epilogue80_test.py clean-g73
-      - name: Apply exact G80 overlay and exercise text launch failures
+      - name: G81 exact host changes, sanitizer and operator parity
+        env:
+          ASAN_OPTIONS: detect_leaks=0
         run: |
-          python3 -B integrations/stock-studio/native80/apply.py clean-g73
+          python3 -B integrations/stock-studio/checks/native81_test.py clean-g73
+          python3 -B integrations/stock-studio/checks/lookup81_test.py clean-g73 --sanitize
+          python3 -B integrations/stock-studio/checks/settle81_test.py clean-g73 --sanitize
+          python3 -B integrations/stock-studio/checks/guided81_test.py clean-g73 --sanitize
+          python3 -B integrations/stock-studio/checks/gap81_test.py clean-g73 --sanitize
+          python3 -B integrations/stock-studio/lab81/prefill.py clean-g73
+          python3 -I -B integrations/stock-studio/lab81/flash_fixture.py | cmp - integrations/stock-studio/lab81/flash_fixture.csv
+      - name: Apply exact G81 overlay and exercise text launch failures
+        run: |
+          python3 -B integrations/stock-studio/native81/apply.py clean-g73
           cd clean-g73
           cargo test --locked -p gufo-text-launch

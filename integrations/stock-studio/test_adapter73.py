@@ -1,9 +1,11 @@
-"""Model-free G73 identity, archive assembly, marker and pin validation."""
+"""Model-free G73–G81 identity, archive assembly, marker and pin validation."""
 from contextlib import redirect_stdout
 import hashlib
 from io import StringIO
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -96,7 +98,7 @@ class Assembly73(unittest.TestCase):
         (rt.parent / "diagnose.py").write_bytes((src / "checks/field64.py").read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
-        info = dict(adapter="G80", engine=None, runtime_sha256=package.PY_SHA,
+        info = dict(adapter="G81", engine=None, runtime_sha256=package.PY_SHA,
                     sha256=package.hashes(stage), source=self.source)
         with ZipFile(self.adapter, "x") as z:
             z.writestr("manifest.json", json.dumps(info))
@@ -221,6 +223,16 @@ class Assembly79(Assembly73):
 class Assembly80(Assembly79):
     generation = 80
 
+    def test_cannot_relabel_g80_as_g81(self):
+        with self.assertRaisesRegex(ValueError, "Wrong generation"):
+            package.stage_engine(self.engine, self.root / "wrong", self.pin["sha256"], 81)
+        self.assemble()
+        rt = self.dist / "Adapter/runtime"
+        (rt / "native80.index").rename(rt / "native81.index")
+        with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
+            with self.assertRaisesRegex(ValueError, "Invalid G81 engine index"):
+                cfg.identity(self.dist / "gufo")
+
     def test_strict_g79_downgrade_and_corrupt_index(self):
         self.assemble()
         rt = self.dist / "Adapter/runtime"
@@ -239,3 +251,179 @@ class Assembly80(Assembly79):
                 cfg.identity(home)
             with self.assertRaisesRegex(ValueError, "Wrong generation"):
                 package.stage_engine(self.engine, self.root / "wrong", self.pin["sha256"], 79)
+
+
+class Assembly81(Assembly79):
+    generation = 81
+
+    def test_strict_g80_downgrade(self):
+        self.assemble()
+        rt = self.dist / "Adapter/runtime"
+        home = self.dist / "gufo"
+        exe = (home / "gufo.exe").read_bytes()
+        self.assertEqual(cfg.NATIVE81, "OwnGufo-G81-4da5cd87")
+        self.assertIn(cfg.NATIVE81, cfg.CAPACITY)
+        self.assertIn(cfg.NATIVE81, cfg.PINNED)
+        self.assertEqual(cfg.ADAPTER_REVISION, "G81")
+        self.assertEqual(set(cfg.WAVE81), {b"OWNGUFO_BASE81", b"fast81=", b"possible81=", b"skip81=", b"probe81=", b"guided81="})
+        index = rt / "native81.index"
+        with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
+            for marker in cfg.STRICT81:
+                with self.subTest(marker=marker):
+                    damaged = exe.replace(marker, b"?" * len(marker))
+                    with self.assertRaisesRegex(ValueError, "Incomplete G81"):
+                        cfg.marker_offsets(damaged, 81)
+                    # Preserve every offset and update the pin. The indexed
+                    # runtime itself must reject the missing marker.
+                    (home / "gufo.exe").write_bytes(damaged)
+                    (rt / "native68.sha256").write_text(sha(damaged))
+                    with self.assertRaisesRegex(ValueError, "Invalid G81 engine index"):
+                        cfg.identity(home)
+            (home / "gufo.exe").write_bytes(exe)
+            (rt / "native68.sha256").write_text(sha(exe))
+            index.write_text(cfg.marker_offsets(exe, 80))
+            with self.assertRaisesRegex(ValueError, "Invalid G81 engine index"):
+                cfg.identity(home)
+            index.rename(rt / "native80.index")
+            with self.assertRaisesRegex(ValueError, "G80 engine index conflicts"):
+                cfg.identity(home)
+        with self.assertRaisesRegex(ValueError, "Wrong generation"):
+            package.stage_engine(self.engine, self.root / "wrong", self.pin["sha256"], 80)
+
+    def test_exe_runtime_and_index_are_jointly_required(self):
+        self.assemble()
+        rt = self.dist / "Adapter/runtime"
+        home = self.dist / "gufo"
+        with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
+            index = rt / "native81.index"
+            for path in (home / "gufo.exe", rt / "native68.sha256", home / "amdhip64_7.dll",
+                         rt / "hip71.sha256", index):
+                with self.subTest(path=path.name):
+                    saved = path.read_bytes()
+                    path.write_bytes(saved + b"x")
+                    with self.assertRaises(ValueError):
+                        cfg.identity(home)
+                    path.write_bytes(saved)
+            (rt / "native80.index").write_text(cfg.marker_offsets((home / "gufo.exe").read_bytes(), 80))
+            with self.assertRaisesRegex(ValueError, "conflict"):
+                cfg.identity(home)
+            (rt / "native80.index").unlink()
+            self.assertEqual(cfg.identity(home), (cfg.NATIVE81, self.pin["exe_sha256"]))
+
+    def test_generation_is_an_integer(self):
+        with patch.dict(self.pin, generation=81.0), self.assertRaisesRegex(ValueError, "Unverified G81"):
+            self.assemble()
+        self.assertFalse(self.full.exists())
+
+    def test_stale_index_and_old_adapter_cannot_enter_assembly(self):
+        for kind in ("index", "adapter"):
+            self.dist = self.root / ("bad-" + kind)
+            source = self.root / ("bad-" + kind + ".zip")
+            with ZipFile(self.adapter) as z, ZipFile(source, "x") as new:
+                info = json.loads(z.read("manifest.json"))
+                for name in info["sha256"]:
+                    new.writestr(name, z.read(name))
+                if kind == "index":
+                    key = "Adapter/runtime/native80.index"
+                    new.writestr(key, b"obsolete")
+                    info["sha256"][key] = sha(b"obsolete")
+                else:
+                    info["adapter"] = "G80"
+                new.writestr("manifest.json", json.dumps(info))
+            reason = "Stale native index" if kind == "index" else "Bad adapter manifest"
+            with patch.object(self, "adapter", source), self.assertRaisesRegex(ValueError, reason):
+                self.assemble()
+            self.assertFalse(self.full.exists())
+
+    def test_archive_rejects_stale_index_even_with_matching_manifest(self):
+        from checks.archive73 import audit
+        self.assemble()
+        stale = self.root / "mixed.zip"
+        with ZipFile(self.full) as z, ZipFile(stale, "x") as new:
+            info = json.loads(z.read("manifest.json"))
+            for name in z.namelist():
+                if name != "manifest.json":
+                    new.writestr(name, z.read(name))
+            old = "Adapter/runtime/native80.index"
+            offsets = cfg.marker_offsets(z.read("gufo/gufo.exe"), 80).encode("ascii")
+            new.writestr(old, offsets)
+            info["sha256"][old] = sha(offsets)
+            new.writestr("manifest.json", json.dumps(info))
+        with self.assertRaisesRegex(ValueError, "index"):
+            audit(stale, self.engine, self.source, self.pin)
+
+    def test_archive_rejects_truncated_generation(self):
+        from checks.archive73 import audit
+        self.assemble()
+        stale = self.root / "truncated.zip"
+        with ZipFile(self.full) as z, ZipFile(stale, "x") as new:
+            info = json.loads(z.read("manifest.json"))
+            info["native_generation"] = 80
+            del info["sha256"]["Adapter/runtime/native81.index"]
+            for name in info["sha256"]:
+                new.writestr(name, z.read(name))
+            old = "Adapter/runtime/native80.index"
+            offsets = cfg.marker_offsets(z.read("gufo/gufo.exe"), 80).encode("ascii")
+            new.writestr(old, offsets)
+            info["sha256"][old] = sha(offsets)
+            new.writestr("manifest.json", json.dumps(info))
+        with self.assertRaisesRegex(ValueError, "generation"):
+            audit(stale, self.engine, self.source, dict(self.pin, generation=80))
+
+    def test_isolated_host_trial_gate(self):
+        # Use the packaged modules and pins from a foreign working directory.
+        # Substitute only Win32 availability and the dialog. No engine starts.
+        probe = r"""
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+from unittest.mock import patch
+
+runtime = Path(sys.argv[1])
+generation = int(sys.argv[2])
+sys.path.insert(0, str(runtime))
+import bridge
+import probe70 as p
+from smoke71 import Stop
+
+assert Path(p.__file__).parent == runtime
+with redirect_stdout(StringIO()) as out:
+    assert bridge.main(["--version"], p.ADAPTER.parent / "gufo") == 0
+assert "Gufo Studio G81," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
+p.os = SimpleNamespace(name="nt")
+with patch.object(p, "select_model") as dialog, patch.object(p, "filter_trial") as trial:
+    sys.argv = ["probe70.py", "--host-trial", "--check-install"]
+    if generation == 81:
+        with redirect_stdout(StringIO()) as out:
+            assert p.main() == 0
+        assert out.getvalue().strip() == "G81 install OK"
+        dialog.assert_called_once_with(check=True)
+        sys.argv.pop()
+        with patch("builtins.input", return_value="nein"), redirect_stdout(StringIO()) as out:
+            assert p.main() == 0
+        assert "Abgebrochen. Kein Modellstart." in out.getvalue()
+        dialog.assert_called_once_with(check=True)
+    else:
+        try:
+            p.main()
+        except Stop as exc:
+            assert str(exc) == "matching_G81_required"
+        else:
+            raise AssertionError("an old engine reached the host trial")
+        dialog.assert_not_called()
+    trial.assert_not_called()
+"""
+        old = Assembly80()
+        self.addCleanup(old.doCleanups)
+        old.setUp()
+        for fixture in (self, old):
+            fixture.assemble()
+            unpacked = fixture.root / "Ü test package"
+            with ZipFile(fixture.full) as z:
+                z.extractall(unpacked)
+            runtime = unpacked / "Adapter/runtime"
+            self.assertIn("--host-trial", (runtime.parent / "Nano-Host.cmd").read_text(encoding="ascii"))
+            subprocess.run([sys.executable, "-I", "-B", "-c", probe, runtime, str(fixture.generation)],
+                           cwd=fixture.root, timeout=30, check=True)

@@ -380,3 +380,7 @@ if __name__ == "__main__":
 
 def run80():
     return [s.replace("G79", "G80") for s in run79()]
+
+
+def run81():
+    return [s.replace("G80", "G81") for s in run80()]

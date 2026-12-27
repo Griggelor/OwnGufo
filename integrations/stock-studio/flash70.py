@@ -408,13 +408,16 @@ def _dense_upload(names, *, mtp):
             temporary = heap(2*part)
             upload(part)
             upload(part)
+            before_head = retained
             mixer(p+"nextn.hc_head", False)
+            head = retained - before_head
 
     prefix = "device_mtp_" if mtp else "device_target_"
     fields = {prefix+"dense_heap_bytes": retained+c12, prefix+"c12_heap_bytes": c12,
               prefix+"conversion_source_heap_bytes": conversions}
     if mtp:
         fields["device_mtp_combined_temporary_heap_bytes"] = temporary
+        fields["device_mtp_final_mixer_heap_bytes"] = head
     return fields
 
 
@@ -432,6 +435,7 @@ def _trunk(names, ple):
     # Q8_0. Tied output aliases them. An independent Q6_K head stays Q6_K
     # and only MTP adds a Q8_0 copy for its draft tables and prefix.
     q8 = shape[1] * 80 * 34
+    result["host_embedding_repack_bytes"] = q8 if kind in (14, 20) else 0
     embedding = q8 if kind in (14, 20) else names["token_embd.weight"][2]
     base = _heap(embedding + 4096)
     extra = 0

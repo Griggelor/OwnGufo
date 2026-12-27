@@ -26,7 +26,7 @@ from adapter_config import (EFFORTS, engine_home, identity, memory_options,
                             request_settings, safe_build, queue_policy, verify_version, FIXED_LABEL, EngineMismatch)
 from memory_watch import monitor
 from policy67 import configure
-from adapter_config import ADAPTER_REVISION, PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, NATIVE80, CAPACITY
+from adapter_config import ADAPTER_REVISION, PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, NATIVE80, NATIVE81, CAPACITY
 from budget67 import plan67, require67
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
@@ -54,6 +54,7 @@ HELP = f"""Gufo Studio adapter {ADAPTER_REVISION} for Nano, Flash-Next and Qwen4
 --reasoning-effort LEVEL     none, minimal, low, medium, high, xhigh or max
 --reasoning-budget N         default thinking token budget, -1 unlimited
 --gufo-native-loading        explicitly delegate llama.cpp loading policies to Gufo
+--nano-trace                 log Nano draft counters in G81 Studio for offline diagnosis
 --nano-queues auto|inherit|3  default engine policy, 3 only for stock 0.45 Nano MTP diagnosis
 --memory-plan                validate local components and print estimates without starting Gufo
 --cache-ram-mib N            checkpoint cap in MiB, 0 disables RAM checkpoints
@@ -71,7 +72,7 @@ VERSION = f"version: Gufo Studio {ADAPTER_REVISION}, MTP, DFlash2 and vision"
 
 
 def note(message):
-    sys.stderr.write("G80 " + message + "\n")
+    sys.stderr.write("G81 " + message + "\n")
     sys.stderr.flush()
 
 
@@ -627,7 +628,7 @@ class StudioCount:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG80"
+    server_version = "GufoStudioG81"
     protocol_version = "HTTP/1.1"
     pair = None
 
@@ -917,7 +918,7 @@ def check_loaded_hip(proc, home, *, field):
         time.sleep(.05)
     note(f"event=hip_module status={module['status']} sha256={module['sha256']}")
     if module["status"] in ("mismatch", "multiple"):
-        raise EngineMismatch("Unexpected HIP runtime loaded. Restore the complete G80 package.")
+        raise EngineMismatch("Unexpected HIP runtime loaded. Restore the complete G81 package.")
     if field and (module["status"] != "verified" or not module["match"]):
         raise EngineMismatch("Unable to confirm the loaded HIP runtime before the field test.")
 
@@ -944,7 +945,7 @@ def run_studio(args, key, build, env, home):
                             if not watch.admits():
                                 raise EngineMismatch("Windows memory guard stopped this engine.")
                             cpu_report(proc, "load", load_start)
-                            if args.engine_label in (NATIVE79, NATIVE80) and os.name == "nt":
+                            if args.engine_label in (NATIVE79, NATIVE80, NATIVE81) and os.name == "nt":
                                 check_loaded_hip(proc, home, field=os.environ.get("OWNGUFO_FIELD_TEST") == "1")
                             watch.phase("ready")
                             server.live.set()
@@ -1009,6 +1010,9 @@ def main(argv, home, direct=False):
         note("event=memory_guard ram_floor_mib=8192 commit_floor_mib=8192 shared_stop_mib=4096")
     args.prepared_ids = label == "OwnGufo-G64"
     extra = configure(args, parts, label, note) + memory_options(args, parts)
+    if args.nano_trace and (label != NATIVE81 or parts.profile.name != "gufo-nano" or
+                            parts.mode != "mtp" or not args.strict_vram):
+        raise ValueError("--nano-trace requires G81 Studio Nano MTP with StrictVRAM")
     note(plan67(args, parts))
     require67(args, parts, note)
     if args.memory_check:
@@ -1023,17 +1027,26 @@ def main(argv, home, direct=False):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("LLAMA_", "GUFO_", "OWNGUFO_"))}
     if args.strict_vram:
         env["OWNGUFO_STRICT_VRAM"] = "1"
-        if label == NATIVE80 and not args.direct and os.environ.get("OWNGUFO_FIELD_TEST") == "1":
+        if args.nano_trace:
+            env["OWNGUFO_TRACE73"] = "1"
+            note("event=nano_trace81 scope=log counters=1")
+        elif label in (NATIVE80, NATIVE81) and not args.direct and os.environ.get("OWNGUFO_FIELD_TEST") == "1":
             env["OWNGUFO_TRACE73"] = "1"
             # The field launcher sanitizes the environment. The normal
             # Studio path never inherits a reference mode from the shell.
-            if os.environ.get("OWNGUFO_FILTER_CONTROL80") == "single":
+            host_base = label == NATIVE81 and os.environ.get("OWNGUFO_HOST_CONTROL81") == "original"
+            if host_base and (os.environ.get("OWNGUFO_FILTER_CONTROL80") == "single" or
+                              os.environ.get("OWNGUFO_Q8_CONTROL80") == "original"):
+                raise ValueError("Host trial cannot change the filter or Q8 path")
+            if host_base:
+                env["OWNGUFO_BASE81"] = "1"
+            elif os.environ.get("OWNGUFO_FILTER_CONTROL80") == "single":
                 env["OWNGUFO_PREFILL80"] = "0"
             elif os.environ.get("OWNGUFO_Q8_CONTROL80") == "original":
                 env["OWNGUFO_Q8_BASE80"] = "1"
     note(queue_policy(label, parts.profile.name, parts.mode, args.nano_queues, env))
     if label == "Gufo-v0.45.0" and parts.profile.name == "gufo-nano" and args.nano_queues == "auto":
-        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G80 engine or 0.44.0.")
+        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G81 engine or 0.44.0.")
     def build(port):
         cmd = command(exe, parts, port, args.alias, args.ctx_size)
         if label in ("Gufo-v0.45.0", FIXED_LABEL, *PINNED):

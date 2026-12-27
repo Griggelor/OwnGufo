@@ -6,7 +6,7 @@ import shutil
 import sys
 from zipfile import ZipFile
 
-from adapter_config import STOCK_SHA, NATIVE_MARKERS, WAVE69, WAVE70, WAVE71, WAVE72, WAVE73, WAVE79, WAVE80, marker_offsets
+from adapter_config import STOCK_SHA, NATIVE_MARKERS, WAVE69, WAVE70, WAVE71, WAVE72, WAVE73, WAVE79, WAVE80, WAVE81, marker_offsets
 from build65 import HOSTS, MODULES, LAUNCHERS, PY_SHA, digest, hashes, write_checked
 from pack_gufo import package_gufo
 
@@ -25,6 +25,7 @@ def require(condition, reason):
 
 
 def stage_engine(archive, root, engine_sha, native):
+    require(type(native) is int and native in (0, 68, 69, 70, 71, 72, 73, 79, 80, 81), "Bad native generation")
     home = root / "gufo"
     package_gufo(home, archive=archive, expected_sha256=engine_sha)
     exe = home / "gufo.exe"
@@ -39,7 +40,8 @@ def stage_engine(archive, root, engine_sha, native):
                 all((x in binary) == (native >= 72) for x in WAVE72) and
                 all((x in binary) == (native >= 73) for x in WAVE73) and
                 all((x in binary) == (native >= 79) for x in WAVE79) and
-                all((x in binary) == (native == 80) for x in WAVE80),
+                all((x in binary) == (native >= 80) for x in WAVE80) and
+                all((x in binary) == (native == 81) for x in WAVE81),
                 "Wrong generation of native overlay")
     else:
         require(engine_sha == STOCK_ZIP and digest(exe) == STOCK_SHA, "Unexpected upstream engine")
@@ -72,7 +74,7 @@ def stage_engine(archive, root, engine_sha, native):
 def assemble(adapter, engine, root, target, source, engine_sha, native_source):
     native = 0
     if native_source != "stock":
-        require(re.fullmatch(r"(?:(?:69|70|71|72|73|79|80):)?[0-9a-f]{40}", native_source), "Bad overlay revision")
+        require(re.fullmatch(r"(?:(?:69|70|71|72|73|79|80|81):)?[0-9a-f]{40}", native_source), "Bad overlay revision")
         native = int(native_source[:2]) if ":" in native_source else 68
         native_source = native_source.split(":")[-1]
     root.mkdir(exist_ok=False, parents=True)
@@ -81,10 +83,12 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
         z.extractall(root)
     manifest = root / "manifest.json"
     info = json.loads(manifest.read_bytes())
-    require(info["adapter"] == "G80" and info["source"] == source and
+    require(info["adapter"] == "G81" and info["source"] == source and
             info["runtime_sha256"] == PY_SHA and info["engine"] is None and
             info["sha256"] == hashes(root), "Bad adapter manifest")
     a = root / "Adapter"
+    require(not any(re.fullmatch(r"native[0-9]+[.]index|(?:native68|hip71)[.]sha256", p.name, re.I)
+                    for p in (a / "runtime").iterdir()), "Stale native index or pin in adapter")
     require(digest(a / HOSTS[0]) == digest(a / HOSTS[1]), "Host mismatch")
     for launcher in LAUNCHERS:
         require((a / launcher).read_text(encoding="ascii") ==
@@ -105,7 +109,7 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
         hip = digest(root / "gufo/amdhip64_7.dll")
         pin = json.loads(Path(__file__).with_name("engine67.json").read_bytes())
         require(pin.get("native") is True and pin.get("hip_sha256") == hip and pin["sha256"] == engine_sha and
-                pin["source"] == native_source and pin["generation"] == native,
+                pin["source"] == native_source and type(pin["generation"]) is int and pin["generation"] == native,
                 f"Unverified G{native} HIP runtime or source")
         (a / "runtime/hip71.sha256").write_text(hip, encoding="ascii")
         info.update(hip_runtime_sha256=hip, hip_runtime_source="AMD ROCm 10.2.0 wheel",
@@ -123,7 +127,7 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
             target_dll.write_bytes(z.read("amdhip64_7.dll"))
         require(digest(target_dll) == pin["reference_sha256"] != hip, "Unexpected HIP control")
         info.update(hip_reference_sha256=pin["reference_sha256"], hip_reference_source="TheRock 10.1.0")
-    info.update(adapter_zip_sha256=digest(adapter), engine="gufo-org/gufo CI " + {69: UPSTREAM69, 70: UPSTREAM70, 71: UPSTREAM71, 72: UPSTREAM72, 73: UPSTREAM73, 79: UPSTREAM73, 80: UPSTREAM73}.get(native, UPSTREAM),
+    info.update(adapter_zip_sha256=digest(adapter), engine="gufo-org/gufo CI " + {69: UPSTREAM69, 70: UPSTREAM70, 71: UPSTREAM71, 72: UPSTREAM72, 73: UPSTREAM73, 79: UPSTREAM73, 80: UPSTREAM73, 81: UPSTREAM73}.get(native, UPSTREAM),
                 native_generation=native or None,
                 native_overlay=native_source if native else None, engine_zip_sha256=engine_sha,
                 engine_exe_sha256=exe_sha, sha256=hashes(root))

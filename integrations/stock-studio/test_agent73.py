@@ -152,6 +152,9 @@ class Agent(unittest.TestCase):
         self.assertEqual(self.directories, 1)
         self.assertEqual(len(self.effects), 1)
         self.assertEqual(self.result["answers_verified"], 3)
+        import hashlib
+        self.assertEqual(self.result["cold_image_answer_digest"],
+                         hashlib.sha256(("Red Blue "+EXPECTED).encode("ascii")).hexdigest())
         for flag in ("multimodal", "vision_answer", "readback", "tool_cleanup", "reuse_verified"):
             self.assertIs(self.result[flag], True)
         self.assertEqual([x["reuse"] for x in self.result["turns"]], ["none", "live", "ram"])

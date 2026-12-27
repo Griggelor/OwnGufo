@@ -28,16 +28,18 @@ PLAN = ("event=capacity_plan profile=qwen result=allow weight_bytes=12 buffer_by
 
 def serve(port, scenario):
     assert not os.environ.get("OWNGUFO_PREFILL80") and not os.environ.get("GPU_MAX_HW_QUEUES")
+    assert "OWNGUFO_BASE81" not in os.environ and "OWNGUFO_Q8_BASE80" not in os.environ
+    assert "OWNGUFO_HOST_CONTROL81" not in os.environ
     assert os.environ["OWNGUFO_FIELD_TEST"] == "1"
-    print("G80 event=memory_preflight result=pass reason=within_estimate")
-    print("G80 engine=OwnGufo-G80-4da5cd87 sha256=" + "a"*16 +
+    print("G81 event=memory_preflight result=pass reason=within_estimate")
+    print("G81 engine=OwnGufo-G81-4da5cd87 sha256=" + "a"*16 +
           " profile=gufo-qwen4-q4 native scheduler/KV/template, draft=mtp, vision=on, context=8192")
     print("event=strict_vram phase=capacity_plan result=allow bytes=1073741849")
     print(PLAN)
     print("event=qwen_plan result=allow gpu_bytes=1073741849 host_bytes=11")
-    print("G80 event=slot_contract speculative=1")
-    print("G80 event=engine_contract context=8192 slots=1 vision=1")
-    print("G80 event=hip_module status=verified sha256="+"a"*64)
+    print("G81 event=slot_contract speculative=1")
+    print("G81 event=engine_contract context=8192 slots=1 vision=1")
+    print("G81 event=hip_module status=verified sha256="+"a"*64)
     proc = SimpleNamespace(pid=os.getpid(),poll=lambda:None)
     watch = memory_watch._Watch(proc,bridge.note,strict=True)
     calls = []
@@ -78,7 +80,7 @@ def serve(port, scenario):
         assert input() == "field-stop"
         adapter.drain_post()
         assert len(calls) == 8
-        print("G80 event=field_stopped")
+        print("G81 event=field_stopped")
         sample("idle")
         watch.emit("idle",watch.extrema,summary=True)
         adapter.shutdown()
@@ -91,11 +93,12 @@ class TestQwen(unittest.TestCase):
     def test_controller_loopback(self):
         for scenario, expected in (("normal",None), ("wrong","thinking_quality"), ("growth","shared_growth"),
                                    ("overrun","thinking_budget_unverified")):
-            report = {"experiment":{}, "engine":"a"*64, "draft":"mtp"}
+            report = {"experiment":{}, "engine":"a"*64, "draft":"mtp", "hip_runtime_sha256":"a"*64}
             port = free_port()
             cmd = [sys.executable,"-B","-u",Path(__file__).resolve(),str(port),scenario]
             with self.subTest(scenario=scenario), patch.object(api,"ADAPTER",self.root), \
-                 patch.dict(os.environ, {"OWNGUFO_PREFILL80":"0","GPU_MAX_HW_QUEUES":"2"}):
+                 patch.dict(os.environ, {"OWNGUFO_PREFILL80":"0","GPU_MAX_HW_QUEUES":"2",
+                                         "OWNGUFO_BASE81":"1","OWNGUFO_Q8_BASE80":"1","OWNGUFO_HOST_CONTROL81":"original"}):
                 try:
                     qwen80.run(api,cmd,port,report,idle=.05)
                 except api.Stop as exc:
@@ -113,7 +116,7 @@ class TestQwen(unittest.TestCase):
 
     def test_q4_launcher_with_user_cancel_and_bad_model(self):
         with patch.object(api,"ADAPTER",self.root), patch.object(api,"os",SimpleNamespace(name="nt")), \
-                patch.object(api.config,"engine_home"),patch.object(api.config,"identity",return_value=(api.config.NATIVE80,"a"*64)), \
+                patch.object(api.config,"engine_home"),patch.object(api.config,"identity",return_value=(api.config.NATIVE81,"a"*64)), \
                 patch.object(sys,"argv",["probe","--qwen-budget"]),patch("builtins.input",return_value="nein"), \
                 patch.object(api,"select_model") as select,patch.object(qwen80,"run") as run,redirect_stdout(StringIO()):
             (self.root/"llama-server.exe").touch()
@@ -126,13 +129,57 @@ class TestQwen(unittest.TestCase):
         for n in (profile.first,profile.first.replace("00001-","00002-"),profile.dflash):
             (self.root/n).write_bytes(b"GGUF")
         write_projector(self.root/gufo_model.MMPROJ,nano=False)
-        with patch.object(api,"ADAPTER",self.root),patch.object(qwen80,"run",side_effect=api.Stop("load_timeout")) as run:
+        self.enterContext(patch.object(api.config, "engine_home", return_value=self.root))
+        (self.root / "runtime").mkdir()
+        (self.root / "runtime/hip71.sha256").write_text("a"*64)
+        with patch.object(api,"ADAPTER",self.root), patch.object(api.config, "identity", return_value=(api.config.NATIVE81,"a"*64)), \
+                patch.object(qwen80,"run",side_effect=api.Stop("load_timeout")) as run:
             self.assertEqual(qwen80.launch(api,self.root/profile.first,"a"*64),1)
             argv = run.call_args.args[1]
             self.assertIn("--strict-vram",argv)
             self.assertEqual(argv[-4:], ["--cache-ram-mib","0","--reasoning","on"])
-            path, = self.root.glob("Qwen4-G80-*.json")
-            self.assertEqual(json.loads(path.read_text())["reason"],"load_timeout")
+            path, = self.root.glob("Qwen4-G81-*.json")
+            report = json.loads(path.read_text())
+            self.assertEqual(report["reason"],"load_timeout")
+            self.assertEqual((report["generation"], report["adapter_revision"]), (81, api.config.ADAPTER_REVISION))
+
+    def test_legacy_or_swapped_binding(self):
+        profile = next(p for p in gufo_model.PROFILES if p.name == "gufo-qwen4-q4")
+        for n in (profile.first,profile.first.replace("00001-","00002-"),profile.dflash):
+            (self.root/n).write_bytes(b"GGUF")
+        write_projector(self.root/gufo_model.MMPROJ,nano=False)
+        self.enterContext(patch.object(api.config, "engine_home", return_value=self.root))
+        (self.root / "runtime").mkdir()
+        (self.root / "runtime/hip71.sha256").write_text("a"*64)
+        current = (api.config.NATIVE81,"a"*64)
+        legacy = ("OwnGufo-G80-4da5cd87","a"*64)
+        for identities, count in (([legacy],0), ([current,legacy],1), ([current,(current[0],"b"*64)],1)):
+            with self.subTest(identities=identities), patch.object(api, "ADAPTER", self.root), \
+                    patch.object(api.config, "identity", side_effect=identities), patch.object(qwen80, "run") as run:
+                self.assertEqual(qwen80.launch(api, self.root/profile.first, "a"*64), 1)
+                self.assertEqual(run.call_count, count)
+                report, = self.root.glob("Qwen4-G81-*.json")
+                self.assertEqual(json.loads(report.read_text())["reason"], "qwen_identity")
+                report.unlink()
+
+    def test_mixed_adapter_lines_and_wrong_module(self):
+        report = {"engine":"a"*64, "draft":"mtp", "hip_runtime_sha256":"b"*64}
+        identity = "G81 engine=OwnGufo-G81-4da5cd87 sha256=" + "a"*16 + " profile=gufo-qwen4-q4 draft=mtp, context=8192"
+        for line in (identity.replace("G81", "G80", 1), identity.replace("-G81-", "-G80-"),
+                     identity + " context=8192", "G80 event=field_stopped", "G81 event=hip_module status=verified sha256=" + "a"*64):
+            with self.subTest(line=line), self.assertRaises(api.Stop):
+                qwen80.Evidence(report).observe(line)
+
+    def test_memory_thresholds_and_duplicate_events(self):
+        line = ("G81 event=memory_summary samples=8 min_ram_free_mib=8192 min_commit_free_mib=8192 "
+                "max_gpu_shared_mib=4095 max_gpu_dedicated_mib=1 peak_since_ready_mib=611")
+        qwen80.Evidence({}).observe(line)
+        for bad in (line.replace("8192", "8191"), line.replace("4095", "4096"),
+                    line.replace("dedicated_mib=1", "dedicated_mib=0"),
+                    "G81 event=memory_stop event=memory phase=idle",
+                    "G81 event=memory phase=ready gpu_shared_mib=1 gpu_shared_mib=3"):
+            with self.subTest(bad=bad), self.assertRaises(api.Stop):
+                qwen80.Evidence({}).observe(bad)
 
     def test_missing_or_mixed_evidence(self):
         for line in ("event=strict_vram phase=capacity_plan result=deny reason=host",

@@ -6,12 +6,18 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from checks import compare79 as diff
 import test_probe_long73
+import test_smoke71
+import test_compare71
+import metrics79
 
 
-PIN80 = dict(generation=80, exe_sha256="a"*64, native=True, hip_sha256=diff.RUNTIME)
+PIN80 = dict(generation=80, exe_sha256="ee612231d5820c9e642ae509024ee3f42cf4af42e4426b93e633680cab0ec2e7",
+             native=True, hip_sha256=diff.RUNTIME)
+PIN81 = dict(generation=81, exe_sha256="a"*64, native=True, hip_sha256=diff.RUNTIME)
 
 
 def short_evidence(run):
@@ -26,7 +32,7 @@ def short_evidence(run):
             scope["cached_tokens"] = 0
 
 
-def series(g, cases):
+def series(g, cases, short=None):
     # Remap the synthetic loopback clock to match the long native times.
     runs = []
     sid = str(g)*12
@@ -34,6 +40,8 @@ def series(g, cases):
         if i>=3:
             run = deepcopy(cases[i-3])
             run["requests"][0]["client_ms"] = 70000
+        elif short:
+            run = deepcopy(short[i])
         else:
             n = 7 if i==0 else 1
             run = dict(chats=n, requests=[{} for _ in range(n)], requested_context=capacity,context=capacity,
@@ -44,12 +52,28 @@ def series(g, cases):
         start = g*1000000+200000*i
         run.update(generation=g,run_info=dict(started_ms=start,ended_ms=start+180000,
                     series_id=sid,id=f"{g*100+i:024x}", unchanged=True, scheme="balanced",scheme_end="balanced",
-                    model_stat="b"*64,engine={73:diff.ENGINE73,79:diff.ENGINE79,80:PIN80["exe_sha256"]}[g]))
+                    model_stat="b"*64,engine={73:diff.ENGINE73,79:diff.ENGINE79,80:PIN80["exe_sha256"],
+                    81:PIN81["exe_sha256"]}[g]))
+        if g >= 80:
+            run.update(adapter_revision="G80R2" if g == 80 else "G81")
+        else:
+            run.pop("adapter_revision", None)
+            run.pop("q8_dispatch80", None)
+        if g < 81:
+            for scope in (run, *run["requests"]):
+                scope.pop("fast81", None)
+                for cell in scope.get("verify_costs", {}).values():
+                    for name in ("fast81", *metrics79.HOST81):
+                        cell.pop(name, None)
+            run.get("cold_image_sample", {}).pop("time_budget81", None)
+            run.get("long_test", {}).pop("cold_image_answer_digest", None)
+            if "verification_profile" in run:
+                run["verification_profile"] = metrics79.summarize(run)
         if g < 80:
             run.pop("filter80", None)
             for row in run["requests"]:
                 row.pop("filter80", None)
-        elif i < 3:
+        elif i < 3 and not short:
             short_evidence(run)
         if g>=79:
             run.update(hip_module_status="verified",loaded_hip_sha256=diff.RUNTIME)
@@ -57,7 +81,10 @@ def series(g, cases):
             for k in ("loaded_hip_sha256","hip_module_status","verification_profile"):
                 run.pop(k,None)
         runs.append(run)
-    return dict(id=sid,model="b"*64,stage="complete",verdict="pass",generation=g,runs=runs)
+    result = dict(id=sid,model="b"*64,stage="complete",verdict="pass",generation=g,runs=runs)
+    if g >= 80:
+        result["adapter_revision"] = runs[0]["adapter_revision"]
+    return result
 
 
 class HistoricalComparison(unittest.TestCase):
@@ -65,6 +92,8 @@ class HistoricalComparison(unittest.TestCase):
     def setUpClass(cls):
         controller=test_probe_long73.LongController()
         cls.cases = [controller.simulate(k) for k in ("ok","agent")]
+        cls.short = [test_smoke71.Loopback().simulate(),
+                     *(test_compare71.Comparison().simulate("ok", ctx) for ctx in (8192, 131072))]
 
     def setUp(self):
         self.a, self.b = (series(g,self.cases) for g in (73,79))
@@ -112,6 +141,81 @@ class HistoricalComparison(unittest.TestCase):
         self.assertEqual(result["image"]["filter80"]["saved_checks"], 992)
         self.assertEqual(result["image"]["filter80"]["groups"], 1008)
         self.assertNotIn("private", result["text"]["filter80"])
+
+    def test_distinct_answers_never_count_as_paired(self):
+        c = series(80, self.cases)
+        for i in range(3):
+            bad = deepcopy(c)
+            bad["runs"][3]["long_test"]["answer_digests"][i] = "0"*64
+            out = diff.compare(self.b, bad, PIN80)
+            self.assertEqual(out["text"], {"status": "different_answers"})
+        del c["runs"][3]["long_test"]["answer_digests"]
+        with self.assertRaisesRegex(diff.Invalid, "answers"):
+            diff.compare(self.b,c,PIN80)
+        for old in (self.a, self.b):
+            del old["runs"][3]["long_test"]["answer_digests"]
+        self.assertIsNone(self.compute()["text"]["answer_digests_equal"])
+
+    def test_current_pair(self):
+        c, d = (series(g, self.cases, self.short) for g in (80, 81))
+        with patch.object(diff, "read", return_value=PIN81) as read:
+            self.assertEqual(diff.compare(self.b,c)["status"], "exploratory")
+            read.assert_not_called()
+            result = diff.compare(c,d)
+            read.assert_called_once_with(diff.ROOT/"engine67.json")
+        self.assertTrue(result["text"]["answer_digests_equal"])
+        self.assertIsNone(result["image"]["answer_digests_equal"])
+        self.assertFalse(result["token_identity_verified"])
+        self.assertEqual(result["image"]["host81"]["mode"], 1)
+        self.assertEqual(result["text"]["metrics"]["client_ms"]["g81_minus_g80"], 0)
+        self.assertEqual(result["image"]["filter80"]["saved_checks"], 992)
+        for old,new in ((self.a,d), (self.b,d), (d,c), (d,d)):
+            with self.assertRaisesRegex(diff.Invalid,"generation_pair"):
+                diff.compare(old,new,PIN81)
+        for wrong in (PIN80, dict(PIN81, exe_sha256=PIN80["exe_sha256"]),
+                      dict(PIN81, hip_sha256="0"*64), dict(PIN81, generation=81.0),
+                      dict(PIN81, native=False), dict(PIN81, exe_sha256="b"*64)):
+            with self.assertRaises(diff.Invalid):
+                diff.compare(c,d,wrong)
+
+    def test_g81_recheck_execution_and_environment(self):
+        c, d = (series(g, self.cases, self.short) for g in (80, 81))
+        for index, change in (
+                (0, lambda r:r.update(fast81=0)),
+                (0, lambda r:r.update(q8_dispatch80={"split":0})),
+                (0, lambda r:r["requests"][0].update(finish="cancelled")),
+                (1, lambda r:r.update(hip_runtime_verified=False)),
+                (1, lambda r:r.update(capacity_check=False)),
+                (1, lambda r:r.update(adapter_revision="G80R2")),
+                (2, lambda r:r.pop("fast81")),
+                (2, lambda r:r.update(fast81=True)),
+                (2, lambda r:r["requests"][0].update(prefill_tokens=5999)),
+                (3, lambda r:r["run_info"].update(ended_ms=r["run_info"]["started_ms"]+60000)),
+                (3, lambda r:r["requests"][0].update(draft_accepted=0)),
+                (3, lambda r:r["requests"][2].pop("verify_costs")),
+                (3, lambda r:r["verification_profile"][0].update(status="partial")),
+                (4, lambda r:r["q8_dispatch80"].update(split=0)),
+                (4, lambda r:r["cold_image_sample"].update(verified_rounds={})),
+                (4, lambda r:r["long_test"].update(vision_answer=False)),
+                (4, lambda r:r["long_test"].pop("cold_image_answer_digest")),
+                (4, lambda r:next(iter(r["requests"][0]["verify_costs"].values())).update(fast81=0))):
+            altered = deepcopy(d)
+            change(altered["runs"][index])
+            with self.subTest(stage=index, mutation=change), self.assertRaises(diff.Invalid):
+                diff.compare(c,altered,PIN81)
+
+    def test_archived_revisions_are_distinct(self):
+        c, d = (series(g, self.cases, self.short) for g in (80, 81))
+        for rev in (None, "G80R1", "G80R2"):
+            for obj in (c, *c["runs"]):
+                if rev is None:
+                    obj.pop("adapter_revision", None)
+                else:
+                    obj["adapter_revision"] = rev
+            self.assertEqual(diff.compare(c, d, PIN81)["text"]["status"], "paired")
+        c["runs"][1]["adapter_revision"] = "G80R1"
+        with self.assertRaisesRegex(diff.Invalid, "generation_or_arm"):
+            diff.compare(c, d, PIN81)
 
     def test_missing_or_unrelated_q8_first_submission(self):
         for first in ({"f16_add":1, "f32_write":1}, {"f32_add":1},
@@ -184,7 +288,9 @@ class HistoricalComparison(unittest.TestCase):
             a,b = Path(tmp)/"a.json",Path(tmp)/"b.json"
             a.write_text(json.dumps(self.a))
             b.write_text(json.dumps(self.b))
-            for left,right,code,status in ((a,b,0,"exploratory"),(b,a,1,"no_pair")):
+            c=Path(tmp)/"c.json"
+            c.write_text(json.dumps(series(80,self.cases)))
+            for left,right,code,status in ((a,b,0,"exploratory"),(b,c,0,"exploratory"),(b,a,1,"no_pair")):
                 run = subprocess.run([sys.executable,"-B",diff.__file__,left,right], cwd=tmp,
                                      capture_output=True,text=True,timeout=10)
                 self.assertEqual(run.returncode,code,run.stderr)

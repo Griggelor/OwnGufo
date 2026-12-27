@@ -1,8 +1,9 @@
 """Read-only comparison of complete Nano-Serie reports. Never starts an engine.
 
 Run python3 -B checks/compare79.py G73.json G79.json or
-python3 -B checks/compare79.py G79.json G80.json from stock-studio.
-Use the normal grouped G80 series. Deltas are newer minus older. Exit 1
+python3 -B checks/compare79.py G79.json G80.json or
+python3 -B checks/compare79.py G80.json G81.json from stock-studio.
+Use normal grouped series, without host controls. Deltas are newer minus older. Exit 1
 means no comparable long stage. A paired stage does not prove token parity.
 """
 import json
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import cache73
 import filter80
+import metrics79
 import probe70
 import pairs72
 import trials80
@@ -21,6 +23,8 @@ from pairs72 import Invalid, SCHEMES, number, require
 
 ENGINE73 = "ce99bd7f5198539806bffa74384e5ea0ee65e69d63eef2ba05f1e2601abae3bb"
 ENGINE79 = "8c313c9a4581f790378ade3f8c29f42955dead9058fa9a615456ca1ff86de7dd"
+# Archived G80, G80R1 and G80R2 use the same executable from run 52109027057.
+ENGINE80 = "ee612231d5820c9e642ae509024ee3f42cf4af42e4426b93e633680cab0ec2e7"
 RUNTIME = "1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16"
 MAX = 4 << 20
 
@@ -84,6 +88,31 @@ def grouped(run, long_stage):
     require(filter80.validate_run(run, 1), "filter80_counts")
 
 
+def verified81(run, stage, capacity, duration):
+    """Derive coverage from the request counters, not a copied pass verdict."""
+    require(run.get("capacity_check") is True and run.get("hip_runtime_verified") is True
+            and run["load"]["context_tokens"] == capacity and run.get("mtp_sources")
+            and set(run["mtp_sources"]) <= {"top", "lanes"}, "environment81")
+    if stage in (1, 2):
+        pairs72.normalized(run, capacity)
+    elapsed = number(run["load"]["elapsed_ms"], .001) + number(run["idle_ms"], 60000, integer=True)
+    for i, row in enumerate(run["requests"]):
+        # The deliberate Plus disconnect can discard already submitted work.
+        if stage == 0 and i == 5:
+            require(row.get("step") == "cancel" and row.get("finish") == "cancelled", "cancel81")
+            continue
+        require(row.get("finish") in ("stop", "stop_sequence")
+                and pairs72.clock_valid(row), "clock81")
+        elapsed += row["client_ms"]
+        host = metrics79.handoff81(row)
+        require(host is not None and host["mode"] == 1, "coverage81")
+    require(elapsed <= duration+34, "duration81")
+    profiles = metrics79.summarize(run)
+    require(profiles == run.get("verification_profile")
+            and all(p["status"] == "matched" for i,p in enumerate(profiles)
+                    if stage != 0 or i != 5), "profile81")
+
+
 def stages(data, g, engine, ids):
     require(data["generation"] == g and data["verdict"]=="pass" and data["stage"]=="complete"
             and len(data["runs"]) == 5, "series")
@@ -102,16 +131,25 @@ def stages(data, g, engine, ids):
                 and re.fullmatch(r"[a-f0-9]{24}",info["id"]), "identity")
         if g >= 79:
             require(run["loaded_hip_sha256"]==RUNTIME and run["hip_module_status"]=="verified", "runtime")
-        if g == 80:
+        if g >= 80:
+            require(pairs72.matching_mode(run, g) and
+                    run.get("adapter_revision") == data.get("adapter_revision")
+                    and (g == 80 or data.get("adapter_revision") is not None), "generation_or_arm")
             grouped(run, i >= 3)
             if i >= 3:
                 require(trials80.q8_evidence(run, 1, cold=True), "q8_dispatch")
+            elif "q8_dispatch80" in run:
+                # A short request need not submit all three Q8 shapes.
+                split = run["q8_dispatch80"].get("split")
+                require(type(split) is int and split == 1, "q8_control")
         else:
             require("filter80" not in run and all("filter80" not in r for r in run["requests"]), "filter80_generation")
         probe70.check_growth(run)
         ids.add(info["id"])
         begin = number(info["started_ms"], max(1,end),10**14,integer=True)
         end = number(info["ended_ms"],begin+60000,10**14,integer=True)
+        if g == 81:
+            verified81(run, i, capacity, end-begin)
         if i==0:
             scheme, start = info["scheme"], begin
             require(run["plus"] is True and run["readback"] is True and run["tool_cleanup"] is True, "plus")
@@ -128,7 +166,14 @@ def long_case(run, image):
             and test["answers_verified"]==3 and test["reuse_verified"] is True
             and re.fullmatch("[a-f0-9]{64}", test["fixture_digest"]), "fixture")
     if image:
-        require(test["codes_verified"]==32 and test["readback"] is True and test["tool_cleanup"] is True, "tool")
+        require(test["codes_verified"]==32 and test.get("vision_answer") is True
+                and test["readback"] is True and test["tool_cleanup"] is True, "tool")
+        if run["generation"] == 81:
+            require(re.fullmatch("[a-f0-9]{64}", test.get("cold_image_answer_digest", "")), "image_answer")
+    elif run["generation"] >= 80 or "answer_digests" in test:
+        digests = test.get("answer_digests")
+        require(isinstance(digests, list) and len(digests) == 3 and
+                all(re.fullmatch("[a-f0-9]{64}", d) for d in digests), "answers")
     cache = cache73.summarize(run)
     require(cache73.work_observed(cache), "cache")
     row = run["requests"][0]
@@ -142,6 +187,9 @@ def long_case(run, image):
         require(pairs72.rate_valid(row, phase, tokens), "timing")
     if image:
         sample = run["cold_image_sample"]
+        if run["generation"] == 81:
+            require(sample.get("verified_rounds") == {s: v["rounds"] for s,v in row["draft_sources"].items()}
+                    and sample.get("mtp_first_dispatch") == row.get("mtp_first_dispatch", []), "image_work")
         require(row["vision_encoded"]==1 and sample["fresh"]==130000 and sample["generated"]==output
                 and all(abs(number(sample[k])-stats[k])<=.050001 for k in ("ttft_ms","prefill_tps","decode_tps")), "image")
     stats["peak_shared_mib"] = number(run["max_gpu_shared_mib"],0,4095)
@@ -150,21 +198,23 @@ def long_case(run, image):
     stats["followup_prefix_recomputed"] = cache["followups"]["prefix_prefilled_tokens"]
     setup = (test["fixture_digest"], output, number(run["load"]["draft_limit"],1,integer=True),
              number(run["trunk_bytes"],1,2**64,integer=True),number(run["mtp_bytes"],1,2**64,integer=True))
-    return setup, stats
+    return setup, stats, None if image else test.get("answer_digests")
 
 
 def compare(a, b, pin=None):
     ids=set()
     ga, gb = a["generation"], b["generation"]
-    require(type(ga) is type(gb) is int and (ga, gb) in ((73,79),(79,80)), "generation_pair")
-    engines = {73: ENGINE73, 79: ENGINE79}
-    if gb == 80:
+    require(type(ga) is type(gb) is int and (ga, gb) in ((73,79),(79,80),(80,81)), "generation_pair")
+    engines = {73: ENGINE73, 79: ENGINE79, 80: ENGINE80}
+    if gb == 81 or (gb == 80 and pin is not None):
         if pin is None:
             pin = read(ROOT/"engine67.json")
-        require(type(pin.get("generation")) is int and pin["generation"] == 80
+        digest = pin.get("exe_sha256")
+        require(type(pin.get("generation")) is int and pin["generation"] == gb
                 and pin.get("native") is True and pin.get("hip_sha256") == RUNTIME
-                and pin.get("exe_sha256") not in (*engines.values(), None), "engine_pin")
-        engines[80] = pin["exe_sha256"]
+                and isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest)
+                and (digest == ENGINE80 if gb == 80 else digest not in engines.values()), "engine_pin")
+        engines[gb] = digest
     require(a["model"]==b["model"],"different_setup")
     s1,e1,p1 = stages(a,ga,engines[ga],ids)
     s2,e2,p2 = stages(b,gb,engines[gb],ids)
@@ -173,15 +223,23 @@ def compare(a, b, pin=None):
     out = dict(status="exploratory", power_known=p1!="unknown", clocks_verified=False,
                token_identity_verified=False, hardware_identity_verified=False)
     for i, key in ((3,"text"),(4,"image")):
-        old,x = long_case(a["runs"][i],i==4)
-        new,y = long_case(b["runs"][i],i==4)
+        old,x,old_answers = long_case(a["runs"][i],i==4)
+        new,y,new_answers = long_case(b["runs"][i],i==4)
         if old!=new:
             out[key] = dict(status="different_work")
             continue
-        out[key] = dict(status="paired", generated=old[1], metrics={
+        # No G80 image digest exists. Tool readback and semantic checks
+        # qualify an exploratory comparison only, never exact token parity.
+        known = old_answers is not None and new_answers is not None
+        if known and old_answers != new_answers:
+            out[key] = dict(status="different_answers")
+            continue
+        out[key] = dict(status="paired", generated=old[1], answer_digests_equal=True if known else None, metrics={
             name: {f"g{ga}": x[name], f"g{gb}": y[name], f"g{gb}_minus_g{ga}": round(y[name]-x[name],5)}
             for name in x})
-        if gb == 80:
+        if gb == 81:
+            out[key]["host81"] = metrics79.handoff81(b["runs"][i]["requests"][0])
+        if gb >= 80:
             evidence = b["runs"][i]["requests"][0]["filter80"]
             out[key]["filter80"] = {k: evidence[k] for k in ("enabled", *FILTER_FIELDS)}
     if all(out[k]["status"]!="paired" for k in ("text","image")):
@@ -191,11 +249,11 @@ def compare(a, b, pin=None):
 
 if __name__=="__main__":
     try:
-        require(len(sys.argv)==3,"usage_G73_G79_or_G79_G80")
+        require(len(sys.argv)==3,"usage_G73_G79_or_G79_G80_or_G80_G81")
         result=compare(read(Path(sys.argv[1])),read(Path(sys.argv[2])))
     except (Invalid,probe70.Stop) as exc:
         result=dict(status="no_pair",reason=str(exc))
-    except (ValueError,TypeError,KeyError,AttributeError,IndexError,RecursionError,OverflowError,OSError):
+    except (ValueError,TypeError,KeyError,AttributeError,IndexError,RecursionError,ArithmeticError,OSError):
         result=dict(status="no_pair",reason="invalid_report")
     print(json.dumps(result, indent=2, allow_nan=False))
     raise SystemExit(int(result["status"]=="no_pair"))

@@ -162,3 +162,24 @@ def run80():
         else:
             lines.append(line.replace("G79","G80"))
     return lines
+
+
+def details81(event, fast=1, guided=False):
+    if event.startswith("event=nano_cost79 "):
+        tree = int("source=tree " in event)
+        probe = fast * int(tree or "source=lookup " in event)
+        event += (f" fast81={fast} probe81={probe} skip81={tree*fast}"
+                  f" greedy81={tree*int(not guided)} guided81={tree*int(guided)} possible81={2*tree*int(not guided)}")
+    return event
+
+
+def drafts81(fast=1, *, guided=True):
+    from test_metrics79 import measured
+    for event in measured(DRAFTS):
+        if event.startswith(("event=nano_cost79 ", "event=nano_drafts ")):
+            yield details81(event, fast, guided)
+
+
+def run81(fast=1):
+    from test_metrics79 import measured
+    return [details81(line.replace("G80", "G81"), fast) for line in measured(run80())]

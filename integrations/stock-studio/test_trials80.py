@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import bridge
 import gufo_model
+import metrics79
 import probe70 as p
 import test_g66
 import test_probe_long73
@@ -27,14 +28,15 @@ class FilterTrial(unittest.TestCase):
             cls.single = controller.simulate("ok", single=True)
             cls.grouped = controller.simulate("ok")
             cls.original = controller.simulate("ok", q8_base=True)
-        for r in (cls.single,cls.grouped,cls.original):
+            cls.host_original = controller.simulate("ok", host_base=True)
+        for r in (cls.single,cls.grouped,cls.original,cls.host_original):
             if r["verdict"] != "pass":
                 raise AssertionError(r["reasons"])
 
     def test_enable_only_in_filter_control(self):
-        for label,field,control,expected in ((p.config.NATIVE80,"1","single","0"),
-                                             (p.config.NATIVE80,"0","single",None),
-                                             (p.config.NATIVE80,"1","0",None),
+        for label,field,control,expected in ((p.config.NATIVE81,"1","single","0"),
+                                             (p.config.NATIVE81,"0","single",None),
+                                             (p.config.NATIVE81,"1","0",None),
                                              (p.config.NATIVE79,"1","single",None)):
             with patch.object(bridge,"require67"):
                 self.launch(label,env=dict(OWNGUFO_PREFILL80="0",OWNGUFO_FIELD_TEST=field,
@@ -51,33 +53,41 @@ class FilterTrial(unittest.TestCase):
             with patch.object(sys, "argv", ["probe", "--filter-trial", other]), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 p.main()
 
-    def compare(self, problem=None, *, q8=False):
+    def compare(self, problem=None, *, q8=False, host=False):
         calls = []
         def run(*args, **kwargs):
-            mode = int(not kwargs.get("q8_base" if q8 else "single"))
-            self.assertFalse(kwargs.get("single" if q8 else "q8_base"))
+            option = "host_base" if host else "q8_base" if q8 else "single"
+            mode = int(not kwargs.get(option))
+            for key in ("host_base", "q8_base", "single"):
+                if key != option:
+                    self.assertFalse(kwargs.get(key))
             self.assertTrue(kwargs["long_test"])
             self.assertEqual(kwargs["context"],131072)
             calls.append(mode)
-            r = deepcopy(self.grouped if mode else self.original if q8 else self.single)
+            r = deepcopy(self.grouped if mode else self.host_original if host else self.original if q8 else self.single)
             cold = r["requests"][0]
             cold["prefill_ms"] = [70000, 64000, 66000, 72000][len(calls)-1]
             ms = cold["prefill_ms"]
             cold.update(prefill_tps=round(130000000/ms, 1), ttft_ms=ms+11,
                         duration_ms=ms+500, client_ms=ms+510)
+            if host:
+                decode = [3000, 2500, 2700, 3500][len(calls)-1]
+                cold.update(decode_ms=decode, decode_tps=round(1000*cold["generated_tokens"]/decode, 1),
+                            duration_ms=ms+decode+50, client_ms=ms+decode+60)
             if len(calls) == 2 and problem:
                 problem(r)
             return r
         with patch.object(p,"ADAPTER", self.root),patch.object(p.config,"engine_home"), \
                 patch("pairs72.time.time_ns",side_effect=[i*200_000_000_000 for i in range(1,9)]), \
-                patch.object(p.config,"identity",return_value=(p.config.NATIVE80,"a"*64)), \
+                patch.object(p.config,"identity",return_value=(p.config.NATIVE81,"a"*64)), \
                 patch("driver79.version",return_value="1.2.3.4"),patch.object(p.pairs72,"power",return_value="balanced"), \
                 patch.object(p,"run",side_effect=run),redirect_stdout(StringIO()):
             try:
-                code = p.filter_trial(self.root / gufo_model.MODEL, "a"*64, q8=q8)
+                code = p.filter_trial(self.root / gufo_model.MODEL, "a"*64, q8=q8, host=host)
             except p.Stop:
                 code = 1
-        path, = self.root.glob("Nano-G80-Q8-*.json" if q8 else "Nano-G80-Filter-*.json")
+        name = "Host" if host else "Q8" if q8 else "Filter"
+        path, = self.root.glob(f"Nano-G81-{name}-*.json")
         data = json.loads(path.read_text())
         self.assertNotIn(str(self.root), path.read_text())
         path.unlink()
@@ -167,6 +177,126 @@ class FilterTrial(unittest.TestCase):
         with self.assertRaises(p.Stop):
             trials80.check(trial)
 
+    def test_generation_and_host_arms(self):
+        for opts in ({}, {"q8": True}, {"host": True}):
+            _, trial = self.compare(**opts)
+            self.assertEqual(trial["generation"], 81)
+            self.assertEqual(trials80.check(trial), trial["summary"])
+            for edit in (lambda r: r.pop("fast81"), lambda r: r.update(fast81=True),
+                         lambda r: r.update(fast81=0), lambda r: r.update(generation=80),
+                         lambda r: r.update(generation=81.0)):
+                wrong = deepcopy(trial)
+                edit(wrong["runs"][1])
+                with self.assertRaises(p.Stop):
+                    trials80.check(wrong)
+            if not opts.get("host"):
+                old = deepcopy(trial)
+                old["generation"] = 80
+                for run in old["runs"]:
+                    run.update(generation=80, adapter_revision="G80R2")
+                    run.pop("fast81")
+                    for scope in (run, *run["requests"]):
+                        for cell in scope["verify_costs"].values():
+                            for key in ("fast81", *metrics79.HOST81):
+                                cell.pop(key)
+                self.assertEqual(trials80.check(old)["generation"], 80)
+                with self.assertRaises(p.Stop):
+                    trials80.check(dict(old, stage=4, verdict="incomplete"))
+
+    def test_host_abba_with_matching_work(self):
+        calls, data = self.compare(host=True)
+        self.assertEqual(calls, [0, 1, 1, 0])
+        summary = data["summary"]
+        self.assertEqual(summary["experiment"], "Host")
+        self.assertEqual(summary["paired_fast81"], calls)
+        self.assertEqual(summary["paired_q8_split"], [1]*4)
+        self.assertEqual(summary["paired_checks"], [16]*4)
+        self.assertEqual([int(x>0) for x in summary["paired_skipped_syncs"]], calls)
+        self.assertEqual(summary["metrics"]["decode_ms"], dict(
+            original=3250, fast=2600, fast_change_pct=-20,
+            paired_changes_pct=[-16.6667, -22.8571]))
+        self.assertEqual(trials80.check(data), summary)
+        # The cached profile cannot substitute for measurements on each row.
+        for change in (lambda r: r["requests"][0].pop("verify_costs"),
+                       lambda r: r["requests"][1].update(draft_accepted=0),
+                       lambda r: r["requests"][2].update(verify_costs={}),
+                       lambda r: r["q8_dispatch80"].update(split=0),
+                       lambda r: r["filter80"].update(enabled=0),
+                       lambda r: r["long_test"]["answer_digests"].__setitem__(2, "f"*64)):
+            calls, bad = self.compare(change, host=True)
+            self.assertEqual(calls, [0, 1])
+            self.assertNotIn("summary", bad)
+        # Swapping tree depths preserves every total, even the number of
+        # greedy calls. Only checking the per-shape work catches the swap.
+        bad = deepcopy(data)
+        row = bad["runs"][1]["requests"][1]
+        totals = metrics79.handoff81(row)
+        costs = row["verify_costs"]
+        left, right = sorted(k for k in costs if k.startswith("tree_"))
+        a, b = left.split("_d"), right.split("_d")
+        costs[a[0]+"_d"+b[1]] = costs.pop(left)
+        costs[b[0]+"_d"+a[1]] = costs.pop(right)
+        self.assertEqual(metrics79.handoff81(row), totals)
+        with self.assertRaisesRegex(p.Stop, "work_changed"):
+            trials80.check(bad)
+
+    def test_handoff_evidence_is_required_in_both_arms(self):
+        _, good = self.compare(host=True)
+        real = metrics79.handoff81
+        for arm, change in ((0, {"skipped_syncs": 1}), (1, {"skipped_syncs": 0}),
+                            (1, {"mode": 0}), (0, {"guided_rounds": 0}), (1, {"guided_rounds": 0}),
+                            (1, {"head_calls": 999}), (1, {"eligible_handoffs": 999})):
+            target = good["runs"][arm]["requests"][0]
+            def faulty(row):
+                return dict(real(row), **change) if row is target else real(row)
+            with self.subTest(arm=arm, change=change), patch.object(metrics79, "handoff81", faulty), self.assertRaises(p.Stop):
+                trials80.check(good)
+
+    def test_studio_trace_is_independent_of_control_arms(self):
+        with patch.object(bridge,"require67"):
+            hostile = dict(OWNGUFO_BASE81="1", OWNGUFO_HOST_CONTROL81="original", OWNGUFO_TRACE73="1")
+            self.launch(p.config.NATIVE81,env=hostile)
+            self.assertNotIn("OWNGUFO_TRACE73", self.started[-1][1])
+            self.launch(p.config.NATIVE81,["--nano-trace"],env=hostile)
+            _, env, cmd = self.started[-1]
+            self.assertEqual(env["OWNGUFO_TRACE73"],"1")
+            self.assertNotIn("--nano-trace",cmd)
+            self.assertNotIn("OWNGUFO_BASE81",env)
+            self.assertEqual(cmd,self.started[-2][2])
+            for mode in ("--direct","--memory-check","--memory-plan"):
+                with self.assertRaisesRegex(ValueError,"nano-trace"):
+                    self.launch(p.config.NATIVE81,[mode,"--nano-trace"])
+            with self.assertRaisesRegex(ValueError,"nano-trace"):
+                self.launch(p.config.NATIVE80,["--nano-trace"])
+
+    def test_host_control_isolation(self):
+        for label, field, control, expected in ((p.config.NATIVE81, "1", "original", "1"),
+                                                (p.config.NATIVE81, "0", "original", None),
+                                                (p.config.NATIVE81, "1", "1", None),
+                                                (p.config.NATIVE80, "1", "original", None)):
+            with patch.object(bridge, "require67"):
+                self.launch(label, env=dict(OWNGUFO_FIELD_TEST=field, OWNGUFO_BASE81="1",
+                                            OWNGUFO_HOST_CONTROL81=control))
+            _, env, _ = self.started[-1]
+            self.assertEqual(env.get("OWNGUFO_BASE81"), expected)
+            for name in ("OWNGUFO_HOST_CONTROL81", "OWNGUFO_PREFILL80", "OWNGUFO_Q8_BASE80"):
+                self.assertNotIn(name, env)
+        for option, value in (("OWNGUFO_Q8_CONTROL80","original"), ("OWNGUFO_FILTER_CONTROL80","single")):
+            with patch.object(bridge, "require67"), self.assertRaises(ValueError):
+                self.launch(p.config.NATIVE81, env={"OWNGUFO_FIELD_TEST":"1",
+                            "OWNGUFO_HOST_CONTROL81":"original", option:value})
+        with patch.object(p,"child") as proc:
+            for opts in ({}, {"multimodal":True}, {"boundary":True}, {"switch_test":True},
+                         {"single":True}, {"q8_base":True}):
+                with self.assertRaises(p.Stop):
+                    p.run(["-c", "131072"], self.root, 1234, host_base=True, long_test=bool(opts),
+                          context=131072, **opts)
+            proc.assert_not_called()
+        for other in ("--q8-trial", "--filter-trial", "--long-context", "--plus", "--series",
+                      "--boundary", "--long-test", "--long-agent", "--prefill-cancel"):
+            with patch.object(sys, "argv", ["probe", "--host-trial", other]), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                p.main()
+
     def test_isolated_q8_controller(self):
         calls, trial = self.compare(q8=True)
         self.assertEqual(calls, [0,1,1,0])
@@ -191,9 +321,9 @@ class FilterTrial(unittest.TestCase):
             self.assertNotIn("summary",trial)
 
     def test_q8_control_isolation(self):
-        for label,field,control,expected in ((p.config.NATIVE80,"1","original","1"),
-                                             (p.config.NATIVE80,"0","original",None),
-                                             (p.config.NATIVE80,"1","1",None),
+        for label,field,control,expected in ((p.config.NATIVE81,"1","original","1"),
+                                             (p.config.NATIVE81,"0","original",None),
+                                             (p.config.NATIVE81,"1","1",None),
                                              (p.config.NATIVE79,"1","original",None)):
             with patch.object(bridge,"require67"):
                 self.launch(label,env=dict(OWNGUFO_Q8_BASE80="1", OWNGUFO_FIELD_TEST=field,
