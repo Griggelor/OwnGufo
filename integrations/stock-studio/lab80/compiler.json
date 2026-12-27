@@ -1,0 +1,618 @@
+{
+  "fields": [
+    "vgpr_count",
+    "sgpr_count",
+    "wavefront_size",
+    "private_segment_fixed_size",
+    "vgpr_spill_count",
+    "sgpr_spill_count",
+    "group_segment_fixed_size"
+  ],
+  "before": {
+    "exe_sha256": "ce99bd7f5198539806bffa74384e5ea0ee65e69d63eef2ba05f1e2601abae3bb",
+    "objects": 127,
+    "kernels": 4917,
+    "nano": 312,
+    "text_set_sha256": "44abfee84afe4f827875869ac3434d2b3c56efce075cf1f59d889e58f88fd96d",
+    "nano_vgpr_spills": 6,
+    "nano_sgpr_spills": 37,
+    "nano_private_segments": 9,
+    "focus": [
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_113GdpMegaKernelILi4ELb1ELb0EEEvNS2_11GdpMegaArgsE",
+        [
+          120,
+          72,
+          32,
+          12,
+          2,
+          0,
+          17408
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_114GdpBatchKernelILi3ELi2ELb1ELb0ELb1ELb1EEEvNS2_12GdpBatchArgsE",
+        [
+          96,
+          57,
+          32,
+          16,
+          3,
+          0,
+          6144
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_114GdpBatchKernelILi4ELi2ELb1ELb0ELb1ELb1EEEvNS2_12GdpBatchArgsE",
+        [
+          96,
+          57,
+          32,
+          16,
+          3,
+          0,
+          8192
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_114GdpBatchKernelILi6ELi2ELb1ELb1ELb0ELb1EEEvNS2_12GdpBatchArgsE",
+        [
+          120,
+          60,
+          32,
+          32,
+          7,
+          0,
+          12288
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_116GemmQ8RegWKernelILi8ELi8ELi8ELb1ELb0ELb0ELb0EEEvNS3_8GemmArgsE",
+        [
+          240,
+          32,
+          32,
+          120,
+          29,
+          0,
+          36864
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_116GemmQ8RegWKernelILi8ELi8ELi8ELb1ELb1ELb0ELb0EEEvNS3_8GemmArgsE",
+        [
+          240,
+          28,
+          32,
+          120,
+          29,
+          0,
+          36864
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_121IndexerScoreMmaKernelEPKfS5_fPK6__halfiiiPfi",
+        [
+          136,
+          41,
+          32,
+          0,
+          0,
+          0,
+          33792
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_123IndexerScoreLanesKernelENS2_13IdxScoreLanesEf",
+        [
+          117,
+          21,
+          32,
+          0,
+          0,
+          0,
+          8448
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_127IndexerScoreDecodeMmaKernelEPKfS5_fPK6__halfiiiPfii",
+        [
+          118,
+          21,
+          32,
+          0,
+          0,
+          0,
+          8448
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_127IndexerScoreMmaFilterKernelEPKfS5_fPK6__halfiiiPKjP15HIP_vector_typeIjLj2EEiPjSE_",
+        [
+          237,
+          39,
+          32,
+          0,
+          0,
+          0,
+          34176
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_127IndexerScoreMmaSampleKernelEPKfS5_fPK6__halfiiiPfi",
+        [
+          128,
+          58,
+          32,
+          0,
+          0,
+          0,
+          33792
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_130IndexerScoreDecodeSampleKernelEPKfS5_fPK6__halfiiiPfi",
+        [
+          116,
+          33,
+          32,
+          0,
+          0,
+          0,
+          8448
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_133IndexerScoreDecodeMmaFilterKernelEPKfS5_fPK6__halfiiiPKjP15HIP_vector_typeIjLj2EEiPjSE_i",
+        [
+          121,
+          37,
+          32,
+          0,
+          0,
+          0,
+          8544
+        ]
+      ]
+    ]
+  },
+  "after": {
+    "exe_sha256": "8c313c9a4581f790378ade3f8c29f42955dead9058fa9a615456ca1ff86de7dd",
+    "objects": 127,
+    "kernels": 4921,
+    "nano": 316,
+    "text_set_sha256": "c86f6a9238be1223c524488d01735a34057d70fbc34c2f8dc47acf3a5ead0fe9",
+    "nano_vgpr_spills": 6,
+    "nano_sgpr_spills": 37,
+    "nano_private_segments": 9,
+    "focus": [
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_113GdpMegaKernelILi4ELb1ELb0EEEvNS2_11GdpMegaArgsE",
+        [
+          120,
+          72,
+          32,
+          12,
+          2,
+          0,
+          17408
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_114GdpBatchKernelILi3ELi2ELb1ELb0ELb1ELb1EEEvNS2_12GdpBatchArgsE",
+        [
+          96,
+          57,
+          32,
+          16,
+          3,
+          0,
+          6144
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_114GdpBatchKernelILi4ELi2ELb1ELb0ELb1ELb1EEEvNS2_12GdpBatchArgsE",
+        [
+          96,
+          57,
+          32,
+          16,
+          3,
+          0,
+          8192
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_114GdpBatchKernelILi6ELi2ELb1ELb1ELb0ELb1EEEvNS2_12GdpBatchArgsE",
+        [
+          120,
+          60,
+          32,
+          32,
+          7,
+          0,
+          12288
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_116GemmQ8RegWKernelILi8ELi8ELi8ELb1ELb0ELb0ELb0EEEvNS3_8GemmArgsE",
+        [
+          240,
+          32,
+          32,
+          120,
+          29,
+          0,
+          36864
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_116GemmQ8RegWKernelILi8ELi8ELi8ELb1ELb1ELb0ELb0EEEvNS3_8GemmArgsE",
+        [
+          240,
+          28,
+          32,
+          120,
+          29,
+          0,
+          36864
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_121IndexerScoreMmaKernelEPKfS5_fPK6__halfiiiPfi",
+        [
+          136,
+          41,
+          32,
+          0,
+          0,
+          0,
+          33792
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_123IndexerScoreLanesKernelENS2_13IdxScoreLanesEf",
+        [
+          117,
+          21,
+          32,
+          0,
+          0,
+          0,
+          8448
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_127IndexerScoreDecodeMmaKernelILi2EEEvPKfS6_fPK6__halfiiiPfii",
+        [
+          131,
+          18,
+          32,
+          0,
+          0,
+          0,
+          2112
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_127IndexerScoreDecodeMmaKernelILi4EEEvPKfS6_fPK6__halfiiiPfii",
+        [
+          132,
+          22,
+          32,
+          0,
+          0,
+          0,
+          4224
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_127IndexerScoreDecodeMmaKernelILi8EEEvPKfS6_fPK6__halfiiiPfii",
+        [
+          118,
+          21,
+          32,
+          0,
+          0,
+          0,
+          8448
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_127IndexerScoreMmaFilterKernelEPKfS5_fPK6__halfiiiPKjP15HIP_vector_typeIjLj2EEiPjSE_",
+        [
+          237,
+          39,
+          32,
+          0,
+          0,
+          0,
+          34176
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_127IndexerScoreMmaSampleKernelEPKfS5_fPK6__halfiiiPfi",
+        [
+          128,
+          58,
+          32,
+          0,
+          0,
+          0,
+          33792
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_130IndexerScoreDecodeSampleKernelEPKfS5_fPK6__halfiiiPfi",
+        [
+          116,
+          33,
+          32,
+          0,
+          0,
+          0,
+          8448
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_133IndexerScoreDecodeMmaFilterKernelILi4EEEvPKfS6_fPK6__halfiiiPKjP15HIP_vector_typeIjLj2EEiPjSF_i",
+        [
+          122,
+          39,
+          32,
+          0,
+          0,
+          0,
+          4272
+        ]
+      ],
+      [
+        "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_133IndexerScoreDecodeMmaFilterKernelILi8EEEvPKfS6_fPK6__halfiiiPKjP15HIP_vector_typeIjLj2EEiPjSF_i",
+        [
+          121,
+          37,
+          32,
+          0,
+          0,
+          0,
+          8544
+        ]
+      ]
+    ]
+  },
+  "code_objects": {
+    "same": 122,
+    "left": 5,
+    "right": 5
+  },
+  "metadata": {
+    "same": 4915,
+    "left": 2,
+    "right": 6
+  },
+  "lab": {
+    "kernels": {
+      "total": 121,
+      "common": 121,
+      "baseline_in_exe": true,
+      "base": {
+        "text": "4b478ad39d7568d4c7fee83cb2cc5c293c12a995e3ecb7732cfc057f9c561bd8",
+        "differences": 0,
+        "vgpr_spill_kernels": 0,
+        "vgpr_spill_sum": 0,
+        "private_growth": 0,
+        "focus": []
+      },
+      "noslp": {
+        "text": "d489844825c204ff88ed1676d55ee59092410db1e90af05c1f9d72dc0a836703",
+        "differences": 3,
+        "vgpr_spill_kernels": 0,
+        "vgpr_spill_sum": 0,
+        "private_growth": 0,
+        "focus": [
+          [
+            "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_111MoeUpKernelILb0ELb0EEEvPKhS6_PK15HIP_vector_typeIjLj2EEPKfPKiPfPKPKv",
+            [
+              106,
+              18,
+              32,
+              0,
+              0,
+              0,
+              256
+            ],
+            [
+              104,
+              18,
+              32,
+              0,
+              0,
+              0,
+              256
+            ]
+          ],
+          [
+            "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_111MoeUpKernelILb0ELb1EEEvPKhS6_PK15HIP_vector_typeIjLj2EEPKfPKiPfPKPKv",
+            [
+              96,
+              18,
+              32,
+              0,
+              0,
+              0,
+              256
+            ],
+            [
+              101,
+              18,
+              32,
+              0,
+              0,
+              0,
+              256
+            ]
+          ],
+          [
+            "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_116MoeDownRawKernelEPKPKvPKfPKiPf",
+            [
+              95,
+              18,
+              32,
+              0,
+              0,
+              0,
+              2048
+            ],
+            [
+              101,
+              18,
+              32,
+              0,
+              0,
+              0,
+              2048
+            ]
+          ]
+        ]
+      },
+      "opt2": {
+        "text": "654b277668e9247fd211b2d1dabe1a2c4441b6e8a158dc6ebdc74812b68a9191",
+        "differences": 0,
+        "vgpr_spill_kernels": 0,
+        "vgpr_spill_sum": 0,
+        "private_growth": 0,
+        "focus": []
+      }
+    },
+    "prefill": {
+      "total": 92,
+      "common": 92,
+      "baseline_in_exe": true,
+      "base": {
+        "text": "d6b346f74c77802c4d5d833404f2ad07997f02fe0d67b1488103a3eebc189e04",
+        "differences": 0,
+        "vgpr_spill_kernels": 2,
+        "vgpr_spill_sum": 58,
+        "private_growth": 0,
+        "focus": []
+      },
+      "noslp": {
+        "text": "18a997848f4ff60956625f153d8934e4771d9c4e3cd196d0970b77aac99d9584",
+        "differences": 2,
+        "vgpr_spill_kernels": 2,
+        "vgpr_spill_sum": 58,
+        "private_growth": 0,
+        "focus": [
+          [
+            "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_115E8m0RangeKernelEPK15HIP_vector_typeIjLj4EEPKhyiibPi",
+            [
+              39,
+              68,
+              32,
+              0,
+              0,
+              0,
+              5120
+            ],
+            [
+              41,
+              68,
+              32,
+              0,
+              0,
+              0,
+              5120
+            ]
+          ],
+          [
+            "_ZN4gufo6models9nemochonk4hipk12_GLOBAL__N_116GdpConvFixKernelEPKfiS5_S5_Pfiii",
+            [
+              94,
+              20,
+              32,
+              0,
+              0,
+              0,
+              512
+            ],
+            [
+              59,
+              20,
+              32,
+              0,
+              0,
+              0,
+              512
+            ]
+          ]
+        ]
+      },
+      "opt2": {
+        "text": "34ee4717a2847198a5bb8acd086802e2910d61f37128728baacb59802043ef74",
+        "differences": 20,
+        "vgpr_spill_kernels": 2,
+        "vgpr_spill_sum": 58,
+        "private_growth": 0,
+        "focus": []
+      }
+    },
+    "mega_gdp": {
+      "total": 11,
+      "common": 11,
+      "baseline_in_exe": true,
+      "base": {
+        "text": "392a6d60137b97714a3f529fe041a54f472ae75604fff36dd757cd2e56b55aff",
+        "differences": 0,
+        "vgpr_spill_kernels": 1,
+        "vgpr_spill_sum": 2,
+        "private_growth": 0,
+        "focus": []
+      },
+      "noslp": {
+        "text": "392a6d60137b97714a3f529fe041a54f472ae75604fff36dd757cd2e56b55aff",
+        "differences": 0,
+        "vgpr_spill_kernels": 1,
+        "vgpr_spill_sum": 2,
+        "private_growth": 0,
+        "focus": []
+      },
+      "opt2": {
+        "text": "e1872d3fca1356b91242a0608d9a42bedbfd7d81dc608a368fa102d274d1955d",
+        "differences": 0,
+        "vgpr_spill_kernels": 1,
+        "vgpr_spill_sum": 2,
+        "private_growth": 0,
+        "focus": []
+      }
+    },
+    "mega_batch": {
+      "total": 22,
+      "common": 22,
+      "baseline_in_exe": true,
+      "base": {
+        "text": "f9d4c90c3fdbf5e33665eb00041ac16aad67c20af734387dae6e673610184412",
+        "differences": 0,
+        "vgpr_spill_kernels": 3,
+        "vgpr_spill_sum": 13,
+        "private_growth": 0,
+        "focus": []
+      },
+      "noslp": {
+        "text": "f9d4c90c3fdbf5e33665eb00041ac16aad67c20af734387dae6e673610184412",
+        "differences": 0,
+        "vgpr_spill_kernels": 3,
+        "vgpr_spill_sum": 13,
+        "private_growth": 0,
+        "focus": []
+      },
+      "opt2": {
+        "text": "4e9357f8dc04b3ca9eb956693fc25025f1e5c9a747f2b922af6ff6934313d70b",
+        "differences": 0,
+        "vgpr_spill_kernels": 3,
+        "vgpr_spill_sum": 13,
+        "private_growth": 0,
+        "focus": []
+      }
+    }
+  }
+}
