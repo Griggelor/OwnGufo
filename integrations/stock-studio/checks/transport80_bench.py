@@ -74,7 +74,9 @@ def measure(raw, expected, should_rewrite, runs):
     for iteration in range(runs + 1):
         for name, writer in writers:
             row = result[name]
-            with (patch.object(transport80, "encode_large", writer),
+            # Keep both historical writer measurements on the original reader.
+            with (patch.object(transport80, "read_media", lambda *args: None),
+                  patch.object(transport80, "encode_large", writer),
                   patch.object(transport80, "_eligible", observed)):
                 if not iteration:
                     tracemalloc.start()

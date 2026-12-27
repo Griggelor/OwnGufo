@@ -1,0 +1,55 @@
+{
+  "argument": {
+    "alignment": 8,
+    "kind": "by_value",
+    "offset": 0,
+    "size": 208
+  },
+  "g79": {
+    "archive_sha256": "c643c88829dcf0c8ee9f5c31d919617a096974d2786c41bd4bad3c69cf87d6ef",
+    "elf_sha256": "ca057c53ce9dde0c54b0eeaf20fecb205a6ffb994ac27c86bd275774556318c8",
+    "exe_sha256": "8c313c9a4581f790378ade3f8c29f42955dead9058fa9a615456ca1ff86de7dd",
+    "kernels": {
+      "f16_control": {
+        "descriptor_bytes": 208,
+        "entry_va": 2573568
+      },
+      "f32_control": {
+        "descriptor_bytes": 208,
+        "entry_va": 2935040
+      }
+    }
+  },
+  "g80": {
+    "archive_sha256": "b7dc4cf94e9b48441c0f787065bb6eaf9fad1c27a8fa1e7cba4bec9c3fbd6eb4",
+    "elf_sha256": "3d5be5cc052ed5398d01f5a7550e22d1aaaf21e2a3597babefbb554fad1791d2",
+    "exe_sha256": "ee612231d5820c9e642ae509024ee3f42cf4af42e4426b93e633680cab0ec2e7",
+    "kernels": {
+      "f16_add": {
+        "descriptor_bytes": 208,
+        "entry_va": 2641152
+      },
+      "f16_control": {
+        "descriptor_bytes": 208,
+        "entry_va": 2578688
+      },
+      "f16_other": {
+        "descriptor_bytes": 208,
+        "entry_va": 2656768
+      },
+      "f32_add": {
+        "descriptor_bytes": 208,
+        "entry_va": 3070976
+      },
+      "f32_control": {
+        "descriptor_bytes": 208,
+        "entry_va": 3010816
+      },
+      "f32_other": {
+        "descriptor_bytes": 208,
+        "entry_va": 3084288
+      }
+    }
+  },
+  "scope": "gfx1151_static_outer_kernarg_and_descriptor"
+}

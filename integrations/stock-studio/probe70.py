@@ -514,10 +514,17 @@ def score_image_run(report, observed):
         return
     prefill, decode = http["prefill_tps"], http["decode_tps"]
     sources = row.get("draft_sources", {})
+    # At equal work, reducing the phase time to rate/target of its current
+    # value reaches the target. No overlap assumption, never sum the phases.
+    def cuts(pp, tg):
+        return dict(prefill=max(0.0, 100 * (1 - prefill / pp)),
+                    decode=max(0.0, 100 * (1 - decode / tg)))
+
     report["cold_image_sample"] = dict(fresh=long73.TARGET, generated=row["generated_tokens"],
         prefill_tps=prefill, decode_tps=decode, ttft_ms=row["ttft_ms"],
         mtp_first_dispatch=row.get("mtp_first_dispatch", []),
         verified_rounds={name: data["rounds"] for name, data in sources.items()},
+        required_time_cut_pct={"2500_100": cuts(2500, 100), "3000_130": cuts(3000, 130)},
         at_least_2000_50=prefill >= 2000 and decode >= 50,
         at_least_2000_70=prefill >= 2000 and decode >= 70,
         at_least_2500_100=prefill >= 2500 and decode >= 100,
@@ -611,7 +618,7 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
     report = evidence(lines, state)
     state.pop("_journal", None)
     observations = state.pop("observations", ())
-    report.update(state)
+    report.update(state, adapter_revision=config.ADAPTER_REVISION)
     if plus:
         if tuple(state.get("steps", ())) != smoke71.STEPS or not state.get("tool_cleanup"):
             errors.add("plus_incomplete")
@@ -716,7 +723,7 @@ def series(model, digest):
     if profile.name != "gufo-nano":
         raise Stop("nano_only")
     sequence = dict(id=secrets.token_hex(12), model=pairs72.model_stat(resolve(str(first), studio=True)),
-                    generation=80, verdict="incomplete", runs=[])
+                    generation=80, adapter_revision=config.ADAPTER_REVISION, verdict="incomplete", runs=[])
     path = ADAPTER / (time.strftime("Nano-G80-Serie-%Y%m%d-%H%M%S-") + sequence["id"][:12] + ".json")
     path.touch(exist_ok=False)
     print("Sammelbericht", path.name, flush=True)
@@ -930,7 +937,7 @@ def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequ
     journal = pairs72.Journal(ADAPTER / name, context, digest, parts)
     if sequence is not None:
         journal.info["series_id"] = sequence["id"]
-    print(f"Starte G80 mit {context} Positionen und MTP. Bitte 65 Sekunden Leerlauf abwarten.", flush=True)
+    print(f"Starte {config.ADAPTER_REVISION} mit {context} Positionen und MTP. Bitte 65 Sekunden Leerlauf abwarten.", flush=True)
     if plus:
         print("Plus nach bestandener Kurzpruefung, danach nochmals 65 Sekunden Leerlauf.", flush=True)
     report = run(argv, ADAPTER, port, plus=plus, compare=compare, context=context, journal=journal,

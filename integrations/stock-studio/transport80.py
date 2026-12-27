@@ -1,4 +1,6 @@
-"""UTF-8 writer for large, already validated Studio JSON objects."""
+"""Large Studio media requests. Keep stdlib JSON parsing and compact UTF-8 output."""
+import json
+import re
 from io import BytesIO
 from json import JSONEncoder
 from json.encoder import encode_basestring
@@ -80,3 +82,80 @@ def _emit(value, write, encoder):
         write(b']')
     else:
         write(encoder.encode(value).encode())
+
+
+# Only object values under literal URL keys. Keep the quotes in the JSON
+# document. Never remove structural characters, escapes or control bytes.
+_URL = re.compile(br'"(?:url|image_url)"[ \t\r\n]*:[ \t\r\n]*"(data:image/[A-Za-z0-9.+-]{1,48};base64,)')
+_UNSAFE = (*range(32), ord('\\'))
+_SIDE = 1 << 20
+
+
+def read_media(raw, unique, finite_number):
+    """Parse UTF-8 bytes without widening a whole image to 2/4-byte Unicode.
+
+    A candidate must be a complete, unescaped, printable ASCII value.
+    The stdlib still parses all JSON structure and every other value. The
+    original strings are restored in the object hook before any translation.
+    None requests ordinary decoding. No cache survives this call.
+    """
+    if (len(raw) < _SIDE or raw.find(b';', 0, _SIDE + 80) < 0
+            or raw.find(b'"data:image/', 0, _SIDE + 16) < 0
+            or raw.find(b'url"', 0, _SIDE) < 0):
+        return None
+    parts, spans = [], {}
+    view = memoryview(raw)
+    offset = pos = covered = seen = 0
+    while match := _URL.search(raw, pos, covered + _SIDE + 80):
+        # A suffix of a longer escaped object key is not a literal URL key.
+        if match.start() and raw[match.start() - 1] == 92:
+            return None
+        seen += 1
+        a = match.start(1)
+        if seen > 64 or a - covered > _SIDE:
+            return None
+        b = raw.find(b'"', match.end())
+        if b < 0:
+            return None
+        pos = b + 1
+        if b - a < 4 * _CHUNK:
+            continue
+        if len(spans) >= 32 or any(raw.find(c, a, b) >= 0 for c in _UNSAFE):
+            return None
+        # A literal NUL is invalid JSON. Its only valid spelling is \u0000.
+        # Exclude it from every original fragment before inserting any marker.
+        if raw.find(b'\\u0000', offset, a) >= 0:
+            return None
+        slot = str(len(spans))
+        spans['\0' + slot] = view[a:b]
+        parts.extend((view[offset:a], b'\\u0000' + slot.encode("ascii")))
+        covered += b - a
+        offset = b
+    if (not spans or len(raw) - covered > min(_SIDE, len(raw)//2)
+            or raw.find(b'\\u0000', offset) >= 0):
+        return None
+    parts.append(view[offset:])
+    images = len(spans)
+
+    def restore(pairs):
+        obj = unique(pairs)
+        for key in ("url", "image_url"):
+            token = obj.get(key)
+            if isinstance(token, str) and token.startswith('\0'):
+                span = spans.pop(token, None)
+                if span is None:
+                    raise ValueError("Invalid media placement")
+                obj[key] = str(span, "ascii")
+        return obj
+
+    try:
+        payload = json.loads(b"".join(parts).decode("utf-8"), object_pairs_hook=restore,
+                             parse_float=finite_number, parse_constant=finite_number)
+    except UnicodeDecodeError as error:
+        # Valid non-ASCII within the URI must still follow the ordinary path.
+        if error.encoding == "ascii":
+            return None
+        raise
+    if spans:
+        raise ValueError("Unconsumed media value")
+    return payload, images, covered

@@ -79,6 +79,7 @@ class Series(unittest.TestCase):
         report, = self.root.glob("Nano-G80-Serie-*.json")
         data = json.loads(report.read_bytes())
         self.assertNotIn(str(self.root), json.dumps(data))
+        self.assertEqual(data["adapter_revision"], "G80R1")
         self.assertEqual(len(seen),len(data["runs"]))
         self.assertTrue(all(r["run_info"]["series_id"] == data["id"] for r in data["runs"]))
         return code, seen, data
@@ -157,3 +158,18 @@ class Series(unittest.TestCase):
             self.assertEqual(report["cold_image_sample"]["mtp_first_dispatch"], [])
             self.assertEqual(report["cold_image_sample"]["verified_rounds"], {})
             self.assertFalse(report["cold_image_sample"]["at_least_2500_100"])
+
+    def test_phase_targets_use_only_one_cold_image(self):
+        for pre, dec, first, second in (
+                (1250, 65, (50, 35), (100 * 1750 / 3000, 50)),
+                (2500, 130, (0, 0), (100 / 6, 0)),
+                (4000, 200, (0, 0), (0, 0))):
+            report = dict(verdict="pass", long_test=dict(multimodal=True, codes_verified=32),
+                          requests=[dict(vision_encoded=1, prefill_tokens=130000, cached_tokens=0,
+                                         generated_tokens=100, ttft_ms=75000), {}, {}])
+            p.score_image_run(report, [dict(step="long_cold", prefill_tps=pre, decode_tps=dec),
+                                       dict(prefill_tps=4000, decode_tps=180), {}])
+            cuts = report["cold_image_sample"]["required_time_cut_pct"]
+            for target, (pp, tg) in (("2500_100", first), ("3000_130", second)):
+                self.assertAlmostEqual(cuts[target]["prefill"], pp)
+                self.assertAlmostEqual(cuts[target]["decode"], tg)

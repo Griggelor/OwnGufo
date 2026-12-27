@@ -85,7 +85,7 @@ def exercise(folder):
     valid = info.get("native_generation") == 80
     for host in ("llama-server.exe", "Gufo-Direct.exe"):
         banner = subprocess.check_output([folder / "Adapter" / host, "--version"], timeout=20)
-        if b"Gufo Studio G80" not in banner or (valid and NATIVE80.encode() not in banner):
+        if b"Gufo Studio G80R1" not in banner or (valid and NATIVE80.encode() not in banner):
             raise ValueError(f"Wrong adapter version in {host}")
     check = subprocess.run(probe+["--flash-plan", "--check-install"], capture_output=True, timeout=20)
     if check.returncode or check.stdout.strip() != b"Flash dialog OK":

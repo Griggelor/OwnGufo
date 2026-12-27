@@ -76,7 +76,7 @@ def summarize(lines):
     placements, chats, errors, stats = [], [], {}, []
     model_needs = []
     native, issues = {}, set()
-    media = {}
+    media, reads = {}, {}
     retention = Retention(262144)  # Adapter maximum, not a per-request context.
     cache_events = {}
     gpu_wait_gave_up = chat_failures = pending = 0
@@ -106,6 +106,16 @@ def summarize(lines):
         pairs = re.findall(r"(?:^|\s)([a-z_][a-z_0-9]*)=(\S*)", line)
         f = dict(pairs)
         event = f.get("event")
+        if event == "media_read80":
+            numbers = [f.get(k, "") for k in ("images", "uri_bytes", "input_bytes")]
+            if len(f) == len(pairs) and all(re.fullmatch(r"[1-9][0-9]{0,8}", n) for n in numbers):
+                images, covered, size = map(int, numbers)
+                if (1 <= images <= 32 and 1 << 20 <= size <= 128 << 20 and
+                        images * 262144 <= covered and images * 9 <= size - covered <= min(1 << 20, size//2)):
+                    for key, n in dict(requests=1, images=images, uri_bytes=covered, input_bytes=size).items():
+                        reads[key] = reads.get(key, 0) + n
+                    continue
+            reads["invalid"] = reads.get("invalid", 0) + 1
         if event == "media_json80":
             mode = f.get("mode")
             counts = [f.get(k, "") for k in ("input_bytes", "output_bytes")]
@@ -353,6 +363,8 @@ def summarize(lines):
                   memory_plans=plans, chat_options=options,
                   actual_placement=next(iter(placement_evidence)) if len(placement_evidence) == 1 else "unknown",
                   queue_budgets=queue_budgets, queue_policies=queue_policies, engine_contracts=engine_contracts)
+    if reads:
+        result["media_read80"] = reads
     if media:
         result["media_json80"] = media
     observed = retention.report()

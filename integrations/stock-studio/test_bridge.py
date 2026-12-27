@@ -227,6 +227,25 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(calls[0]["function"]["name"], "mock-update")
             self.assertEqual(json.loads("".join(c["function"]["arguments"] for c in calls)), ARGS)
 
+    def test_large_media_then_stream(self):
+        # Also exercised against the actual Windows launcher and packaged
+        # interpreter. Only the backend process is synthetic.
+        body = json.loads(b.encode(BODY))
+        content = body["messages"][0]["content"]
+        content[0]["image_url"]["url"] += "A" * (1 << 20)
+        content.append({"type": "text", "text": "Grüße 🙂"})
+        with launch() as port:
+            status, data = fetch(port, b.CHAT, dict(body, enable_thinking=False))
+            self.assertEqual(status, 200)
+            expected = dict(body, chat_template_kwargs={"enable_thinking": False})
+            self.assertTrue(json.loads(data) == expected)
+            status, data = fetch(port, b.CHAT, dict(body, stream=True))
+            self.assertEqual(status, 200)
+            events = [line[6:] for line in data.decode().splitlines() if line.startswith("data: ")]
+            self.assertEqual(events[-1], "[DONE]")
+            args = (json.loads(e)["choices"][0]["delta"]["tool_calls"][0] for e in events[:-2])
+            self.assertEqual(json.loads("".join(c["function"]["arguments"] for c in args)), ARGS)
+
     def test_nano_backend_errors_and_next_request(self):
         error = (b'{"error":{"message":"synthetic GPU wait","type":"server_error",'
                  b'"code":"test_step_failed"}}')

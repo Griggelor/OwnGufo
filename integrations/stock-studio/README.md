@@ -1,20 +1,24 @@
-# OwnGufo G80 für Unsloth Studio
+# OwnGufo G80R1 für Unsloth Studio
 
 Windows x64, ein lokaler Modellprozess und eine Sitzung. Im Vollpaket liegen **Adapter**, **gufo** und **reference** nebeneinander. Das Manifest und alle drei Ordner zusammen lassen. Studio bleibt unverändert. [Projekt und aktuelle Abnahme](https://github.com/Griggelor/OwnGufo/blob/studio/START_HERE.md).
 
 **Flash Next nach dem Systemstillstand auf der betroffenen 8060S weiter pausieren.** G80 stoppt dieses Profil vor beiden Modellstarts. Die Diagnose ohne Modellstart steht unten. Die Sperre gilt für den Adapter, direkte Aufrufe von gufo.exe sind davon unabhängig. `inventory_complete=1` bestätigt den geprüften Dateiaufbau. Das ist keine GPU-Freigabe. Die Summen für unterschiedliche Puffergrößen oder Speicherpfade sind Alternativen.
 
+**G80R1** aktualisiert den Studio-Adapter. Die native Engine, HIP, StrictVRAM und die Flash-Sperre bleiben auf G80. Das Serienprotokoll nennt die Adapterrevision unter `adapter_revision`. Generationsnummer 80 und Dateinamen bleiben kompatibel.
+
+Große, unmaskierte Bild-URLs kann der Adapter beim JSON-Einlesen separat übernehmen. Die lokale Logauswertung zeigt für Chat-Anfragen unter `media_read80` Anzahl und Umfang dieser Treffer. `media_json80` zeigt getrennt, wie der Adapter die Ausgabe geschrieben hat. Bei Streams bündelt er bereits vollständig gelesene Ereignisse ohne auf weitere Tokens zu warten. Die Serie nutzt ein kleines Bild. Die Optimierungen für große Bilder und Streams betreffen vor allem den Studio-Alltag.
+
 ## Erster Test auf der 8060S
 
 **Einmal auswählen und die Prüfungen nacheinander laufen lassen.** Dazu zuerst Schritt 1 erledigen. Dann `Adapter/Nano-Serie.cmd` öffnen und mit `ja` bestätigen. Den ersten Nano-Teil auswählen. Die Serie enthält Plus, die beiden Kapazitätsvergleiche und die beiden Langtests in dieser Reihenfolge. Fünf frische Modellstarts und insgesamt sechs Wartezeiten von je 65 Sekunden einplanen. Den Rechner in dieser Zeit für den Test frei halten. Das Programm stoppt vor der nächsten Stufe bei einem fehlenden Nachweis, einem erkannten Modellwechsel, einem geänderten Energieschema oder ab 512 MiB zusätzlichem Shared-Verbrauch gegenüber der ersten Chatprobe. Bei einem Abbruch den jüngsten Einzelbericht zusammen mit `Nano-G80-Serie-*.json` prüfen. Bei vollständigem Durchlauf reicht der Sammelbericht.
 
-Im Sammelbericht zeigt `capacity_pair` die Unterschiede zwischen 8.192 und 131.072 Plätzen für identische 6.001 frische Positionen. Nur bei gleicher Serie und passender Ausgabe wird verglichen. `cold_image_sample` im letzten Einzelteil ist der Leistungstest mit 130.000 frischen Eingabepositionen und Bild. Eine bestandene Funktion bedeutet noch keine erreichte Zielrate. Die vier Zielstufen beziehen sich jeweils auf beide ungerundeten Raten dieser einen Anfrage.
+Im Sammelbericht zeigt `capacity_pair` die Unterschiede zwischen 8.192 und 131.072 Plätzen für identische 6.001 frische Positionen. Nur bei gleicher Serie und passender Ausgabe wird verglichen. `cold_image_sample` im letzten Einzelteil ist der Leistungstest mit 130.000 frischen Eingabepositionen und Bild. Eine bestandene Funktion bedeutet noch keine erreichte Zielrate. Die vier Zielstufen beziehen sich jeweils auf beide ungerundeten Raten dieser einen Anfrage. Unter `required_time_cut_pct` steht für jede Zielstufe, um wie viel Prozent die einzelne Phase bei gleicher Tokenzahl kürzer werden müsste. Null bedeutet, dass die Phase das jeweilige Ziel erreicht hat. Beide Prozentwerte getrennt betrachten.
 
 Bei `request_clock` passen mindestens eine gemeldete Zeit und die Zeitmessung des Clients oder des Servers nicht zusammen. `shared_growth` erfasst auch die letzte Leerlaufphase. Bei `power_changed` oder `model_changed` entfällt die Leistungswertung. In allen vier Fällen den Sammelbericht und den jüngsten Einzelbericht behalten und vor höherer Last die Ursache prüfen.
 
 **Einzelprüfung mit manueller Entscheidung vor höherer Last**
 
-1. Das ganze ZIP in ein frisches, beschreibbares Verzeichnis entpacken. G79 als Rückweg separat aufheben. Andere Modelle entladen, laufende Server schließen.
+1. Das ganze ZIP in ein frisches, beschreibbares Verzeichnis entpacken. Das bisherige G80-Paket als Rückweg separat aufheben. Andere Modelle entladen, laufende Server schließen.
 2. **`Adapter/Nano-Plus.cmd`** doppelklicken. Den ersten Teil des Nano-GGUF auswählen. Der Test findet den zweiten Teil, den MTP-Kopf und den BF16-Projektor bei der unten beschriebenen Ablage.
 3. Der Test prüft den Start, eine Textantwort und 65 Sekunden Leerlauf. Bei Erfolg folgen Bild und Folgefrage, ein lokaler Testschreibvorgang in einem eigenen temporären Verzeichnis mit Rücklesung, ein abgebrochener Stream, eine neue Anfrage und nochmals 65 Sekunden Leerlauf. Der Prozessbaum wird beendet. Keine externen Werkzeuge, kein Upload.
 4. Den Bericht `Adapter/Nano-G80-Plus-*.json` prüfen. Bei `fail`, `incomplete`, Speicherstopp oder auffälligem Shared-Anstieg keine längere Last starten. `reasons`, `stop_details`, `phases` und `cache_limits` helfen beim Eingrenzen. Bei vorzeitigem Abbruch zeigt `last_stage` im Zwischenstand die zuletzt begonnene Prüfung. Vor dem ersten erfolgreichen Schreibzugriff oder bei einem Datenträgerfehler kann der Bericht fehlen. Ein noch laufender Versuch trägt ebenfalls `incomplete`.

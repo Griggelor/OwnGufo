@@ -26,7 +26,7 @@ from adapter_config import (EFFORTS, engine_home, identity, memory_options,
                             request_settings, safe_build, queue_policy, verify_version, FIXED_LABEL, EngineMismatch)
 from memory_watch import monitor
 from policy67 import configure
-from adapter_config import PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, NATIVE80, CAPACITY
+from adapter_config import ADAPTER_REVISION, PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, NATIVE80, CAPACITY
 from budget67 import plan67, require67
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
@@ -37,7 +37,7 @@ LIMIT = 128 * 1024 * 1024
 GETS = {"/props", "/slots", "/v1/slots", "/models", "/v1/models", "/ready"}
 POSTS = {CHAT, COUNT, "/apply-template", "/tokenize", "/completion",
          "/v1/completions", "/v1/responses", "/v1/responses/input_tokens"}
-HELP = """Gufo Studio adapter G80 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
+HELP = f"""Gufo Studio adapter {ADAPTER_REVISION} for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
 -m, --model FILE             first split
 -c, --ctx-size N             total context (0 selects 262144)
 --port PORT                  Studio loopback port
@@ -67,7 +67,7 @@ HELP = """Gufo Studio adapter G80 for Nano, Flash-Next and Qwen4 GGUF (one GPU a
 --direct                     native Gufo control, port 8091 by default
 --version                    show adapter version
 """
-VERSION = "version: Gufo Studio G80, MTP, DFlash2 and vision"
+VERSION = f"version: Gufo Studio {ADAPTER_REVISION}, MTP, DFlash2 and vision"
 
 
 def note(message):
@@ -199,8 +199,12 @@ def translate(path, raw, defaults=None, budget=None, report=None):
     # and Unicode escapes. Reject non-finite numbers even without re-encoding.
     utf8 = (isinstance(raw, bytes) and raw.startswith((b"{", b" ", b"\t", b"\n", b"\r"))
             and b"\x00" not in raw[:4])
-    original = json.loads(raw.decode("utf-8") if utf8 else raw, object_pairs_hook=unique,
-                          parse_float=finite_number, parse_constant=finite_number)
+    media = transport80.read_media(raw, unique, finite_number) if utf8 and len(raw) >= 1 << 20 else None
+    if media is not None:
+        original, images, covered = media
+    else:
+        original = json.loads(raw.decode("utf-8") if utf8 else raw, object_pairs_hook=unique,
+                              parse_float=finite_number, parse_constant=finite_number)
     if not isinstance(original, dict):
         raise ValueError("Request body must be an object")
     payload = original.copy()
@@ -212,6 +216,8 @@ def translate(path, raw, defaults=None, budget=None, report=None):
             return data
 
         large = utf8 and len(raw) >= 1 << 20
+        if report and media is not None:
+            note(f"event=media_read80 images={images} uri_bytes={covered} input_bytes={len(raw)}")
         if utf8 and payload == original and b"\\u" not in raw:
             if report and large and b";base64," in raw:
                 return traced(raw, "unchanged")
@@ -499,7 +505,9 @@ CHAT_ENDINGS = tuple(b"data:" + space + b"[DONE]" + newline * 2
                      for space in (b" ", b"") for newline in (b"\n", b"\r\n"))
 
 
-SSE_BOUNDARY = re.compile(rb"\r?\n\r?\n")
+# Only match.end() matters. Start on LF so the regex can skip directly
+# to newlines, including the first LF of CRLF-separated events.
+SSE_BOUNDARY = re.compile(rb"\n\r?\n")
 RESPONSE_END = re.compile(rb"event: (response\.(?:completed|incomplete|failed))\r?\n")
 
 
@@ -524,35 +532,62 @@ def response_end(event):
     return True
 
 
-def relay_chunks(res, chat_stream, responses=False):
-    # Gufo writes compact, single-line JSON SSE events. Bound the partial
-    # event, search only new bytes plus a possible split separator, and hold
-    # the terminal event until the transfer has actually finished.
+def _event_bytes(data, start, end):
+    # A full bytes slice reuses the read buffer. Copy fragmented events
+    # directly from the mutable buffer without an intermediate bytearray.
+    if isinstance(data, bytes):
+        return data[start:end]
+    return bytes(memoryview(data)[start:end])
+
+
+def relay_chunks(res, chat_stream, responses=False, *, batch=False):
+    # The HTTP writer can send a whole validated prefix from one read1.
+    # Other callers still get individual events. Never read ahead to batch.
     pending = bytearray()
     terminal = None
     while chunk := res.read1(65536):
         if not (chat_stream or responses):
             yield chunk
             continue
-        scan = max(0, len(pending) - 3)
-        pending.extend(chunk)
-        start = 0
-        for match in SSE_BOUNDARY.finditer(pending, scan):
-            if match.end() - start > LIMIT:
+        if pending:
+            scan = max(0, len(pending) - 3)
+            pending.extend(chunk)
+            data = pending
+        else:
+            scan = 0
+            data = chunk
+        start = sent = 0
+        for match in SSE_BOUNDARY.finditer(data, scan):
+            end = match.end()
+            if end - start > LIMIT:
+                if sent < start:
+                    yield _event_bytes(data, 0, start)
                 raise http.client.IncompleteRead(b"")
-            event = bytes(memoryview(pending)[start:match.end()])
-            start = match.end()
             if terminal is not None:
                 # The HTTP writer can still queue a heartbeat after [DONE].
-                if event.rstrip(b"\r\n") != b": ping":
+                if data[start:end].rstrip(b"\r\n") != b": ping":
                     raise http.client.IncompleteRead(b"")
-            elif ((chat_stream and event in CHAT_ENDINGS)
-                  or (responses and response_end(event))):
-                terminal = event
-            else:
-                yield event
-        if start:
-            del pending[:start]
+                sent = end
+            elif ((chat_stream and data.startswith(CHAT_ENDINGS, start, end))
+                  or (responses and RESPONSE_END.match(data, start, end))):
+                # Forward preceding valid events even if terminal validation fails.
+                if sent < start:
+                    yield _event_bytes(data, 0, start)
+                terminal = _event_bytes(data, start, end)
+                if responses:
+                    response_end(terminal)
+                sent = end
+            elif not batch:
+                yield _event_bytes(data, start, end)
+                sent = end
+            start = end
+        if sent < start:
+            yield _event_bytes(data, 0, start)
+        if data is pending:
+            if start:
+                del pending[:start]
+        elif start < len(data):
+            pending.extend(data[start:])
         if len(pending) > LIMIT:
             raise http.client.IncompleteRead(b"")
     if res.length or pending or ((chat_stream or responses) and terminal is None):
@@ -783,7 +818,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.started = True
             self.end_headers()
-            for chunk in relay_chunks(res, chat_stream, responses):
+            for chunk in relay_chunks(res, chat_stream, responses, batch=True):
                 if chunked:
                     self.wfile.write(b"%x\r\n" % len(chunk) + chunk + b"\r\n")
                 else:
