@@ -26,7 +26,7 @@ from adapter_config import (EFFORTS, engine_home, identity, memory_options,
                             request_settings, safe_build, queue_policy, verify_version, FIXED_LABEL, EngineMismatch)
 from memory_watch import monitor
 from policy67 import configure
-from adapter_config import PINNED, NATIVES, COUNTED, NATIVE70, NATIVE73, CAPACITY
+from adapter_config import PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, CAPACITY
 from budget67 import plan67, require67
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
@@ -37,7 +37,7 @@ LIMIT = 128 * 1024 * 1024
 GETS = {"/props", "/slots", "/v1/slots", "/models", "/v1/models", "/ready"}
 POSTS = {CHAT, COUNT, "/apply-template", "/tokenize", "/completion",
          "/v1/completions", "/v1/responses", "/v1/responses/input_tokens"}
-HELP = """Gufo Studio adapter G73 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
+HELP = """Gufo Studio adapter G79 for Nano, Flash-Next and Qwen4 GGUF (one GPU and one slot)
 -m, --model FILE             first split
 -c, --ctx-size N             total context (0 selects 262144)
 --port PORT                  Studio loopback port
@@ -67,11 +67,11 @@ HELP = """Gufo Studio adapter G73 for Nano, Flash-Next and Qwen4 GGUF (one GPU a
 --direct                     native Gufo control, port 8091 by default
 --version                    show adapter version
 """
-VERSION = "version: Gufo Studio G73, MTP, DFlash2 and vision"
+VERSION = "version: Gufo Studio G79, MTP, DFlash2 and vision"
 
 
 def note(message):
-    sys.stderr.write("G73 " + message + "\n")
+    sys.stderr.write("G79 " + message + "\n")
     sys.stderr.flush()
 
 
@@ -352,10 +352,11 @@ class PreparedPrompts:
 
 def request_json(service, path, body=None, timeout=2, limit=1024 * 1024, *, client=None):
     conn = connect(service, timeout)
-    stop = threading.Event()
+    watch = CancelWatch()
+    res = None
     try:
         if client is not None:
-            threading.Thread(target=watch_cancel, args=(client, conn.sock, stop), daemon=True).start()
+            watch.start(client, conn.sock)
         conn.request("GET" if body is None else "POST", path, body,
                      {"Content-Type": "application/json", "Connection": "close"})
         res = conn.getresponse()
@@ -367,8 +368,7 @@ def request_json(service, path, body=None, timeout=2, limit=1024 * 1024, *, clie
             raise http.client.IncompleteRead(b"", res.length)
         return res.status, json.loads(data, object_pairs_hook=unique)
     finally:
-        stop.set()
-        conn.close()
+        watch.close(conn, res, "metadata")
 
 
 def template_result(service, payload, defer=None, **connection):
@@ -439,19 +439,55 @@ def ready(service):
     return True
 
 
-def watch_cancel(sock, upstream, done):
-    # A reset can raise instead of returning EOF, including during prefill.
+class ClientDisconnected(Exception):
+    """The client has already gone away. Do not send a second response."""
+
+
+class CancelWatch:
+    def __init__(self):
+        self.done = threading.Event()
+        self.worker = None
+        self.phase = "sending"
+        self.cancelled = None
+        self.shutdown = False
+
+    def start(self, client, upstream):
+        worker = threading.Thread(target=watch_cancel, args=(client, upstream, self.done, self), daemon=True)
+        worker.start()
+        self.worker = worker
+
+    def close(self, conn, response, phase=None):
+        self.done.set()
+        if self.worker is not None:
+            self.worker.join()
+        # With Connection: close the response owns the socket after getresponse().
+        try:
+            if response is not None:
+                response.close()
+        finally:
+            conn.close()
+        if self.cancelled is not None:
+            note(f"event=adapter_cancel phase={phase or self.cancelled} shutdown={int(self.shutdown)}")
+            raise ClientDisconnected from None
+
+
+def watch_cancel(sock, upstream, done, watch=None):
+    # No other reader until this watcher has joined. Wait on the stop event,
+    # not in select, so a normal response incurs no polling interval on teardown.
     try:
         while not done.is_set():
-            if select.select([sock], [], [], 0.15)[0]:
-                if not sock.recv(1, socket.MSG_PEEK):
-                    break
-                done.wait(0.1)
+            if select.select([sock], [], [], 0)[0] and not sock.recv(1, socket.MSG_PEEK):
+                break
+            done.wait(0.05)
     except (OSError, ValueError):
-        pass
+        pass  # A reset can raise instead of returning EOF, including during prefill.
     if not done.is_set():
+        if watch is not None:
+            watch.cancelled = watch.phase
         try:
             upstream.shutdown(socket.SHUT_RDWR)
+            if watch is not None:
+                watch.shutdown = True
         except OSError:
             pass
 
@@ -551,7 +587,7 @@ class StudioCount:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG73"
+    server_version = "GufoStudioG79"
     protocol_version = "HTTP/1.1"
     pair = None
 
@@ -715,14 +751,17 @@ class Handler(BaseHTTPRequestHandler):
         if cpu:
             note(f"event=chat_forward unix_ms={time.time_ns()//1000000}")
         conn = connect(service, 1200)
-        stop = threading.Event()
+        watch = CancelWatch()
+        res = None
         try:
             if self.command == "POST":
-                threading.Thread(target=watch_cancel, args=(self.connection, conn.sock, stop), daemon=True).start()
+                watch.start(self.connection, conn.sock)
             conn.request(self.command, self.path, payload,
                          {"Content-Type": "application/json", "Connection": "close"})
             del payload  # The synchronous send has completed. Do not retain images during decode.
+            watch.phase = "before_headers"
             res = conn.getresponse()
+            watch.phase = "body"
             mime = res.getheader("Content-Type", "").partition(";")[0].strip().lower()
             # Gufo chat streams end with a complete SSE event. Keep HTTP framing
             # open until both that event and the upstream transfer are complete.
@@ -752,16 +791,19 @@ class Handler(BaseHTTPRequestHandler):
             note("event=adapter_incomplete")
             raise
         finally:
-            stop.set()
-            conn.close()
-            if cpu:
-                note(f"event=chat_end unix_ms={time.time_ns()//1000000}")
-                cpu_report(service.proc, "chat", cpu)
+            try:
+                watch.close(conn, res)
+            finally:
+                if cpu:
+                    note(f"event=chat_end unix_ms={time.time_ns()//1000000}")
+                    cpu_report(service.proc, "chat", cpu)
 
     def do_GET(self):
         self.started = False
         try:
             self.handle_one()
+        except ClientDisconnected:
+            self.close_connection = True
         except (OSError, http.client.HTTPException, ValueError, AttributeError):
             if not self.started:
                 self.fail(502, "backend_error", "Gufo connection failed. Check the engine log.")
@@ -824,6 +866,22 @@ def wait_guarded(proc, watch, *, field=False):
     return proc.returncode or (1 if watch.failed.is_set() else 0)
 
 
+def check_loaded_hip(proc, home, *, field):
+    """Retry a transient snapshot before publishing a single readiness result."""
+    from hip79 import loaded
+    for attempt in range(3):
+        module = loaded(proc, home)
+        if (not field or module["status"] not in ("missing", "unavailable")
+                or proc.poll() is not None or attempt == 2):
+            break
+        time.sleep(.05)
+    note(f"event=hip_module status={module['status']} sha256={module['sha256']}")
+    if module["status"] in ("mismatch", "multiple"):
+        raise EngineMismatch("Unexpected HIP runtime loaded. Restore the complete G79 package.")
+    if field and (module["status"] != "verified" or not module["match"]):
+        raise EngineMismatch("Unable to confirm the loaded HIP runtime before the field test.")
+
+
 def run_studio(args, key, build, env, home):
     with StudioServer(args, key) as server:
         with socket.socket() as reserve:
@@ -846,6 +904,8 @@ def run_studio(args, key, build, env, home):
                             if not watch.admits():
                                 raise EngineMismatch("Windows memory guard stopped this engine.")
                             cpu_report(proc, "load", load_start)
+                            if args.engine_label == NATIVE79 and os.name == "nt":
+                                check_loaded_hip(proc, home, field=os.environ.get("OWNGUFO_FIELD_TEST") == "1")
                             watch.phase("ready")
                             server.live.set()
                             note(f"ready context={args.ctx_size} session=1 vision=on draft={args.draft_mode}")
@@ -923,11 +983,11 @@ def main(argv, home, direct=False):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("LLAMA_", "GUFO_", "OWNGUFO_"))}
     if args.strict_vram:
         env["OWNGUFO_STRICT_VRAM"] = "1"
-        if label == NATIVE73 and not args.direct and os.environ.get("OWNGUFO_FIELD_TEST") == "1":
+        if label == NATIVE79 and not args.direct and os.environ.get("OWNGUFO_FIELD_TEST") == "1":
             env["OWNGUFO_TRACE73"] = "1"
     note(queue_policy(label, parts.profile.name, parts.mode, args.nano_queues, env))
     if label == "Gufo-v0.45.0" and parts.profile.name == "gufo-nano" and args.nano_queues == "auto":
-        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G73 engine or 0.44.0.")
+        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G79 engine or 0.44.0.")
     def build(port):
         cmd = command(exe, parts, port, args.alias, args.ctx_size)
         if label in ("Gufo-v0.45.0", FIXED_LABEL, *PINNED):

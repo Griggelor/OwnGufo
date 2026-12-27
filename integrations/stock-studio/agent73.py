@@ -79,9 +79,7 @@ def exercise(count, send, result, stage):
         data = send(STEPS[index], data_request)
         long73.record_usage(data, index, result, LIMITS[index])
         if index == 1:
-            call = smoke71.tool_call(data)
-            if len(call["function"]["arguments"].encode("utf-8")) > 256:
-                raise Stop("tool_arguments")
+            call = smoke71.tool_call(data, max_bytes=256)
             result["answers_verified"] = 2
         return data
 

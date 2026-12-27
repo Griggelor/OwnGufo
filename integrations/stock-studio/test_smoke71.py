@@ -16,7 +16,7 @@ import zlib
 import memory_watch
 import probe70 as probe
 import smoke71
-from test_field70 import run73
+from test_field70 import run79
 from test_evidence73 import DRAFTS, prefill
 from test_probe70 import free_port
 
@@ -35,11 +35,11 @@ def tool_message():
 
 
 def serve(port, scenario):
-    lines = run73()
+    lines = run79()
     print(*lines[:next(i for i,s in enumerate(lines) if "event=memory " in s)], sep="\n")
     for line in lines:
         if line.startswith("event=strict_vram ") or any("event="+m+" " in line for m in
-                ("nano_plan", "capacity_plan", "nano_upload", "load_completed", "slot_contract", "engine_contract")):
+                ("nano_plan", "capacity_plan", "nano_upload", "load_completed", "slot_contract", "engine_contract", "hip_module")):
             print(line)
     completed = next(s for s in lines if "event=completed" in s)
     watch = memory_watch._Watch(SimpleNamespace(pid=112), print, strict=True)
@@ -73,10 +73,10 @@ def serve(port, scenario):
             n = self.server.count
             self.server.count += 1
             start = 100500 if n == 0 else 165500 + 1000*n
-            print(f"G73 event=adapter_input unix_ms={start} route=v1_chat_completions bytes=123")
-            print("G73 event=chat_options temperature=0@request enable_thinking=0 reasoning_budget_tokens=0@request")
-            print("G73 input_tokens=42 context=8192 count_ms=1.2")
-            print(f"G73 event=chat_forward unix_ms={start+5}")
+            print(f"G79 event=adapter_input unix_ms={start} route=v1_chat_completions bytes=123")
+            print("G79 event=chat_options temperature=0@request enable_thinking=0 reasoning_budget_tokens=0@request")
+            print("G79 input_tokens=42 context=8192 count_ms=1.2")
+            print(f"G79 event=chat_forward unix_ms={start+5}")
             sample("chat", start+10)
             sample("chat", start+260)
             history = body["messages"]
@@ -117,7 +117,7 @@ def serve(port, scenario):
                     assert self.connection.recv(1) == b""
                 except ConnectionResetError:
                     pass  # Windows may signal a reset when the client cuts a stream.
-                print("G73 event=adapter_incomplete")
+                print("G79 event=adapter_incomplete")
             else:
                 assert n == 6 and len(history) == 1
                 reply = answer("42")
@@ -135,7 +135,7 @@ def serve(port, scenario):
                 row = row.replace("outcome=completed", "outcome=disconnected").replace("finish=stop", "finish=cancelled")
             if n in (0, 5) or (n == 3 and scenario == "snapshot_mismatch"):
                 row += " cache_snapshot_bytes=8192"
-            print(f"G73 event=chat_end unix_ms={start+500}")
+            print(f"G79 event=chat_end unix_ms={start+500}")
             print(prefill(4 if n == 2 else 42))
             print("event=nano_wait final_us=7")
             for draft in DRAFTS:
@@ -169,7 +169,7 @@ def serve(port, scenario):
         while server.count < 7:
             server.handle_request()
         assert input() == "field-stop"
-        print("G73 event=field_stopped")
+        print("G79 event=field_stopped")
         watch.flush_window()
         with patch.object(memory_watch.time, "time_ns", return_value=237002000000):
             watch.emit("idle", watch.extrema, summary=True)
@@ -181,8 +181,11 @@ class Loopback(unittest.TestCase):
         cmd = [sys.executable, "-B", "-u", Path(__file__).resolve(), "--serve", str(port), scenario]
         with patch.object(probe, "now_ms", side_effect=[101001,166001,172001,237001]):
             result = probe.run(cmd, HERE, port, idle=.06, plus=True)
+        safe = dict(result)
+        # Only the loaded public SDK DLL has a permitted full file hash.
+        self.assertEqual(safe.pop("loaded_hip_sha256", None), "a"*64)
         for key in ("secret", "pid", "sha256", "unix_ms", probe.WORDS, "image/png", "2+3", "write-note"):
-            self.assertNotIn(key, json.dumps(result, allow_nan=False))
+            self.assertNotIn(key, json.dumps(safe, allow_nan=False))
         return result
 
     def test_all_steps(self):

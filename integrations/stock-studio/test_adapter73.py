@@ -74,6 +74,7 @@ class Native73(unittest.TestCase):
 
 
 class Assembly73(unittest.TestCase):
+    generation = 73
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -95,7 +96,7 @@ class Assembly73(unittest.TestCase):
         (rt.parent / "diagnose.py").write_bytes((src / "checks/field64.py").read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
-        info = dict(adapter="G73", engine=None, runtime_sha256=package.PY_SHA,
+        info = dict(adapter="G79", engine=None, runtime_sha256=package.PY_SHA,
                     sha256=package.hashes(stage), source=self.source)
         with ZipFile(self.adapter, "x") as z:
             z.writestr("manifest.json", json.dumps(info))
@@ -105,7 +106,7 @@ class Assembly73(unittest.TestCase):
                                         "npu/a", "hipblas.dll", "rocm_kpack.dll")}
         for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
             files["share/licenses/gufo/" + name] = b"license"
-        files["gufo.exe"] = b"|".join(cfg.STRICT73)
+        files["gufo.exe"] = b"|".join(cfg.STRICT79 if self.generation == 79 else cfg.STRICT73)
         files["amdhip64_7.dll"] = b"runtime"
         files["runtime-libraries.txt"] = b"hipblas.dll"
         with ZipFile(self.engine, "x") as z:
@@ -113,7 +114,12 @@ class Assembly73(unittest.TestCase):
                 z.writestr(name, data)
             z.writestr("bundle-manifest.txt", "".join(f"{len(v)}\t{k}\n" for k,v in files.items()))
         self.pin = dict(sha256=package.digest(self.engine), hip_sha256=sha(b"runtime"),
-                        source=self.overlay, generation=73, native=True)
+                        source=self.overlay, generation=self.generation, native=True)
+        if self.generation == 79:
+            self.control = self.engine.with_name("reference.zip")
+            with ZipFile(self.control, "x") as z:
+                z.writestr("amdhip64_7.dll", b"reference")
+            self.pin.update(reference_sha256=sha(b"reference"), reference_zip_sha256=package.digest(self.control))
 
     def assemble(self, archive_sha=None):
         original = Path.read_bytes
@@ -123,7 +129,7 @@ class Assembly73(unittest.TestCase):
             return original(path)
         with patch.object(Path, "read_bytes", read), redirect_stdout(StringIO()):
             package.assemble(self.adapter, self.engine, self.dist, self.full, self.source,
-                             archive_sha or package.digest(self.engine), "73:" + self.overlay)
+                             archive_sha or package.digest(self.engine), f"{self.generation}:" + self.overlay)
 
     def test_unpack_and_recognize_assembled_zip(self):
         self.assemble()
@@ -132,12 +138,12 @@ class Assembly73(unittest.TestCase):
             z.extractall(root)
         info = json.loads((root / "manifest.json").read_bytes())
         self.assertEqual(info["sha256"], package.hashes(root))
-        self.assertEqual(info["native_generation"], 73)
+        self.assertEqual(info["native_generation"], self.generation)
         self.assertTrue(info["engine"].endswith("4da5cd873eee8af0baa9ff267770fa9ea1119518"))
         rt = root / "Adapter/runtime"
-        self.assertTrue((rt / "native73.index").is_file())
+        self.assertTrue((rt / f"native{self.generation}.index").is_file())
         with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
-            self.assertEqual(cfg.identity(root / "gufo"), (cfg.NATIVE73, info["engine_exe_sha256"]))
+            self.assertEqual(cfg.identity(root / "gufo"), (getattr(cfg, f"NATIVE{self.generation}"), info["engine_exe_sha256"]))
 
     def test_independent_comparison(self):
         from checks.archive73 import audit
@@ -169,10 +175,38 @@ class Assembly73(unittest.TestCase):
                            ("sha256", "0" * 64), ("hip_sha256", "0" * 64)):
             self.dist = self.root / ("bad-" + key)
             with self.subTest(key=key), patch.dict(self.pin, {key: value}):
-                with self.assertRaisesRegex(ValueError, "Unverified G73"):
+                with self.assertRaisesRegex(ValueError, f"Unverified G{self.generation}"):
                     self.assemble()
                 self.assertFalse(self.full.exists())
 
     def test_new_markers_cannot_enter_legacy_package(self):
         with self.assertRaisesRegex(ValueError, "Wrong generation"):
             package.stage_engine(self.engine, self.dist, self.pin["sha256"], 72)
+
+
+class Assembly79(Assembly73):
+    generation = 79
+
+    def test_control_dll_cannot_be_substituted(self):
+        self.pin["reference_sha256"] = sha(b"runtime")
+        with self.assertRaisesRegex(ValueError, "Unexpected HIP control"):
+            self.assemble()
+        self.assertFalse(self.full.exists())
+
+    def test_control_zip_bound(self):
+        self.control.write_bytes(b"stale")
+        with self.assertRaisesRegex(ValueError, "reference archive"):
+            self.assemble()
+        self.assertFalse(self.full.exists())
+
+    def test_no_downgrade(self):
+        self.assemble()
+        rt = self.dist / "Adapter/runtime"
+        home = self.dist / "gufo"
+        (rt / "native79.index").unlink()
+        with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
+            with self.assertRaisesRegex(ValueError, "G79 engine index"):
+                cfg.identity(home)
+            (rt / "native73.index").write_text(cfg.marker_offsets((home / "gufo.exe").read_bytes(), 73))
+            with self.assertRaisesRegex(ValueError, "G73 engine index conflicts"):
+                cfg.identity(home)

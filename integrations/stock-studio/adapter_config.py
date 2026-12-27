@@ -11,7 +11,8 @@ NATIVE70 = "OwnGufo-G70-cb2674bb"
 NATIVE71 = "OwnGufo-G71-3eeeacf6"
 NATIVE72 = "OwnGufo-G72-9f626137"
 NATIVE73 = "OwnGufo-G73-4da5cd87"
-CAPACITY = (NATIVE71, NATIVE72, NATIVE73)
+NATIVE79 = "OwnGufo-G79-4da5cd87"
+CAPACITY = (NATIVE71, NATIVE72, NATIVE73, NATIVE79)
 COUNTED = (NATIVE69, NATIVE70, *CAPACITY)
 NATIVES = (NATIVE68, *COUNTED)
 PINNED = (STOCK67, *NATIVES)
@@ -26,6 +27,8 @@ STRICT72 = NATIVE_MARKERS + WAVE69 + WAVE70 + WAVE71 + WAVE72
 WAVE73 = (b"event=nano_drafts", b"event=nano_prefill", b"event=nano_wide", b"event=nano_wait",
           b"event=nano_head", b"OWNGUFO_TRACE73")
 STRICT73 = STRICT72 + WAVE73
+WAVE79 = (b"event=nano_cost79", b"event=nano_index79", b"identity_rows=")
+STRICT79 = STRICT73 + WAVE79
 STOCK_SHA = "6043a0498399fb8598be19f737b3fa43b45bbbe6f7170c997ef44885ae0e4910"
 # Native assembly writes the verified native hash beside the adapter, never in the exchangeable engine folder.
 def native_hash():
@@ -72,7 +75,7 @@ def verify_hip71(home, generation=71):
 
 
 def marker_offsets(binary, generation=72):
-    markers = {72: STRICT72, 73: STRICT73}[generation]
+    markers = {72: STRICT72, 73: STRICT73, 79: STRICT79}[generation]
     offsets = [binary.find(k) for k in markers]
     if -1 in offsets:
         raise ValueError(f"Incomplete G{generation} engine markers")
@@ -112,7 +115,11 @@ def matches72(binary, digest):
 
 
 def matches73(binary, digest):
-    return _matches(binary, digest, 73, STRICT73)
+    if not _matches(binary, digest, 73, STRICT73):
+        return False
+    if any(binary.find(key) >= 0 for key in WAVE79):
+        raise ValueError("G73 engine index conflicts with G79 engine markers")
+    return True
 
 
 def identity(home):
@@ -122,6 +129,9 @@ def identity(home):
         if label == "external":
             if f.seek(0, 2):
                 with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as binary:
+                    if _matches(binary, digest, 79, STRICT79):
+                        verify_hip71(home, 79)
+                        return NATIVE79, digest
                     if matches73(binary, digest):
                         verify_hip71(home, 73)
                         return NATIVE73, digest
@@ -129,10 +139,12 @@ def identity(home):
                         verify_hip71(home, 72)
                         return NATIVE72, digest
                     marker = binary.find(NATIVE_MARKERS[0]) >= 0
-                    if not marker and any(binary.find(key) >= 0 for key in NATIVE_MARKERS[1:] + WAVE73):
+                    if not marker and any(binary.find(key) >= 0 for key in NATIVE_MARKERS[1:] + WAVE73 + WAVE79):
                         raise ValueError("Incomplete strict allocator markers")
+                    if marker and any(binary.find(x) >= 0 for x in WAVE79):
+                        raise ValueError("Missing or unmatched G79 engine index. Restore the complete G79 package.")
                     if marker and digest != native_hash():
-                        raise ValueError("Unmatched G68/G69/G70/G71/G72/G73 engine. Restore the matching adapter and gufo folders.")
+                        raise ValueError("Unmatched G68/G69/G70/G71/G72/G73/G79 engine. Restore the matching adapter and gufo folders.")
                     if marker:
                         if not all(binary.find(x) >= 0 for x in NATIVE_MARKERS):
                             raise ValueError("Incomplete strict allocator markers")

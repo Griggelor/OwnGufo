@@ -4,7 +4,7 @@ The 130k prefix is a positional reference, not a byte-equality claim about
 re-rendered templates. A candidate boundary need not be decodable.
 Neither fixture measures retention history or eviction cost.
 """
-from long73 import CONTEXT, LIMIT, STEPS, TARGET
+from long73 import CONTEXT, LIMIT, STEPS, TARGET, BOUNDARY_TARGET
 
 
 def _count(n):
@@ -15,7 +15,7 @@ def _time(n):
     return type(n) in (int, float) and 0 <= n <= 1_000_000
 
 
-def _turn(step, row, turn, limit, empty, *, independent=False):
+def _turn(step, row, turn, limit, empty, *, independent=False, target=TARGET):
     result = dict(step=step, status="incomplete")
     if not isinstance(row, dict) or not isinstance(turn, dict):
         return result
@@ -30,10 +30,10 @@ def _turn(step, row, turn, limit, empty, *, independent=False):
     if (row["step"] != step or turn["step"] != step or turn["reuse"] != source
             or not all(_count(n) for n in (cached, fresh, prompt))
             or cached + fresh != prompt
-            or (cold and (prompt != TARGET or cached))
+            or (cold and (prompt != target or cached))
             or (independent and (gap is not None or not 0 < prompt <= 8192 or not fresh))
-            or (not independent and (not _count(gap) or gap != max(0, TARGET - cached)))
-            or (not cold and not independent and not TARGET < prompt <= CONTEXT - limit)
+            or (not independent and (not _count(gap) or gap != max(0, target - cached)))
+            or (not cold and not independent and not target < prompt <= CONTEXT - limit)
             or not _count(row["generated_tokens"]) or not 0 < row["generated_tokens"] <= limit
             or source not in (("live", "ram") if cached else ("none",))
             or row["cache"] != ("memory" if cached else "miss")
@@ -53,10 +53,10 @@ def _turn(step, row, turn, limit, empty, *, independent=False):
 
     result.update(reuse=source, cached_tokens=cached, prefill_tokens=fresh)
     if not cold and not independent:
-        used = min(cached, TARGET)
-        result.update(prefix_reused_tokens=used, prefix_reused_pct=round(100*used/TARGET, 5),
-                      prefix_prefilled_tokens=TARGET-used, beyond_prefix_cached_tokens=cached-used,
-                      beyond_prefix_prefilled_tokens=fresh-(TARGET-used),
+        used = min(cached, target)
+        result.update(prefix_reused_tokens=used, prefix_reused_pct=round(100*used/target, 5),
+                      prefix_prefilled_tokens=target-used, beyond_prefix_cached_tokens=cached-used,
+                      beyond_prefix_prefilled_tokens=fresh-(target-used),
                       exceeds_empty_fixture=used > empty if empty is not None else None)
 
     for key in ("cache_restore_bytes", "cache_restore_ms", "prefill_ms", "ttft_ms"):
@@ -129,22 +129,28 @@ def summarize(report):
     if not isinstance(report, dict) or not isinstance(report.get("long_test"), dict):
         return out
     test = report["long_test"]
+    if test.get("boundary79") is True:
+        if report.get("generation") != 79 or test.get("multimodal") or test.get("switch_test"):
+            return out
+        target = BOUNDARY_TARGET
+    else:
+        target = TARGET
     rows, turns = report.get("requests"), test.get("turns")
     if not all(isinstance(items, list) and len(items) == len(STEPS) for items in (rows, turns)):
         return out
-    if (report.get("generation") != 73 or test.get("target") != TARGET
+    if (report.get("generation") not in (73, 79) or test.get("target") != target
             or test.get("answers_verified") != 3):
         return out
     empty = test.get("empty_fixture_tokens")
-    if not _count(empty) or not 0 < empty < TARGET:
+    if not _count(empty) or not 0 < empty < target:
         empty = None
     limits = (LIMIT,) * len(STEPS)
     if test.get("multimodal") is True:
         import agent73
         limits = agent73.LIMITS
     out["multimodal"] = test.get("multimodal") is True
-    data = [_turn(*args, empty) for args in zip(STEPS, rows, turns, limits)]
-    out.update(turns=data, prefix_tokens=TARGET)
+    data = [_turn(*args, empty, target=target) for args in zip(STEPS, rows, turns, limits)]
+    out.update(turns=data, prefix_tokens=target)
     if any(t["status"] == "inconsistent" for t in data):
         out["status"] = "inconsistent"
     elif all(t["status"] == "observed" for t in data) and empty is not None:
@@ -159,8 +165,8 @@ def summarize(report):
         reused = sum(t["prefix_reused_tokens"] for t in follow)
         out["followups"] = dict(
             turns_by_source={s: sum(t["reuse"] == s for t in follow) for s in ("live","ram","none")},
-            prefix_positions=2*TARGET, prefix_reused_tokens=reused,
-            prefix_prefilled_tokens=2*TARGET-reused, prefix_reused_pct=round(100*reused/(2*TARGET), 5),
+            prefix_positions=2*target, prefix_reused_tokens=reused,
+            prefix_prefilled_tokens=2*target-reused, prefix_reused_pct=round(100*reused/(2*target), 5),
             prefill_tokens=sum(t["prefill_tokens"] for t in follow))
     return out
 
@@ -183,7 +189,7 @@ def summarize_switch(report):
     if ("generation" not in report or any(k not in test for k in
             ("fixture", "switch_test", "target", "answers_verified"))):
         return out
-    if (report["generation"] != 73 or test["fixture"] != 3 or test["switch_test"] is not True
+    if (report["generation"] not in (73, 79) or test["fixture"] != 3 or test["switch_test"] is not True
             or test.get("multimodal", False) is not False or test["target"] != TARGET
             or not _count(test["answers_verified"]) or test["answers_verified"] > 3):
         out["status"] = "inconsistent"

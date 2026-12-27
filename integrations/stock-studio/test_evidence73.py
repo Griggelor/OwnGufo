@@ -10,7 +10,7 @@ from test_field70 import run72
 def prefill(rows, wide=False):
     capacity, saved = (32768, 822083584) if wide else (5632, 141295616)
     return (f"event=nano_prefill rows={rows} wide={int(wide)} dense_rows=20 filtered_rows=12 "
-            f"fallback_rows=2 saved_bytes={saved} capacity_rows={capacity} stage=submitted")
+            f"fallback_rows=2 saved_bytes={saved} capacity_rows={capacity} stage=submitted identity_rows=0")
 
 
 DRAFTS = [f"event=nano_drafts source={name} proposed={n} accepted={k} us={us} expanded={x}"
@@ -27,6 +27,15 @@ def run73():
             lines += [prefill(42), "event=nano_wait final_us=7", *DRAFTS]
         lines.append(line.replace("G72", "G73").replace("9f626137", "4da5cd87"))
     return lines
+
+def run79():
+    lines = []
+    for line in run73():
+        if "event=engine_contract" in line:
+            lines.append("G79 event=hip_module status=verified sha256=" + "a"*64)
+        lines.append(line.replace("G73", "G79"))
+    return lines
+
 
 
 def long_run():

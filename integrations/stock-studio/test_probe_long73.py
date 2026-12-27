@@ -27,10 +27,11 @@ def schedule(scenario):
 
 
 def serve(port, scenario):
-    from test_field70 import run73
+    from test_field70 import run79
     from test_smoke71 import answer, tool_message
     from test_agent73 import EXPECTED
 
+    target = 65528 if scenario == "boundary" else 130000
     multimodal = scenario.startswith("agent")
 
     def count_input(raw):
@@ -42,7 +43,7 @@ def serve(port, scenario):
 
 
     assert sys.argv[4:] == ["-c", "131072", "--cache-ram-mib", "2048"]
-    for line in run73():
+    for line in run79():
         if "event=adapter_input" in line:
             break
         if "event=memory " in line or "event=memory_window" in line:
@@ -108,12 +109,12 @@ def serve(port, scenario):
                 elif turn:
                     assert messages[:len(history[-1])] == history[-1]
                 else:
-                    assert counted[-2] == raw and count_input(raw) == 130000
+                    assert counted[-2] == raw and count_input(raw) == target
                 history.append(messages)
                 reuse = ("none", "live", "ram")[turn]
                 if switch and (turn == 1 or scenario == "switch_miss"):
                     reuse = "none"
-                payload = response(turn, reuse)
+                payload = response(turn, reuse, target=target)
                 if switch and turn:
                     if turn == 1:
                         # BRAVO is a valid reply to the ordinary follow-up, never to B.
@@ -147,7 +148,7 @@ def serve(port, scenario):
                 usage = payload["usage"]
                 metrics = usage["gufo"]
                 usage.update(draft_tokens=20, draft_tokens_accepted=8)
-                metrics.update(draft_rounds=6, prefill_chunks=1 if turn else 4)
+                metrics.update(draft_rounds=6, prefill_chunks=1 if turn else (target + 32767)//32768)
                 if switch and turn:
                     metrics["prefill_chunks"] = (metrics["prefill_tokens"] + 32767) // 32768
                 for t in range(starts[turn]+250, ends[turn], 250):
@@ -155,7 +156,7 @@ def serve(port, scenario):
                 clock.ms = ends[turn]
                 if not turn:
                     print("event=nano_wide result=allocated bytes=10000000000")
-                    for n in (32768, 32768, 32768, 31696):
+                    for n in ((32768, 32760) if target == 65528 else (32768, 32768, 32768, 31696)):
                         print(prefill(n, True))
                     print("event=nano_mtp source=top")
                     print("event=nano_lookup hit=1")
@@ -206,7 +207,7 @@ def serve(port, scenario):
         assert input() == "field-stop"
         adapter.drain_post()
         assert len(history) == 3
-        print("G73 event=field_stopped")
+        print("G79 event=field_stopped")
         watch.flush_window()
         clock.ms = ends[-1] + 65002
         watch.emit("idle", watch.extrema, summary=True)
@@ -222,7 +223,8 @@ class LongController(unittest.TestCase):
         end = schedule(scenario)[1][-1]
         with patch.object(probe, "now_ms", side_effect=[end + 1, end + 65001]):
             report = probe.run(cmd, script.parent, port, idle=.08, context=131072, long_test=True,
-                               multimodal=scenario.startswith("agent"), switch_test=scenario.startswith("switch"))
+                               multimodal=scenario.startswith("agent"), switch_test=scenario.startswith("switch"),
+                               boundary=scenario == "boundary")
         safe = json.dumps(report, allow_nan=False)
         for word in ("PRIVATE", "ALPHA", "719406", "Authorization", "Opening register", "unix_ms"):
             self.assertNotIn(word, safe)
@@ -230,6 +232,14 @@ class LongController(unittest.TestCase):
             self.assertNotIn(long73.SWITCH_KEY, safe)
             self.assertNotIn("Independent depot", safe)
         return report
+
+    def test_boundary(self):
+        r = self.simulate("boundary")
+        self.assertEqual((r["verdict"], r["reasons"]), ("pass", []))
+        self.assertEqual(r["long_test"]["target"], 65528)
+        self.assertEqual(r["prefix_analysis"]["prefix_tokens"], 65528)
+        self.assertEqual([x["prompt_tokens"] for x in r["requests"]], [65528, 65592, 65656])
+        self.assertEqual(r["prefill_passes"]["wide"]["rows"], 65528)
 
     def test_return_after_independent_chat(self):
         for case, source in (("switch", "ram"), ("switch_miss", "none")):
@@ -287,7 +297,7 @@ class LongController(unittest.TestCase):
     def test_long_completed(self):
         r = self.simulate("ok")
         self.assertEqual(r["verdict"], "pass", r["reasons"])
-        self.assertEqual((r["chats"], r["idle_ms"], r["generation"]), (3, 65000, 73))
+        self.assertEqual((r["chats"], r["idle_ms"], r["generation"]), (3, 65000, 79))
         self.assertEqual(r["count_completions"], len(r["long_test"]["counts"]) + 3)
         self.assertTrue(r["long_test"]["reuse_verified"])
         self.assertEqual([x["cache_reuse"] for x in r["requests"]], ["none", "live", "ram"])

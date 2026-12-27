@@ -95,6 +95,17 @@ def run72():
 def run73():
     return [s.replace("G72", "G73").replace("9f626137", "4da5cd87") for s in run72()]
 
+def run79():
+    lines = []
+    for line in run73():
+        if "event=engine_contract" in line:
+            lines.append("G79 event=hip_module status=verified sha256=" + "a"*64)
+        if "event=nano_prefill " in line:
+            line += " identity_rows=0"
+        lines.append(line.replace("G73", "G79"))
+    return lines
+
+
 
 class Field71(unittest.TestCase):
     def test_optional_cache_refusal_is_distinct_from_failed_model_load(self):

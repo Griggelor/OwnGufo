@@ -12,7 +12,7 @@ import field70
 import gufo_model
 import probe70 as p
 import test_g66
-from test_evidence73 import run73
+from test_evidence73 import run79
 
 
 class Series(unittest.TestCase):
@@ -20,7 +20,7 @@ class Series(unittest.TestCase):
     launch = test_g66.Launch.launch
 
     def test_trace_reserved_for_field_run(self):
-        for label, probe, active in ((p.config.NATIVE73, "1", True), (p.config.NATIVE73, "0", False),
+        for label, probe, active in ((p.config.NATIVE79, "1", True), (p.config.NATIVE79, "0", False),
                                       (p.config.NATIVE72, "1", False)):
             with patch.object(bridge, "require67"):
                 self.launch(label, env={"OWNGUFO_TRACE73":"1", "OWNGUFO_FIELD_TEST":probe})
@@ -55,7 +55,7 @@ class Series(unittest.TestCase):
             self.assertIn("--strict-vram", argv)
             self.assertEqual(int(argv[argv.index("-c")+1]), c)
             seen.append((c, plus, compare, opts["long_test"], opts["multimodal"]))
-            r = field70.evaluate(run73(), measure=True)
+            r = field70.evaluate(run79(), measure=True)
             r.update(chats=7 if plus else 3 if opts["long_test"] else 1)
             if len(seen) == 2:
                 if scenario == "shared":
@@ -65,7 +65,7 @@ class Series(unittest.TestCase):
                 elif scenario == "changed":
                     (self.root / gufo_model.MTP).write_bytes(b"changed")
             return r
-        calls = [(p.config.NATIVE73, "a"*64)] * 5
+        calls = [(p.config.NATIVE79, "a"*64)] * 5
         if scenario == "wrong_engine":
             calls[2] = p.config.NATIVE72, "b"*64
         with patch.object(p.config, "engine_home"), patch.object(p.config, "identity", side_effect=calls), \
@@ -76,7 +76,7 @@ class Series(unittest.TestCase):
             except p.Stop as exc:
                 self.assertEqual(str(exc), "series_changed" if scenario == "wrong_engine" else "shared_growth")
                 code = 2
-        report, = self.root.glob("Nano-G73-Serie-*.json")
+        report, = self.root.glob("Nano-G79-Serie-*.json")
         data = json.loads(report.read_bytes())
         self.assertNotIn(str(self.root), json.dumps(data))
         self.assertEqual(len(seen),len(data["runs"]))
@@ -95,10 +95,10 @@ class Series(unittest.TestCase):
 
     def test_overlap_escalation(self):
         for peak, stop in ((None, True), (611, False), (612, True), (900, True)):
-            lines = run73()
+            lines = run79()
             lines.append("event=memory_window phase=idle samples=1 gpu_pairs=1 min_ram_free_mib=9500 "
                          "min_commit_free_mib=10000 max_gpu_dedicated_mib=65000 max_gpu_shared_mib=100 min_gpu_dedicated_mib=65000")
-            lines.append(f"G73 event=memory_summary unix_ms=166002 pid=112 adapter_pid={os.getpid()} phase=idle samples=245 "
+            lines.append(f"G79 event=memory_summary unix_ms=166002 pid=112 adapter_pid={os.getpid()} phase=idle samples=245 "
                          "min_ram_free_mib=9500 min_commit_free_mib=10000 max_gpu_dedicated_mib=65000 "
                          "max_gpu_shared_mib=900 phase_overlaps=1" +
                          ("" if peak is None else f" peak_since_ready_mib={peak}"))
@@ -111,7 +111,7 @@ class Series(unittest.TestCase):
                 p.check_plus(r, set(), 1)
 
     def test_require_finish_evidence(self):
-        lines = [line for line in run73() if "event=nano_wait " not in line]
+        lines = [line for line in run79() if "event=nano_wait " not in line]
         self.assertIn("prefill_finish", field70.evaluate(lines, measure=True)["reasons"])
 
     def test_failed(self):
@@ -124,7 +124,7 @@ class Series(unittest.TestCase):
         self.assertEqual(len(self.exercise("wrong_engine")[1]),2)
 
     def test_final_wait_and_head(self):
-        lines = [line for line in run73() if "event=nano_wait " not in line]
+        lines = [line for line in run79() if "event=nano_wait " not in line]
         pos = next(i for i,s in enumerate(lines) if "event=nano_mtp" in s)
         events = ["event=nano_wait final_us=400", "event=nano_wait final_us=3", "event=nano_head mode=screen"]
         r = field70.evaluate(lines[:pos]+events+lines[pos:], measure=True)
@@ -137,7 +137,7 @@ class Series(unittest.TestCase):
             self.assertNotIn("PRIVATE", json.dumps(r))
 
     def test_refused_probe_vs_failed_allocation(self):
-        lines = run73()
+        lines = run79()
         pos = next(i for i,s in enumerate(lines) if "event=nano_prefill" in s)
         for result, reasons in (("failed", ["wide_allocation"]), ("denied", [])):
             event = "event=nano_wide result=" + result + " bytes=9000000000"

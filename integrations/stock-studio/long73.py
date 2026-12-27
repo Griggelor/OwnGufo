@@ -8,6 +8,8 @@ from smoke71 import Stop, body, reply, user
 
 CONTEXT = 131072
 TARGET = 130000
+BOUNDARY = 65536
+BOUNDARY_TARGET = BOUNDARY - 8
 LIMIT = 64
 SWITCH_LIMIT = 8192
 SWITCH_KEY = "617532 405189 932647 786214"
@@ -46,11 +48,13 @@ def _payload(rows, tags):
     return body([user(register(rows, tags) + "\n" + _question(KEYS[0][0]))], LIMIT, stream=False)
 
 
-def calibrate(count, result, *, payload=_payload):
+def calibrate(count, result, *, payload=_payload, target=TARGET):
     """Count only. The last counted body is the exact body sent for inference."""
+    if type(target) is not int or target not in (TARGET, BOUNDARY_TARGET):
+        raise Stop("long_target")
     started = time.monotonic()
     counts = []
-    result.update(fixture=1, counts=counts, target=TARGET, max_tokens=LIMIT)
+    result.update(fixture=1, counts=counts, target=target, max_tokens=LIMIT)
     source = _rows()
     rows = []
 
@@ -69,13 +73,13 @@ def calibrate(count, result, *, payload=_payload):
         if type(value) is not int or not 1 <= value <= 1_000_000:
             raise Stop("count_invalid")
         counts.append(value)
-        if value == TARGET:
+        if value == target:
             result.update(rows=n, tags=tags, fixture_digest=hashlib.sha256(data).hexdigest())
         return value, data
 
     try:
         base, _ = measure(0)
-        if base >= TARGET:
+        if base >= target:
             raise Stop("count_invalid")
         # Sample enough mixed rows to estimate tokenizer density. Approach
         # from below to avoid overlong counts even with a biased sample.
@@ -84,16 +88,16 @@ def calibrate(count, result, *, payload=_payload):
             size, data = measure(n)
             if size <= base:
                 raise Stop("count_invalid")
-            gap = TARGET - size
+            gap = target - size
             if not gap:
                 return data
             if 0 < gap <= len(TAGS):
                 lo, hi, tags = 1, len(TAGS), gap
                 while lo <= hi:
                     value, data = measure(n, tags)
-                    if value == TARGET:
+                    if value == target:
                         return data
-                    if value < TARGET:
+                    if value < target:
                         lo = tags + 1
                     else:
                         hi = tags - 1
@@ -102,8 +106,8 @@ def calibrate(count, result, *, payload=_payload):
                 left = n + 1
             else:
                 right = n - 1
-            target = TARGET * 9 // 10 if len(counts) == 2 else TARGET - len(TAGS)//2
-            n = min(right, max(left, n * (target - base) // (size - base)))
+            aim = target * 9 // 10 if len(counts) == 2 else target - len(TAGS)//2
+            n = min(right, max(left, n * (aim - base) // (size - base)))
         raise Stop("count_unreachable")
     finally:
         result["calibration_ms"] = round(1000 * (time.monotonic() - started), 1)
@@ -116,18 +120,18 @@ def _uint(source, name):
     return value
 
 
-def _verify(data, index, result, *, independent=False):
+def _verify(data, index, result, *, independent=False, target=TARGET):
     expected = SWITCH_KEY if independent else KEYS[index][1]
     value = reply(data)["content"]
     if (not isinstance(value, str) or len(value) > LIMIT or not value.isascii()
             or value.split() != expected.split()):
         raise Stop("answer")
-    record_usage(data, index, result, independent=independent)
+    record_usage(data, index, result, independent=independent, target=target)
     result["answers_verified"] += 1
     return dict(role="assistant", content=value)
 
 
-def record_usage(data, index, result, limit=LIMIT, *, independent=False):
+def record_usage(data, index, result, limit=LIMIT, *, independent=False, target=TARGET):
     usage = data.get("usage")
     if not isinstance(usage, dict) or not isinstance(usage.get("gufo"), dict):
         raise Stop("usage_missing")
@@ -136,14 +140,17 @@ def record_usage(data, index, result, limit=LIMIT, *, independent=False):
     cached = _uint(usage, "cached_tokens")
     fresh = _uint(metrics, "prefill_tokens")
     restored = _uint(metrics, "cache_restore_bytes")
-    if not 0 < _uint(usage, "completion_tokens") <= limit:
+    generated = _uint(usage, "completion_tokens")
+    if not 0 < generated <= limit:
         raise Stop("output_length")
-    if index == 0 and (prompt != TARGET or cached or fresh != TARGET):
+    if index == 0 and (prompt != target or cached or fresh != target):
         raise Stop("usage_fresh")
+    if index == 0 and target == BOUNDARY_TARGET and prompt + generated <= BOUNDARY:
+        raise Stop("boundary_not_crossed")
     if independent:
         if index != 1 or not 0 < prompt <= SWITCH_LIMIT or not fresh:
             raise Stop("request_context")
-    elif index and not TARGET < prompt <= CONTEXT - limit:
+    elif index and not (BOUNDARY if target == BOUNDARY_TARGET else target) < prompt <= CONTEXT - limit:
         raise Stop("request_context")
     if cached + fresh != prompt:
         raise Stop("prefill_work")
@@ -167,12 +174,15 @@ def record_usage(data, index, result, limit=LIMIT, *, independent=False):
     # Detailed times, bytes, miss reasons and boundaries are recorded by
     # probe70.chat. This summary never carries model text or checkpoint IDs.
     result["turns"].append(dict(step=STEPS[index], reuse=source, captures=_uint(component, "captures"),
-                                original_prefix_not_reused=None if independent else max(0, TARGET - cached)))
+                                original_prefix_not_reused=None if independent else max(0, target - cached)))
 
 
 def exercise(count, send, result, stage):
+    # Freeze the requested mode before any callbacks. The reported target
+    # and measured counts are evidence only, never the source of the goal.
+    target = BOUNDARY_TARGET if result.get("boundary79") is True else TARGET
     stage("long_calibration")
-    initial = calibrate(count, result)
+    initial = calibrate(count, result, target=target)
     history = json.loads(initial)["messages"]
     result.update(answers_verified=0, turns=[], reuse_verified=False)
     for index, step in enumerate(STEPS):
@@ -180,15 +190,15 @@ def exercise(count, send, result, stage):
         if index:
             history.append(user(_question(KEYS[index][0])))
         request = body(history, LIMIT, stream=False) if index else initial
-        history.append(_verify(send(step, request), index, result))
-    verify_reuse(result)
+        history.append(_verify(send(step, request), index, result, target=target))
+    verify_reuse(result, target=target)
 
 
-def verify_reuse(result):
+def verify_reuse(result, *, target=TARGET):
     # A hit on just the common template or register is not evidence that
     # any manifest rows were reused. The first count has zero such rows.
     result["empty_fixture_tokens"] = result["counts"][0]
-    if any(TARGET - turn["original_prefix_not_reused"] <= result["empty_fixture_tokens"]
+    if any(target - turn["original_prefix_not_reused"] <= result["empty_fixture_tokens"]
            for turn in result["turns"][1:]):
         raise Stop("long_reuse")
     result["reuse_verified"] = True

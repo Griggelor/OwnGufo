@@ -36,7 +36,8 @@ def index(z):
 
 def audit(bundle, native, source, pin):
     require(re.fullmatch(r"[a-f0-9]{40}", source), "source")
-    require(pin["generation"] == 73 and pin["native"] is True and digest(native) == pin["sha256"], "native")
+    generation = pin["generation"]
+    require(generation in (73, 79) and pin["native"] is True and digest(native) == pin["sha256"], "native")
     with ZipFile(native) as upstream:
         original = index(upstream)
         roots = [s for s in original if s.split("/")[-1] == "gufo.exe"]
@@ -53,18 +54,24 @@ def audit(bundle, native, source, pin):
         info = json.loads(z.read("manifest.json"))
         require(info["sha256"] == files and files["upstream-input-manifest.txt"] == manifest, "manifest")
         require(wanted == {k:v for k,v in files.items() if k.startswith("gufo/")}, "native drift")
-        require(info["adapter"] == "G73" and info["source"] == source and info["runtime_sha256"] == PY_SHA
+        require(info["adapter"] == "G79" and info["source"] == source and info["runtime_sha256"] == PY_SHA
                 and info["native_overlay"] == pin["source"] and info["engine_zip_sha256"] == pin["sha256"]
-                and info["native_generation"] == 73 and info["engine"] == "gufo-org/gufo CI "+UPSTREAM73,
+                and info["native_generation"] == generation and info["engine"] == "gufo-org/gufo CI "+UPSTREAM73,
                 "provenance")
         rt = "Adapter/runtime/"
         exe = files["gufo/gufo.exe"]
         require(exe == info["engine_exe_sha256"] == z.read(rt+"native68.sha256").decode(), "exe")
         require(files["gufo/amdhip64_7.dll"] == info["hip_runtime_sha256"] == pin["hip_sha256"]
                 == z.read(rt+"hip71.sha256").decode(), "hip")
-        require(z.read(rt+"native73.index").decode() == marker_offsets(z.read("gufo/gufo.exe"), 73),
+        require(z.read(rt+f"native{generation}.index").decode() == marker_offsets(z.read("gufo/gufo.exe"), generation),
                 "index")
         require(rt+"native72.index" not in files and len({files["Adapter/"+h] for h in HOSTS}) == 1, "host")
+        if generation == 79:
+            require(rt+"native73.index" not in files and files["reference/amdhip64_7.dll"]
+                    == info["hip_reference_sha256"] == pin["reference_sha256"] != pin["hip_sha256"],
+                    "control DLL")
+            require([k for k in files if k.startswith("reference/")] == ["reference/amdhip64_7.dll"],
+                    "unexpected reference payload")
         for name in (*MODULES, *LAUNCHERS, "README.md", "host.cpp"):
             key = (rt if name in MODULES else "Adapter/") + name
             require(z.read(key).replace(b"\r\n", b"\n") == (ROOT/name).read_bytes().replace(b"\r\n", b"\n"), name)

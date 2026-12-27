@@ -98,17 +98,20 @@ def first_delta(response):
     raise Stop("cancel_no_text")
 
 
-def tool_call(data):
+def tool_call(data, *, max_bytes=65536):
+    import tool79
+    try:
+        args = tool79.check(data, stream=False, max_bytes=max_bytes)
+    except tool79.Invalid as exc:
+        raise Stop(exc.code) from None
     msg = reply(data, tool=True)
-    calls = msg.get("tool_calls")
-    if msg.get("content") not in (None, "") or not isinstance(calls, list) or len(calls) != 1:
+    if msg.get("content") not in (None, "") or len(args) != 1:
         raise Stop("tool_count")
-    call = calls[0]
-    if (not isinstance(call.get("id"), str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", call["id"])
-            or call.get("type") != "function" or call["function"].get("name") != TOOL):
+    call = msg["tool_calls"][0]
+    if call["function"]["name"] != TOOL:
         raise Stop("tool_identity")
     raw = call["function"]["arguments"]
-    if not isinstance(raw, str) or decode(raw) != {"note": {"text": VALUE}}:
+    if args[0] != {"note": {"text": VALUE}}:
         raise Stop("tool_arguments")
     # Replay only the validated call, never arbitrary fields from the response.
     return dict(id=call["id"], type="function", function=dict(name=TOOL, arguments=raw))

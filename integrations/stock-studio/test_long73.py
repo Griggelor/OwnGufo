@@ -21,9 +21,9 @@ def tokens(raw, digits=2):
     return 17 + len(re.findall(r"\d{1,%d}|[A-Za-z]+|[^\w\s]|\n" % digits, text))
 
 
-def response(index, source):
-    prompt = 130000 + index * 64
-    cached = {"none": 0, "live": 130016, "ram": 129920}[source]
+def response(index, source, *, target=130000):
+    prompt = target + index * 64
+    cached = {"none": 0, "live": target + 16, "ram": target - 80}[source]
     fresh = prompt - cached
     moved = 65536 if source == "ram" else 0
     metrics = dict(prefill_tokens=fresh, prefill_ms=fresh / 2, ttft_ms=fresh / 2 + 11,
