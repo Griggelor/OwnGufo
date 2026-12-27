@@ -97,6 +97,9 @@ jobs:
           python3 -I -B integrations/stock-studio/lab83/compact.py clean-g73 --sanitize
           python3 -I -B integrations/stock-studio/lab83/faults.py clean-g73
           python3 -I -B integrations/stock-studio/lab83/kv83.py
+          python3 -I -B integrations/stock-studio/lab84/host84.py
+          python3 -I -B integrations/stock-studio/lab84/reuse_budget.py
+          python3 -I -B integrations/stock-studio/lab84/reuse.py clean-g73 --sanitize
           python3 -I -B integrations/stock-studio/lab81/flash_fixture.py | cmp - integrations/stock-studio/lab81/flash_fixture.csv
       - name: Apply exact G81 overlay and exercise text launch failures
         run: |

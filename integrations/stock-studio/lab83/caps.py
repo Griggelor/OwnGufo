@@ -58,7 +58,7 @@ def bounds(row):
 
 
 def analyze(data):
-    audit.require(data.get("adapter_revision") == "G81R2", "revision")
+    audit.require(data.get("adapter_revision") in ("G81R2","G81R3"), "revision")
     engine = audit.read(ROOT/"engine67.json")["exe_sha256"]
     audit.stages(data, 81, engine, set())
     result = {}

@@ -41,14 +41,14 @@ def verify_screen():
     print("truncations",tested)
 
 
-def replay():
+def replay(revision):
     with redirect_stdout(StringIO()):
         HistoricalComparison.setUpClass()
     data = series(81,HistoricalComparison.cases,HistoricalComparison.short)
-    data["adapter_revision"] = "G81R2"
+    data["adapter_revision"] = revision
     engine = caps.audit.read(caps.ROOT/"engine67.json")["exe_sha256"]
     for run in data["runs"]:
-        run["adapter_revision"] = "G81R2"
+        run["adapter_revision"] = revision
         run["run_info"]["engine"] = engine
     result = caps.analyze(data)
     check(result["image"] and result["text"] and result["recommendation"] is None)
@@ -74,4 +74,5 @@ def replay():
 
 if __name__=="__main__":
     verify_screen()
-    replay()
+    replay("G81R2")
+    replay("G81R3")

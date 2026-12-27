@@ -224,6 +224,9 @@ def translate(path, raw, defaults=None, budget=None, report=None, *, _wire=False
         large = utf8 and len(raw) >= 1 << 20
         if report and media is not None:
             note(f"event=media_read80 images={images} uri_bytes={covered} input_bytes={len(raw)}")
+            if wire is not None:
+                scan = "sse2" if wire.simd84 else "python"
+                note(f"event=media_scan84 path={scan} images={images} uri_bytes={covered}")
         borrowed = wire is not None and wire.active
         if utf8 and payload == original and (not wire.escaped if borrowed else b"\\u" not in raw):
             if report and large and (borrowed or b";base64," in raw):
@@ -647,7 +650,7 @@ class StudioCount:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG81R2"
+    server_version = "GufoStudioG81R3"
     protocol_version = "HTTP/1.1"
     pair = None
 

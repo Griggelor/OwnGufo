@@ -17,6 +17,7 @@ import adapter_config
 import budget67
 import hip79
 import labcheck83
+import labcheck84
 import memory_watch
 import pairs72
 import win_guard
@@ -84,6 +85,9 @@ def stage(root, target, trial=None):
     if trial is None:
         program, source, digest, key = PROGRAM, SOURCE, EXE_SHA, "lab82"
         source_key = "lab82_source"
+    elif trial == "reuse":
+        key, source_key = "reuse84", "lab84_source"
+        program, source, digest = "lab84/reuse84.exe", labcheck84.SOURCE, labcheck84.EXE_SHA
     else:
         key = trial + "83"
         program, source, digest = f"lab83/{key}.exe", labcheck83.SOURCE, labcheck83.PINS[trial]
@@ -107,13 +111,15 @@ def execute(target, check, trial=None):
     # user PATH entry or SDK installation is needed for either variant.
     env = dict(os.environ)
     env["PATH"] = os.pathsep.join(str(Path(env["SYSTEMROOT"])/part) for part in ("System32", ""))
-    require(trial is None or trial in labcheck83.PINS, "program")
-    exe = trial+"83.exe" if trial else "prefill82.exe"
+    require(trial in (None, "reuse") or trial in labcheck83.PINS, "program")
+    exe = {None:"prefill82.exe","reuse":"reuse84.exe","compact":"compact83.exe","mtp":"mtp83.exe"}[trial]
     test = "--host" if trial == "mtp" else "--check-install"
     args = [target/exe, test if check else "--run-gfx1151"]
     if check:
         result = subprocess.run(args,cwd=target,env=env,capture_output=True,timeout=25)
         require(result.returncode == 0, "load")
+        if trial == "reuse":
+            return labcheck84.parse(result.stdout,host=True)
         if trial:
             return labcheck83.parse(trial, result.stdout, host=True)
         require(result.stdout.strip() == b"PREFILL82 READY", "load")
@@ -148,17 +154,22 @@ def execute(target, check, trial=None):
             # before Windows exposes the GPU counters. Record that explicitly.
             guard(watch)
             require(proc.returncode == 0, "operator")
-    result = labcheck83.parse(trial, output) if trial else parse(output)
+    if trial == "reuse":
+        result = labcheck84.parse(output)
+    else:
+        result = labcheck83.parse(trial, output) if trial else parse(output)
     return dict(result, gpu_pair_observed=watch.seen_gpu is True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-install",action="store_true")
-    parser.add_argument("--lab83", choices=tuple(labcheck83.PINS))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--lab83", choices=tuple(labcheck83.PINS))
+    mode.add_argument("--lab84", action="store_true")
     args = parser.parse_args()
-    check, trial = args.check_install, args.lab83
-    label = {None:"Prefill", "mtp":"MTP83", "compact":"Compact83"}[trial]
+    check, trial = args.check_install, "reuse" if args.lab84 else args.lab83
+    label = {None:"Prefill", "mtp":"MTP83", "compact":"Compact83","reuse":"Reuse84"}[trial]
     if not check:
         print("Nur fuer Radeon 8060S auf Windows. Modelle entladen und laufende Server beenden.")
         try:
@@ -168,7 +179,7 @@ def main():
         except EOFError:
             print("Abgebrochen. Kein GPU-Test.")
             return 0
-    report = dict(verdict="incomplete", lab=83 if trial else 82, adapter_revision=adapter_config.ADAPTER_REVISION)
+    report = dict(verdict="incomplete", lab=84 if args.lab84 else 83 if trial else 82, adapter_revision=adapter_config.ADAPTER_REVISION)
     if trial:
         report["trial"] = trial
     path = None

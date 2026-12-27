@@ -37,6 +37,7 @@ class WireInfo:
     """Per request. Publish only after all borrowed ranges are validated."""
     active = False
     escaped = True
+    simd84 = False
 
 
 class WireBody:
@@ -178,6 +179,45 @@ def _unsafe(raw, start, end):
     return False
 
 
+def _bind84(module):
+    import ctypes as c
+    test = module.OwnGufoAscii84
+    test.argtypes = (c.c_char_p, c.c_size_t, c.c_size_t, c.c_size_t)
+    test.restype = c.c_int
+    return test
+
+
+def _embedded84():
+    # The packaged executable already hosts CPython. Never load a sidecar
+    # or look in a search path. Plain Python and previous hosts use stdlib.
+    import os
+    if os.name == "nt":
+        import ctypes as c
+        try:
+            current = c.WinDLL("kernel32", winmode=0x800).GetModuleHandleW
+            current.argtypes = (c.c_wchar_p,)
+            current.restype = c.c_void_p
+            handle = current(None)
+            if handle:
+                return _bind84(c.WinDLL("OwnGufo", handle=handle))
+        except (OSError, AttributeError, TypeError):
+            pass
+    return None
+
+
+_SCAN84 = _embedded84()
+
+
+def _span84(raw, a, b, wire):
+    if wire and type(raw) is bytes and _SCAN84 is not None and len(raw) <= 128 << 20:
+        if _SCAN84(raw, len(raw), a, b) != 1:
+            return False
+        wire.simd84 = True
+        return True
+    return not _unsafe(raw, a, b) and (not wire or all(
+        raw[i:min(i+_CHUNK, b)].isascii() for i in range(a, b, _CHUNK)))
+
+
 def read_media(raw, unique, finite_number, *, literals=None, wire=None):
     """Parse UTF-8 bytes without widening a whole image to 2/4-byte Unicode.
 
@@ -210,8 +250,7 @@ def read_media(raw, unique, finite_number, *, literals=None, wire=None):
         pos = b + 1
         if b - a < 4 * _CHUNK:
             continue
-        if (len(spans) >= 32 or _unsafe(raw, a, b) or
-                (wire and not all(raw[i:min(i+_CHUNK, b)].isascii() for i in range(a, b, _CHUNK)))):
+        if len(spans) >= 32 or not _span84(raw, a, b, wire):
             return None
         # A literal NUL is invalid JSON. Its only valid spelling is \u0000.
         # Exclude it from every original fragment before inserting any marker.

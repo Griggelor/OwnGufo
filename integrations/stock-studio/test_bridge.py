@@ -41,7 +41,7 @@ def fetch(port, path, body=None, headers=AUTH):
 
 
 @contextmanager
-def launch(direct=False, via_env=False, profile=g.PROFILES[0], exiting=False):
+def launch(direct=False, via_env=False, profile=g.PROFILES[0], exiting=False, capture=None):
     packed = os.environ.get("TEST_G63_PACKED")
     with tempfile.TemporaryDirectory(prefix="G63 local ") as tmp:
         base = Path(tmp)
@@ -105,7 +105,7 @@ b.http.client.HTTPResponse.read1 = slow_read
         elif not direct:
             cmd.extend(["--api-key-file", str(key)])
         port_reservation.close()
-        proc = subprocess.Popen(cmd, cwd=base, env=env)
+        proc = subprocess.Popen(cmd, cwd=base, env=env, stderr=capture)
         try:
             for _ in range(160):
                 if proc.poll() is not None:
@@ -234,17 +234,25 @@ class BridgeTests(unittest.TestCase):
         content = body["messages"][0]["content"]
         content[0]["image_url"]["url"] += "A" * (1 << 20)
         content.append({"type": "text", "text": "Grüße 🙂"})
-        with launch() as port:
-            status, data = fetch(port, b.CHAT, dict(body, enable_thinking=False))
-            self.assertEqual(status, 200)
-            expected = dict(body, chat_template_kwargs={"enable_thinking": False})
-            self.assertTrue(json.loads(data) == expected)
-            status, data = fetch(port, b.CHAT, dict(body, stream=True))
-            self.assertEqual(status, 200)
-            events = [line[6:] for line in data.decode().splitlines() if line.startswith("data: ")]
-            self.assertEqual(events[-1], "[DONE]")
-            args = (json.loads(e)["choices"][0]["delta"]["tool_calls"][0] for e in events[:-2])
-            self.assertEqual(json.loads("".join(c["function"]["arguments"] for c in args)), ARGS)
+        with tempfile.TemporaryFile() as log:
+            with launch(capture=log) as port:
+                status, data = fetch(port, b.CHAT, dict(body, enable_thinking=False))
+                self.assertEqual(status, 200)
+                expected = dict(body, chat_template_kwargs={"enable_thinking": False})
+                self.assertTrue(json.loads(data) == expected)
+                status, data = fetch(port, b.CHAT, dict(body, stream=True))
+                self.assertEqual(status, 200)
+                events = [line[6:] for line in data.decode().splitlines() if line.startswith("data: ")]
+                self.assertEqual(events[-1], "[DONE]")
+                args = (json.loads(e)["choices"][0]["delta"]["tool_calls"][0] for e in events[:-2])
+                self.assertEqual(json.loads("".join(c["function"]["arguments"] for c in args)), ARGS)
+            log.seek(0)
+            lines = log.read().splitlines()
+            kind = b"sse2" if os.environ.get("TEST_G63_PACKED") else b"python"
+            markers = [l for l in lines if b"event=media_scan84 " in l]
+            self.assertEqual(len(markers),2)
+            self.assertTrue(all(b"path="+kind+b" images=1 " in l for l in markers))
+            print("Large Studio requests PASS scanner="+kind.decode(),flush=True)
 
     def test_nano_backend_errors_and_next_request(self):
         error = (b'{"error":{"message":"synthetic GPU wait","type":"server_error",'
