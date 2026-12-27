@@ -15,12 +15,16 @@ def module(path):
 
 previous = module(HERE.parent / "native79/apply.py")
 prefill = module(HERE / "prefill.py")
+epilogue = module(HERE / "epilogue.py")
 FILES = previous.FILES
 HEADER = previous.HEADER
 
 
 def transform(name, raw):
-    return prefill.transform(name, previous.transform(name, raw))
+    src = previous.transform(name, raw)
+    if name == epilogue.UNIT:
+        return epilogue.specialize(src)
+    return prefill.transform(name, src)
 
 
 def apply(root):
@@ -33,7 +37,7 @@ def apply(root):
         previous.previous.apply(root)
     finally:
         base.FILES, base.transform = old_files, old_transform
-    print("G80 grouped Nano prefill overflow checks installed over G79")
+    print("G80 grouped Nano prefill overflow checks and full Q8 specialization installed over G79")
 
 
 if __name__ == "__main__":
