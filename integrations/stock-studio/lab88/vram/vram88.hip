@@ -49,6 +49,14 @@ struct RowCheckpoints {
   unsigned tail=0;
   bool valid=true;
   bool covers(Size e, unsigned n) const { return valid && epoch==e && n>0 && n<=tail; }
+  // The caller has restored and fenced this exact prefix. A new branch
+  // reuses it but discards every handle into the former suffix, even if it
+  // later appends to exactly the same position.
+  void branch(Size current, unsigned n, Size next) {
+    require88(covers(current,n) && next>epoch);
+    epoch=next;
+    tail=n;
+  }
   template<class Copy>
   void append(Size e, unsigned from, unsigned to, Copy&& copy) {
     require88(valid && epoch==e && from==tail && from<to && to<=layout.limit);
@@ -101,6 +109,26 @@ void host88() {
         const Size i=l.offset(p)/4+j;
         require88(a[i]==(j<l.rows(257,p)/4 ? pattern88(i) : 0));
       }
+    for(unsigned fault=0;fault<4;++fault) {
+      bool rejected=false;
+      try {
+        if(fault==0) rows.branch(3,257,3);
+        if(fault==1) rows.branch(2,257,4);
+        if(fault==2) rows.branch(3,514,4);
+        if(fault==3) rows.branch(3,257,2);
+      } catch(int e) { rejected=e==88; }
+      require88(rejected && rows.covers(3,513));
+    }
+    rows.branch(3,257,4);
+    require88(!rows.covers(3,257) && rows.covers(4,257) && !rows.covers(4,258));
+    // The branch has zero in the new suffix where the original had pattern.
+    rows.append(4,257,513,[&](Size o,Size bytes){
+      std::memcpy(b.data()+o/4,a.data()+o/4,bytes);
+    });
+    require88(a==b && !rows.covers(3,513) && rows.covers(4,513));
+    std::fill(a.begin(),a.end(),~Word(0));
+    rows.restore(4,513,[&](Size o,Size bytes){std::memcpy(a.data()+o/4,b.data()+o/4,bytes);});
+    require88(a==b);
     RowCheckpoints failed{l,4};
     int calls=0;
     try {
@@ -112,9 +140,9 @@ void host88() {
       try {
         auto no_copy=[](Size,Size){throw 1;};
         if(fault==0) rows.restore(2,513,no_copy);
-        if(fault==1) rows.append(3,512,513,no_copy);
+        if(fault==1) rows.append(4,512,513,no_copy);
         if(fault==2) failed.restore(4,1,no_copy);
-        if(fault==3) rows.restore(3,514,no_copy);
+        if(fault==3) rows.restore(4,514,no_copy);
       } catch(int e) { rejected=e==88; }
       require88(rejected);
     }
@@ -215,13 +243,39 @@ void run88(Family family) {
     values(live,l.offset(p)+used,l.rows(l.limit,p)-used,errors,3);
   }
   require88(!rows.covers(43,61440) && differences(errors)==0);
+  // Make a divergent continuation in the same live allocation. Previously
+  // saved bytes past the new end must never reappear on this branch.
+  rows.branch(42,61440,43);
+  require88(!rows.covers(42,61440) && !rows.covers(43,123644));
+  Size branch_bytes=0;
+  rows.append(43,61440,123644,[&](Size o,Size count){
+    check88(hipMemcpy(saved.data+o/4,live.data+o/4,count,hipMemcpyDeviceToDevice));
+    check88(hipDeviceSynchronize());
+    branch_bytes+=count;
+  });
+  require88(branch_bytes==l.size(123644)-l.size(61440));
+  require88(!rows.covers(42,123644) && !rows.covers(43,130000));
+  values(live,0,bytes,errors,0);
+  for(int p=0;p<2;++p)
+    values(live,l.offset(p),l.rows(61440,p),errors,1);
+  rows.restore(43,123644,[&](Size o, Size count){
+    check88(hipMemcpy(live.data+o/4,saved.data+o/4,count,hipMemcpyDeviceToDevice));
+    check88(hipDeviceSynchronize());
+  });
+  for(int p=0;p<2;++p) {
+    auto shared=l.rows(61440,p), end=l.rows(123644,p);
+    values(live,l.offset(p),shared,errors,2);
+    values(live,l.offset(p)+shared,end-shared,errors,3);
+    values(live,l.offset(p)+end,l.rows(l.limit,p)-end,errors,2);
+  }
+  require88(differences(errors)==0);
   values(live,0,4,errors,1);
   values(live,0,l.rows(61440,0),errors,2);
   require88(differences(errors)==1);
   // Keep the most recent pair visible for several Windows counter samples.
   std::this_thread::sleep_for(std::chrono::milliseconds(1250));
   errors.release(); saved.release(); live.release();
-  std::printf("VERIFIED family=%s old=61440 mutations=1\n",name);
+  std::printf("VERIFIED family=%s old=61440 branch=123644 epoch=43 mutations=1\n",name);
 }
 #endif
 
