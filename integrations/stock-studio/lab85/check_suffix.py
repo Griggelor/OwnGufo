@@ -72,7 +72,7 @@ def full():
             if not valid:
                 check(answer=={"status":"incomplete_or_invalid"})
             return answer
-        for rev in ("G81R2","G81R3","G81R4"):
+        for rev in ("G81R2","G81R3","G81R4","G81R5"):
             data["adapter_revision"]=rev
             for run in data["runs"]:
                 run["adapter_revision"]=rev
@@ -89,7 +89,7 @@ def full():
         row=data["runs"][4]["requests"][0]
         next(iter(row["prefix83"].values()))["rounds"]+=1
         execute(json.dumps(data),False)
-    print("3 full series and 2 rejections PASS")
+    print("4 full series and 2 rejections PASS")
 
 
 if __name__=="__main__":

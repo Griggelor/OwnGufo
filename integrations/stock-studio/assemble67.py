@@ -83,7 +83,7 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
         z.extractall(root)
     manifest = root / "manifest.json"
     info = json.loads(manifest.read_bytes())
-    require(info["adapter"] == "G81R4" and info["source"] == source and
+    require(info["adapter"] == "G81R5" and info["source"] == source and
             info["runtime_sha256"] == PY_SHA and info["engine"] is None and
             info["sha256"] == hashes(root), "Bad adapter manifest")
     a = root / "Adapter"
@@ -155,7 +155,7 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
                 require(digest(exe) == pin[key], "Unexpected lab83 executable")
                 info[key] = pin[key]
         info.update(lab83_source=pin["lab83_source"], lab83_zip_sha256=pin["lab83_zip_sha256"])
-        for number, name in ((84, "reuse84"), (85, "held85")):
+        for number, name in ((84, "reuse84"), (85, "held85"), (86, "short86")):
             folder = f"lab{number}"
             exe = name + ".exe"
             archive_key = folder + "_zip_sha256"

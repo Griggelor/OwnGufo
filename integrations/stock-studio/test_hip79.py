@@ -98,7 +98,7 @@ class Package(unittest.TestCase):
             dest = self.root / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(blob)
-        self.info = dict(adapter="G81R4", native_generation=81, sha256={k: digest(v) for k, v in files.items()},
+        self.info = dict(adapter="G81R5", native_generation=81, sha256={k: digest(v) for k, v in files.items()},
                          hip_runtime_sha256=digest(b"current"), hip_reference_sha256=digest(b"reference"),
                          engine_exe_sha256=digest(native))
         self.enterContext(patch.object(config, "__file__", str(self.adapter / "runtime/adapter_config.py")))

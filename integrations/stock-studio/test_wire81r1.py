@@ -80,7 +80,7 @@ class Wire(unittest.TestCase):
                 with patch.object(transport80.json,"loads",wraps=json.loads) as loads:
                     result = bridge.translate(route,raw,budget=2,_wire=True)
                     loads.assert_called_once()
-                self.assertEqual(type(result) is bytes,n==400)
+                self.assertIsInstance(result,transport80.WireBody)
                 self.assertEqual(result if type(result) is bytes else b"".join(result),bridge.encode(dict(data,reasoning_budget_tokens=2)))
 
     def test_hostile_boundaries_and_errors(self):

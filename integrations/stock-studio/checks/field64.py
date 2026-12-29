@@ -89,7 +89,7 @@ def summarize(lines):
     placements, chats, errors, stats = [], [], {}, []
     model_needs = []
     native, issues = {}, set()
-    media, reads, wire, scans = {}, {}, {}, {}
+    media, reads, wire, scans, history = {}, {}, {}, {}, {}
     retention = Retention(262144)  # Adapter maximum, not a per-request context.
     cache_events = {}
     gpu_wait_gave_up = chat_failures = pending = 0
@@ -127,19 +127,23 @@ def summarize(lines):
                 (f.get("status", "0") != "0" or f.get("result") not in
                  (*GUARDS[event], "deny", "blocked", "failed"))):
             malformed_guards += 1
-        if event == "media_scan84":
+        if event in ("media_scan84", "media_history86"):
+            if event == "media_scan84":
+                group, routes, count = scans, ("python", "sse2"), "scans"
+            else:
+                group, routes, count = history, ("scaffold", "structural"), "requests"
             route = f.get("path")
             numbers = [f.get(k, "") for k in ("images", "uri_bytes")]
-            if (route in ("python", "sse2") and len(f) == len(pairs)
+            if (route in routes and len(f) == len(pairs)
                     and all(re.fullmatch(r"[1-9][0-9]{0,8}", n) for n in numbers)):
                 images, covered = map(int,numbers)
                 if 1 <= images <= 32 and images * 262144 <= covered <= 128 << 20:
-                    totals = scans.setdefault(route, dict(scans=0,images=0,uri_bytes=0))
-                    totals["scans"] += 1
+                    totals = group.setdefault(route, {count:0, "images":0, "uri_bytes":0})
+                    totals[count] += 1
                     totals["images"] += images
                     totals["uri_bytes"] += covered
                     continue
-            scans["invalid"] = scans.get("invalid", 0) + 1
+            group["invalid"] = group.get("invalid", 0) + 1
         if event == "media_read80":
             numbers = [f.get(k, "") for k in ("images", "uri_bytes", "input_bytes")]
             if len(f) == len(pairs) and all(re.fullmatch(r"[1-9][0-9]{0,8}", n) for n in numbers):
@@ -434,6 +438,8 @@ def summarize(lines):
         result["guard_anomalies81"] = malformed_guards
     if scans:
         result["media_scan84"] = scans
+    if history:
+        result["media_history86"] = history
     if reads:
         result["media_read80"] = reads
     if wire:

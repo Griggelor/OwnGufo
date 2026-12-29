@@ -30,5 +30,10 @@
   "lab85_run": 52177522689,
   "lab85_source": "75c976b1e7d05677f61347e1ffc87eea6e60199e",
   "lab85_zip_sha256": "635f5a17f36d7aabf6d5cc3c750961d9b05f4d4a1af4bfe44ec4dd4abac346e6",
-  "held85_exe_sha256": "4bb20d03ff2ce763b40cf2f8b79cbe0bae028b9c0582dc0d5f8b80a05123bbe1"
+  "held85_exe_sha256": "4bb20d03ff2ce763b40cf2f8b79cbe0bae028b9c0582dc0d5f8b80a05123bbe1",
+  "lab86_id": 18127334128,
+  "lab86_run": 52482967780,
+  "lab86_source": "318eceeae92f4c088dacd44ab75cbd87f75d36bd",
+  "lab86_zip_sha256": "e2afd13b9213a8bed22b70fca45be0b55aaec872265f67849d833312d1cf4b18",
+  "short86_exe_sha256": "e9623ef810c4a61b5da6cf3b5b84099ea75cd66b34e17b0b036c6a5e9ffd9df3"
 }

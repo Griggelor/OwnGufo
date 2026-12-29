@@ -254,6 +254,23 @@ class BridgeTests(unittest.TestCase):
             self.assertTrue(all(b"path="+kind+b" images=1 " in l for l in markers))
             print("Large Studio requests PASS scanner="+kind.decode(),flush=True)
 
+    def test_large_history86_reuses_image_for_count_and_chat(self):
+        body = json.loads(b.encode(BODY))
+        body["messages"][0]["content"][0]["image_url"]["url"] += "A" * (1 << 20)
+        body["messages"][:0] = [{"role":"user","content":"Grüße 🙂 86private"}]*400
+        with tempfile.TemporaryFile() as log:
+            with launch(capture=log) as port:
+                status, data = fetch(port, b.CHAT, dict(body, verbose=True))
+                self.assertEqual(status, 200)
+                self.assertTrue(json.loads(data) == body)
+            log.seek(0)
+            lines = log.read()
+            self.assertNotIn(b"86private", lines)
+            self.assertEqual(lines.count(b"event=media_history86 path=scaffold images=1 "),1)
+            for label in (b"count", b"chat"):
+                self.assertEqual(lines.count(b"event=media_wire81 route="+label+b" images=1 "),1)
+            print("Studio long history PASS count + chat", flush=True)
+
     def test_nano_backend_errors_and_next_request(self):
         error = (b'{"error":{"message":"synthetic GPU wait","type":"server_error",'
                  b'"code":"test_step_failed"}}')

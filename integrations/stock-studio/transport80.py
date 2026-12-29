@@ -38,26 +38,83 @@ class WireInfo:
     active = False
     escaped = True
     simd84 = False
+    history86 = False
+
+
+def _history86(payload, placements):
+    # Called only if the general walk ran out of budget. Identify the actual
+    # owning JSON objects, never compare image bytes. Parsed trees have no
+    # aliases. Do not descend into tools, control values or arbitrary arrays.
+    if not isinstance(payload, dict) or len(payload) > 1024:
+        return False
+    owners = {id(obj) for obj, _, _ in placements}
+    remaining = 16384
+    for key in ("messages", "input"):
+        items = payload.get(key)
+        if not isinstance(items, list):
+            continue
+        if len(items) > remaining:
+            return False
+        remaining -= len(items)
+        for item in items:
+            if not isinstance(item, dict):
+                return False
+            owners.discard(id(item))
+            owners.discard(id(item.get("image_url")))
+            parts = item.get("content")
+            if isinstance(parts, list):
+                if len(parts) > remaining:
+                    return False
+                remaining -= len(parts)
+                for part in parts:
+                    if isinstance(part, dict):
+                        owners.discard(id(part))
+                        owners.discard(id(part.get("image_url")))
+    return not owners
+
+
+def _scaffold86(payload, images):
+    # Run the standard encoder over the small side data once. Only the URL
+    # bytes are borrowed. An injected default may itself contain a NUL or a
+    # literal escape. In that case use the original structural writer.
+    views = []
+
+    def mark(value):
+        if not isinstance(value, memoryview):
+            raise TypeError("Unexpected media type")
+        views.append(value)
+        return "\0"
+
+    data = json.dumps(payload, default=mark, ensure_ascii=False, allow_nan=False,
+                      separators=(",", ":")).encode()
+    if len(views) != images or data.count(b"\\u0000") != images:
+        return None
+    parts = data.split(b"\\u0000")
+    # Keep the quotes on the two sides of each view
+    return [p for pair in zip(parts, views) for p in pair] + parts[-1:]
 
 
 class WireBody:
     """A fixed-length, repeatable HTTP body. Borrow only immutable input ranges."""
-    __slots__ = ("parts", "size", "images", "covered")
+    __slots__ = ("parts", "size", "images", "covered", "scaffold")
 
-    def __init__(self, payload, images, covered):
-        parts = []
-        side = bytearray()
+    def __init__(self, payload, images, covered, history=False):
+        parts = _scaffold86(payload, images) if history else None
+        self.scaffold = parts is not None
+        if parts is None:
+            parts = []
+            side = bytearray()
 
-        def append(data):
-            if isinstance(data, memoryview):
-                parts.extend((bytes(side), data))
-                side.clear()
-            else:
-                side.extend(data)
+            def append(data):
+                if isinstance(data, memoryview):
+                    parts.extend((bytes(side), data))
+                    side.clear()
+                else:
+                    side.extend(data)
 
-        encoder = JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-        _emit(payload, append, encoder, None)
-        parts.append(bytes(side))
+            encoder = JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+            _emit(payload, append, encoder, None)
+            parts.append(bytes(side))
         borrowed = parts[1::2]
         if (len(borrowed) != images or sum(map(len, borrowed)) != covered
                 or any(type(view.obj) is not bytes for view in borrowed)):
@@ -300,7 +357,10 @@ def read_media(raw, unique, finite_number, *, literals=None, wire=None):
     if spans:
         raise ValueError("Unconsumed media value")
     del decoded
-    if wire and not _opaque_images(payload, images):
+    if wire:
+        opaque = _opaque_images(payload, images)
+        wire.history86 = not opaque and _history86(payload, placements)
+    if wire and not (opaque or wire.history86):
         # The input is already validated. Restore at most 32 strings in
         # place. Re-parsing would retain two copies of a long text history.
         for obj, key, span in placements:

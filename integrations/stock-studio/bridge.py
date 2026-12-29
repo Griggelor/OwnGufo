@@ -233,7 +233,11 @@ def translate(path, raw, defaults=None, budget=None, report=None, *, _wire=False
                 return traced(raw, "unchanged")
             return raw
         if borrowed:
-            return traced(transport80.WireBody(payload, images, covered), "segments")
+            body = transport80.WireBody(payload, images, covered, history=wire.history86)
+            if report and wire.history86:
+                writer = "scaffold" if body.scaffold else "structural"
+                note(f"event=media_history86 path={writer} images={images} uri_bytes={covered}")
+            return traced(body, "segments")
         # A single emoji otherwise widens the entire serialized base64 history
         # to four bytes per character before the final UTF-8 conversion.
         if large and b";base64," in raw:
@@ -708,7 +712,7 @@ def native_count85(server, original, client):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG81R4"
+    server_version = "GufoStudioG81R5"
     protocol_version = "HTTP/1.1"
     pair = None
     probed = False

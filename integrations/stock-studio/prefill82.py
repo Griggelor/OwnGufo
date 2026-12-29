@@ -19,6 +19,7 @@ import hip79
 import labcheck83
 import labcheck84
 import labcheck85
+import labcheck86
 import memory_watch
 import pairs72
 import win_guard
@@ -71,12 +72,12 @@ def parse(data):
     return out
 
 
-def capacity():
+def capacity(gpu_bytes=1 << 30):
     (size, used, budget, current), ram, commit = budget67._snapshot()
     require(all(type(v) is int and v >= 0 for v in (size, used, budget, current, ram, commit)),
             "memory_unknown")
-    # Leave the production reserves plus 1 GiB for the bounded synthetic job.
-    require(min(size-used, budget-current) >= budget67.GPU_RESERVE + (1 << 30), "gpu_low")
+    # Leave the production reserves plus space for the bounded synthetic job.
+    require(min(size-used, budget-current) >= budget67.GPU_RESERVE + gpu_bytes, "gpu_low")
     require(min(ram, commit) >= budget67.HOST_RESERVE + (1 << 30), "host_low")
 
 
@@ -86,6 +87,9 @@ def stage(root, target, trial=None):
     if trial is None:
         program, source, digest, key = PROGRAM, SOURCE, EXE_SHA, "lab82"
         source_key = "lab82_source"
+    elif trial == "short":
+        key, source_key = "short86", "lab86_source"
+        program, source, digest = "lab86/short86.exe", labcheck86.SOURCE, labcheck86.EXE_SHA
     elif trial == "held":
         key, source_key = "held85", "lab85_source"
         program, source, digest = "lab85/held85.exe", labcheck85.SOURCE, labcheck85.EXE_SHA
@@ -115,13 +119,15 @@ def execute(target, check, trial=None):
     # user PATH entry or SDK installation is needed for either variant.
     env = dict(os.environ)
     env["PATH"] = os.pathsep.join(str(Path(env["SYSTEMROOT"])/part) for part in ("System32", ""))
-    require(trial in (None, "reuse", "held") or trial in labcheck83.PINS, "program")
-    exe = {"held":"held85.exe",None:"prefill82.exe","reuse":"reuse84.exe","compact":"compact83.exe","mtp":"mtp83.exe"}[trial]
+    require(trial in (None, "reuse", "held", "short") or trial in labcheck83.PINS, "program")
+    exe = {"short":"short86.exe","held":"held85.exe",None:"prefill82.exe","reuse":"reuse84.exe","compact":"compact83.exe","mtp":"mtp83.exe"}[trial]
     test = "--host" if trial == "mtp" else "--check-install"
     args = [target/exe, test if check else "--run-gfx1151"]
     if check:
         result = subprocess.run(args,cwd=target,env=env,capture_output=True,timeout=25)
         require(result.returncode == 0, "load")
+        if trial == "short":
+            return labcheck86.parse(result.stdout,host=True)
         if trial == "held":
             return labcheck85.parse(result.stdout,host=True)
         if trial == "reuse":
@@ -130,7 +136,11 @@ def execute(target, check, trial=None):
             return labcheck83.parse(trial, result.stdout, host=True)
         require(result.stdout.strip() == b"PREFILL82 READY", "load")
         return {}
-    capacity()
+    # Three sign matrices, padded Q8 rows, scales and working space.
+    if trial == "short":
+        capacity(1536 << 20)
+    else:
+        capacity()
     # Kill and join before closing pipes. A blocked stdout reader can
     # otherwise postpone the process-tree cleanup indefinitely on timeout.
     failure = []
@@ -160,7 +170,9 @@ def execute(target, check, trial=None):
             # before Windows exposes the GPU counters. Record that explicitly.
             guard(watch)
             require(proc.returncode == 0, "operator")
-    if trial == "held":
+    if trial == "short":
+        result = labcheck86.parse(output)
+    elif trial == "held":
         result = labcheck85.parse(output)
     elif trial == "reuse":
         result = labcheck84.parse(output)
@@ -176,9 +188,10 @@ def main():
     mode.add_argument("--lab83", choices=tuple(labcheck83.PINS))
     mode.add_argument("--lab84", action="store_true")
     mode.add_argument("--lab85", action="store_true")
+    mode.add_argument("--lab86", action="store_true")
     args = parser.parse_args()
-    check, trial = args.check_install, "held" if args.lab85 else "reuse" if args.lab84 else args.lab83
-    label = {"held":"Held85",None:"Prefill", "mtp":"MTP83", "compact":"Compact83","reuse":"Reuse84"}[trial]
+    check, trial = args.check_install, "short" if args.lab86 else "held" if args.lab85 else "reuse" if args.lab84 else args.lab83
+    label = {"short":"Short86","held":"Held85",None:"Prefill", "mtp":"MTP83", "compact":"Compact83","reuse":"Reuse84"}[trial]
     if not check:
         print("Nur fuer Radeon 8060S auf Windows. Modelle entladen und laufende Server beenden.")
         try:
@@ -188,7 +201,7 @@ def main():
         except EOFError:
             print("Abgebrochen. Kein GPU-Test.")
             return 0
-    report = dict(verdict="incomplete", lab=85 if args.lab85 else 84 if args.lab84 else 83 if trial else 82, adapter_revision=adapter_config.ADAPTER_REVISION)
+    report = dict(verdict="incomplete", lab=86 if args.lab86 else 85 if args.lab85 else 84 if args.lab84 else 83 if trial else 82, adapter_revision=adapter_config.ADAPTER_REVISION)
     if trial:
         report["trial"] = trial
     path = None
