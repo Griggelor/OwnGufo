@@ -107,13 +107,21 @@ def host_evidence82(safety, plans, summaries, ambiguous):
     budget = {}
     capacity = None
     terminal = []
+    qwen = configured = None
+    prepared = False
     for row in safety:
         event = row["event"]
-        if event in ("nano_budget82", "nano_host82", "nano_cache82", "capacity_plan", "memory_preflight", "configured"):
+        if event in ("nano_budget82", "nano_host82", "nano_cache82", "capacity_plan", "memory_preflight", "configured", "qwen_budget82"):
             ambiguous |= event in seen
             seen.add(event)
         if event in ("nano_budget82", "nano_host82", "nano_cache82") or (event == "configured" and budget):
             budget.update({k:v for k,v in row.items() if k != "event"})
+        if event == "qwen_budget82":
+            qwen = row
+        if event == "configured":
+            configured = row
+        if event == "backing_prepared":
+            prepared = True
         if event == "capacity_plan":
             capacity = row if row.get("result") == "allow" and row.get("profile") == "nano" else None
             if row.get("result") == "deny" and row.get("reason") == "host":
@@ -128,6 +136,16 @@ def host_evidence82(safety, plans, summaries, ambiguous):
         if event == "backing_prepared" and row.get("backing") == "host_pages":
             if "committed_bytes" in row:
                 data["prepared_host_bytes"] = row["committed_bytes"]
+    if qwen is not None:
+        # Only confirm the cache configuration reported by one native start.
+        # An offline plan, missing counters or actual backing are insufficient.
+        zero = ("capacity_bytes", "disk_capacity_bytes", "disk_backing_bytes")
+        data["qwen_cache_confirmed_off"] = bool(
+            qwen.get("offline") == 0 and qwen.get("selected_mib") == 0 and
+            len(plans) == 1 and plans[0].get("checkpoint_bytes") == "off" and
+            plans[0].get("profile") in ("gufo-qwen4-q4", "gufo-qwen4-q8") and
+            configured and configured.get("ram_cache") == "off" and not prepared and
+            all(type(configured.get(k)) is int and configured[k] == 0 for k in zero))
     if not (data or terminal or budget):
         return None
     if ambiguous or len(terminal) > 1 or len(plans) > 1 or len(summaries) > 1:
@@ -185,7 +203,7 @@ def summarize(lines):
         f = dict(pairs)
         event = f.get("event")
         if len(f) != len(pairs) and any(k == "event" and v in (
-                "nano_budget82", "nano_host82", "nano_cache82", "memory_plan", "backing_prepared", "configured")
+                "nano_budget82", "nano_host82", "nano_cache82", "qwen_budget82", "memory_plan", "backing_prepared", "configured")
                 for k,v in pairs):
             ambiguous82 = True
         # Do not let a second event, result or status hide an earlier stop.
@@ -326,6 +344,16 @@ def summarize(lines):
             safety.append(dict(event=event, hit=1))
         elif event == "slot_contract":
             safety.append(dict(event=event, **counters(f, "speculative")))
+        elif event == "qwen_budget82":
+            row = counters(f, "requested_mib selected_mib floor_mib offline")
+            if f.get("requested_mib") == "auto":
+                row["requested_mib"] = "auto"
+            safety.append(dict(event=event, **row))
+        elif event == "ngram_table":
+            row = counters(f, "table_bytes host_available_bytes host_needed_bytes probe_median_us probe_reads")
+            if f.get("resident") in ("true", "false"):
+                row["resident"] = f["resident"] == "true"
+            safety.append(dict(event=event, **row))
         elif event == "configured" and f.get("schema") == "component-cache-v1":
             row = counters(f, "capacity_bytes disk_capacity_bytes disk_backing_bytes")
             if f.get("ram_cache") in ("on","off"):
@@ -397,6 +425,8 @@ def summarize(lines):
                 plan["checkpoint_bytes"] = "off"
             if f.get("draft") in ("mtp","dflash2"):
                 plan["draft"] = f["draft"]
+            if f.get("profile") in ("gufo-qwen4-q4", "gufo-qwen4-q8"):
+                plan["profile"] = f["profile"]
             plans.append(plan)
         elif event == "chat_options":
             # One adapter log, one slot. Direct mode has no options lines.

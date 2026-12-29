@@ -55,7 +55,7 @@ def audit(bundle, native, source, pin):
         info = json.loads(z.read("manifest.json"))
         require(info["sha256"] == files and files["upstream-input-manifest.txt"] == manifest, "manifest")
         require(wanted == {k:v for k,v in files.items() if k.startswith("gufo/")}, "native drift")
-        require(info["adapter"] == "G82" and info["source"] == source and info["runtime_sha256"] == PY_SHA
+        require(info["adapter"] == "G82R1" and info["source"] == source and info["runtime_sha256"] == PY_SHA
                 and info["native_overlay"] == pin["source"] and info["engine_zip_sha256"] == pin["sha256"]
                 and type(info["native_generation"]) is int and info["native_generation"] == generation
                 and info["engine"] == "gufo-org/gufo CI "+UPSTREAM73,

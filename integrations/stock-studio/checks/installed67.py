@@ -24,6 +24,8 @@ def parse_real_arguments(exe, base, profile, mode):
     if parts.mode != mode:
         raise ValueError("Wrong drafter")
     variants = [(parts, 0 if mode == "mtp" else 2048)]
+    if mode == "dflash2":
+        variants.append((parts, 0))
     if profile.name == "gufo-nano":
         variants.extend((parts, cap) for cap in (512, 1024, 2048))
         text_only = g.resolve(str(first), studio=True, no_mmproj_auto=True)
@@ -84,7 +86,7 @@ for variant in 'AB':
 
 def exercise(folder):
     info = json.loads((folder / "manifest.json").read_bytes())
-    if info["adapter"] != "G82":
+    if info["adapter"] != "G82R1":
         raise ValueError("Expected G82 adapter manifest")
     native = bool(info["native_overlay"])
     rt = folder / "Adapter/runtime"
@@ -107,7 +109,7 @@ def exercise(folder):
     valid = type(info.get("native_generation")) is int and info["native_generation"] == 82
     for host in ("llama-server.exe", "Gufo-Direct.exe"):
         banner = subprocess.check_output([folder / "Adapter" / host, "--version"], timeout=20)
-        if b"Gufo Studio G82," not in banner or (valid and NATIVE82.encode() not in banner):
+        if b"Gufo Studio G82R1," not in banner or (valid and NATIVE82.encode() not in banner):
             raise ValueError(f"Wrong adapter version in {host}")
     check = subprocess.run(probe+["--flash-plan", "--check-install"], capture_output=True, timeout=20)
     if check.returncode or check.stdout.strip() != b"Flash dialog OK":
@@ -162,6 +164,18 @@ def exercise(folder):
                 print("Fresh cancel PASS", name)
             for idx, mode in ((0,"mtp"), (2,"mtp"), (2,"dflash2"), (3,"dflash2")):
                 parse_real_arguments(folder/"gufo/gufo.exe", base, g.PROFILES[idx], mode)
+            for name in ("llama-server.exe", "Gufo-Direct.exe"):
+                for cap in ("auto", "6144"):
+                    cmd = [folder/"Adapter"/name, "-m", base/g.PROFILES[2].first, "-c", "262112",
+                           "--cache-ram", cap, "--memory-plan"]
+                    run = subprocess.run(cmd, capture_output=True, timeout=20, cwd=base)
+                    output = run.stdout + run.stderr
+                    if (run.returncode or b"event=engine_contract" in output or not all(token in output for token in (
+                            b"event=qwen_budget82 requested_mib=" + cap.encode() + b" selected_mib=0",
+                            b"profile=gufo-qwen4-q4 context=262112 slots=1 draft=dflash2",
+                            b"checkpoint_bytes=off reserve_bytes=8589934592"))):
+                        raise ValueError(f"G82R1 Qwen4 preview failed {name} {cap} {output[:800]!r}")
+                print("G82R1 Qwen4 preview PASS", name)
         # Execute all exact batch files from a different cwd, including
         # spaces and non-ASCII in the path. Only the model picker is replaced.
         shell = base / "Gufo Ü Test"
@@ -227,7 +241,7 @@ def exercise(folder):
                 if offline.returncode or len(out) != 1:
                     raise ValueError("Offline runner broke")
                 data = json.loads(out[0].read_bytes())
-                if (data.get("adapter_revision") != "G82" or data.get("launch_allowed") is not False
+                if (data.get("adapter_revision") != "G82R1" or data.get("launch_allowed") is not False
                         or len(data["context_scenarios"][data["draft"]]) != 5):
                     raise ValueError("Missing G82 offline Flash matrix")
                 if not data["flash_hold"] or data["verdict"] != "unknown" or data["gpu_est_bytes"] is not None:

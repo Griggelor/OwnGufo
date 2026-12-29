@@ -111,7 +111,7 @@ class Assembly73(unittest.TestCase):
         (rt.parent / "diagnose.py").write_bytes((src / "checks/field64.py").read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
-        info = dict(adapter="G82", engine=None, runtime_sha256=package.PY_SHA,
+        info = dict(adapter="G82R1", engine=None, runtime_sha256=package.PY_SHA,
                     sha256=package.hashes(stage), source=self.source)
         with ZipFile(self.adapter, "x") as z:
             z.writestr("manifest.json", json.dumps(info))
@@ -394,7 +394,7 @@ class LabAssembly:
         self.assertEqual(label, f"OwnGufo-G{self.generation}-4da5cd87")
         self.assertIn(label, cfg.CAPACITY)
         self.assertIn(label, cfg.PINNED)
-        self.assertEqual(cfg.ADAPTER_REVISION, "G82")
+        self.assertEqual(cfg.ADAPTER_REVISION, "G82R1")
         self.assertEqual(set(cfg.WAVE81), {b"OWNGUFO_BASE81", b"fast81=", b"possible81=", b"skip81=", b"probe81=", b"guided81="})
         index = rt / f"native{self.generation}.index"
         with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
@@ -562,7 +562,7 @@ from smoke71 import Stop
 assert Path(p.__file__).parent == runtime
 with redirect_stdout(StringIO()) as out:
     assert bridge.main(["--version"], p.ADAPTER.parent / "gufo") == 0
-assert "Gufo Studio G82," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
+assert "Gufo Studio G82R1," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
 p.os = SimpleNamespace(name="nt")
 with patch.object(p, "select_model") as dialog, patch.object(p, "filter_trial") as trial:
     sys.argv = ["probe70.py", "--host-trial", "--check-install"]

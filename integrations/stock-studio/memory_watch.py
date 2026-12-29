@@ -362,6 +362,7 @@ class _Watch:
         self.guard = guard or strict
         self.verified = threading.Event()
         self.stop_reason = None
+        self.stop_action = None
         self.failed = threading.Event()
         self.lost = 0
         self.seen_gpu = False
@@ -528,11 +529,14 @@ class _Watch:
         action = "already_exited"
         try:
             if self.proc.poll() is None:
+                # Publish before kill can wake the proxy with a reset.
+                self.stop_action = "requested"
                 self.proc.kill()  # only this adapter's child handle
                 action = "requested"
         except OSError:
             action = "job_cleanup"
         finally:
+            self.stop_action = action
             with contextlib.suppress(Exception):
                 self.note(f"event=memory_stop phase={self.current} reason={reason} action={action}")
 

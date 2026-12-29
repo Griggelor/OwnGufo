@@ -59,6 +59,7 @@ HELP = f"""Gufo Studio adapter {ADAPTER_REVISION} for Nano, Flash-Next and Qwen4
 --nano-queues auto|inherit|3  default engine policy, 3 only for stock 0.45 Nano MTP diagnosis
 --memory-plan                validate local components and print estimates without starting Gufo
 --cache-ram-mib N            checkpoint cap in MiB, 0 disables RAM checkpoints
+                             pinned G82 Qwen4 always disables optional checkpoints
 --cache-reserve-mib N        host reserve in MiB, pair with explicit cap
 --cache-ram N                Studio MiB alias, auto uses profile default, 0 disables checkpoints
 --expert-mode MODE           auto, resident or stream for supported Nano engines
@@ -852,6 +853,14 @@ class Handler(BaseHTTPRequestHandler):
                     self.previous = None
                 service.watch.phase("chat" if path in (CHAT, "/v1/responses", "/completion", "/v1/completions") else "prepare")
                 return self.forward(service, url, path)
+            except (OSError, http.client.HTTPException):
+                # Before headers we can still report a confirmed guard stop to
+                # Studio, while drain_post is waiting on this request. Never
+                # append JSON or a success marker to an interrupted SSE stream.
+                error = guard_stop82(service.watch)
+                if self.started or error is None:
+                    raise
+                return self.fail(503, "memory_guard", str(error))
             finally:
                 self.previous = None
                 service.watch.phase("idle")
@@ -1043,6 +1052,13 @@ def guard_error82(watch, fallback):
     return EngineMismatch(fallback)
 
 
+def guard_stop82(watch):
+    if (getattr(watch, "stop_action", None) in ("requested", "job_cleanup")
+            and getattr(watch, "stop_reason", None) in ("ram", "commit", "shared")):
+        return guard_error82(watch, "Windows memory guard stopped this engine.")
+    return None
+
+
 def wait_guarded(proc, watch, *, field=False):
     stopping = threading.Event()
     requested = False
@@ -1064,6 +1080,9 @@ def wait_guarded(proc, watch, *, field=False):
             note("event=field_stopped")
             return 0
         watch.failed.wait(0.25)
+    # poll() can observe the exit before unhealthy() sees the stop.
+    if error := guard_stop82(watch):
+        raise error
     return proc.returncode or (1 if watch.failed.is_set() else 0)
 
 
@@ -1119,6 +1138,8 @@ def run_studio(args, key, build, env, home):
                         raise ValueError("Gufo readiness failed. Check model, actual context and projector.")
                     time.sleep(.25)
                 else:
+                    if error := guard_stop82(watch):
+                        raise error
                     return proc.returncode or 1
             finally:
                 server.live.clear()

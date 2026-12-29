@@ -184,7 +184,7 @@ class FilterTrial(unittest.TestCase):
             self.assertEqual(trials80.check(trial), trial["summary"])
             for edit in (lambda r: r.pop("fast81"), lambda r: r.update(fast81=True),
                          lambda r: r.update(fast81=0), lambda r: r.update(generation=80),
-                         lambda r: r.update(generation=82.0), lambda r: r.update(adapter_revision="G82R1")):
+                         lambda r: r.update(generation=82.0), lambda r: r.update(adapter_revision="G82")):
                 wrong = deepcopy(trial)
                 edit(wrong["runs"][1])
                 with self.assertRaises(p.Stop):

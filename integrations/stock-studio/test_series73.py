@@ -79,7 +79,7 @@ class Series(unittest.TestCase):
         report, = self.root.glob("Nano-G82-Serie-*.json")
         data = json.loads(report.read_bytes())
         self.assertNotIn(str(self.root), json.dumps(data))
-        self.assertEqual(data["adapter_revision"], "G82")
+        self.assertEqual(data["adapter_revision"], "G82R1")
         self.assertEqual(len(seen),len(data["runs"]))
         self.assertTrue(all(r["run_info"]["series_id"] == data["id"] for r in data["runs"]))
         return code, seen, data

@@ -71,13 +71,13 @@ def full():
             if not valid:
                 check(answer=={"status":"incomplete_or_invalid"})
             return answer
-        for rev in ("G81R2","G81R3","G81R4","G81R5","G82"):
-            data=series(82 if rev=="G82" else 81,HistoricalComparison.cases,HistoricalComparison.short)
+        for rev in ("G81R2","G81R3","G81R4","G81R5","G82","G82R1"):
+            data=series(82 if rev in ("G82","G82R1") else 81,HistoricalComparison.cases,HistoricalComparison.short)
             data["adapter_revision"]=rev
             for run in data["runs"]:
                 run["adapter_revision"]=rev
                 run["run_info"]["engine"]=(suffix85.audit.read(suffix85.HERE.parent/"engine67.json")["exe_sha256"]
-                                           if rev=="G82" else suffix85.audit.ENGINE81)
+                                           if rev in ("G82","G82R1") else suffix85.audit.ENGINE81)
             result=execute(json.dumps(data))
             for stage in ("text","image"):
                 report=result[stage]

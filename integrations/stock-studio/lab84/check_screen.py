@@ -63,13 +63,13 @@ def replay():
             if not valid:
                 check(result=={"status":"incomplete_or_invalid"})
             return result
-        for revision in ("G81R2","G81R3","G81R4","G81R5","G82"):
-            data=series(82 if revision=="G82" else 81,HistoricalComparison.cases,HistoricalComparison.short)
+        for revision in ("G81R2","G81R3","G81R4","G81R5","G82","G82R1"):
+            data=series(82 if revision in ("G82","G82R1") else 81,HistoricalComparison.cases,HistoricalComparison.short)
             data["adapter_revision"]=revision
             for run in data["runs"]:
                 run["adapter_revision"]=revision
                 run["run_info"]["engine"]=(screen84.audit.read(HERE.parent/"engine67.json")["exe_sha256"]
-                                           if revision=="G82" else screen84.audit.ENGINE81)
+                                           if revision in ("G82","G82R1") else screen84.audit.ENGINE81)
             out=execute(json.dumps(data),True)
             check(out["recommendation"] is None)
             for stage in ("text","image"):

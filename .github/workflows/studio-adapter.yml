@@ -33,12 +33,12 @@ jobs:
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          python -B -u integrations/stock-studio/build65.py staging OwnGufo-Adapter-G82.zip
+          python -B -u integrations/stock-studio/build65.py staging OwnGufo-Adapter-G82R1.zip
           if errorlevel 1 exit /b 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: OwnGufo-Adapter-G82
-          path: OwnGufo-Adapter-G82.zip
+          name: OwnGufo-Adapter-G82R1
+          path: OwnGufo-Adapter-G82R1.zip
           if-no-files-found: error
           retention-days: 30
       - name: Verify the selected Windows bundle against the pinned source
@@ -258,7 +258,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G82.zip engine.zip final OwnGufo-Windows-x64.zip $env:GITHUB_SHA $env:DIGEST $env:OVERLAY
+          python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G82R1.zip engine.zip final OwnGufo-Windows-x64.zip $env:GITHUB_SHA $env:DIGEST $env:OVERLAY
           if ($LASTEXITCODE) { throw 'assembly failed' }
           if ($env:EXPECTED -eq 'OwnGufo-G82-4da5cd87') {
             python -B integrations/stock-studio/checks/archive73.py OwnGufo-Windows-x64.zip engine.zip $env:GITHUB_SHA
@@ -272,7 +272,7 @@ jobs:
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           foreach ($starter in 'llama-server.exe','Gufo-Direct.exe') {
             $v = & ".\Adapter\$starter" --version
-            if ($LASTEXITCODE -or "$v" -notmatch "G82.*$env:EXPECTED") { throw "identity failed $v" }
+            if ($LASTEXITCODE -or "$v" -notmatch "G82R1.*$env:EXPECTED") { throw "identity failed $v" }
             Write-Host $v
           }
           $text = & .\gufo\gufo.exe serve --no-download llm --help 2>&1 | Out-String

@@ -1,5 +1,11 @@
 """A request to disable expert streaming is weaker than a strict allocator."""
-from adapter_config import PINNED, NATIVES, COUNTED, CAPACITY, native_hash
+from pathlib import Path
+from adapter_config import NATIVE82, PINNED, NATIVES, COUNTED, CAPACITY, native_hash
+
+def has_index82():
+    # Offline preview only. Launch and --memory-check verify the binary and HIP.
+    return Path(__file__).with_name("native82.index").is_file()
+
 
 def configure(args, parts, label, note):
     nano = parts.profile.name == "gufo-nano"
@@ -36,7 +42,17 @@ def configure(args, parts, label, note):
             raise ValueError("Strict VRAM permits --cache-ram up to 2048 MiB. Use auto for up to 2048 MiB, or 0 to disable checkpoints.")
         if args.cache_reserve_mib is not None and args.cache_reserve_mib < 8192:
             raise ValueError("Strict VRAM requires --cache-reserve-mib >= 8192.")
-    if strict or (pinned and nano):
+    qwen = parts.profile.name in ("gufo-qwen4-q4", "gufo-qwen4-q8")
+    if qwen and (label == NATIVE82 or (args.memory_plan and has_index82() and native_hash())):
+        # G82R1: every long Qwen prefill can refill the shared, registered
+        # backing pool. A short chat can precede a large request in one process.
+        # Apply after strict validation. Never change context or the live slot.
+        requested = "auto" if args.cache_ram_mib is None else args.cache_ram_mib
+        args.cache_ram_mib = 0  # memory_options emits 'off'. Native '0' means auto.
+        args.cache_reserve_mib = max(8192, args.cache_reserve_mib or 0)
+        note(f"event=qwen_budget82 requested_mib={requested} selected_mib=0 "
+             f"floor_mib={args.cache_reserve_mib} reason=shared_guard offline={int(args.memory_plan)}")
+    elif strict or (pinned and nano):
         if args.cache_ram_mib is None:
             args.cache_ram_mib = 2048
         if args.cache_reserve_mib is None:
