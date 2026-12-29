@@ -87,4 +87,3 @@ inline bool reclaim_due(uint64_t avail, uint64_t floor, uint64_t lead, uint64_t 
 inline uint64_t reclaim_after_update(uint64_t avail, uint64_t after) {
     return (after > 0 && avail > after) ? avail : after;
 }
-

@@ -1,6 +1,6 @@
 # Labor 89 · Abschluss, Abbruch und Bilder
 
-Ab `integrations/stock-studio` mit Python ab 3.11 ausführen. Für die letzte Prüfung steht `RUNTIME` für den entpackten Ordner `Adapter/runtime`. Die TCP-Proben bleiben auf Loopback. Das Programm startet weder Gufo noch Studio oder ein Modell.
+Ab `integrations/stock-studio` mit Python ab 3.11 ausführen. Für die beiden letzten Prüfungen unter Linux steht `RUNTIME` für den entpackten Ordner `Adapter/runtime`. Die TCP-Proben bleiben auf Loopback. Das Programm startet weder Gufo noch Studio oder ein Modell.
 
 ```sh
 python -I -B lab89/transport/check.py -v

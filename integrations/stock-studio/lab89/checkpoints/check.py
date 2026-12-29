@@ -17,7 +17,7 @@ def pinned(path, digest):
 
 
 def basalt():
-    parts = pinned(HERE/"basalt.inc", "6bb0cb95372d84982b1f6443729eabe39754a327dc28240550093336b3440372")
+    parts = pinned(HERE/"basalt.inc", "85ac0d5f4e0b5bd728d5afb3468c439857e26767580c152718068b819202655f")
     _, limits, reserve, save, restore, water = parts.split("\n// ---\n")
     src = (HERE/"routes.cpp.in").read_text(encoding="utf-8")
     for key, fragment in zip(("LIMITS","RESERVE","SAVE","RESTORE","WATER"),
