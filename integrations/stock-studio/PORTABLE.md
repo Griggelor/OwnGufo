@@ -2,6 +2,25 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G82 · 29.12.2026 · Windows x64, StrictVRAM
+
+**[Geprüftes Vollpaket bei GitHub Actions](https://github.com/Griggelor/OwnGufo/actions/runs/52579957353/artifacts/18171075272)** · [Paketquellen](https://github.com/Griggelor/OwnGufo/commit/41587873003a7d030a7d9b4801c94ed83d7364da) · [Prüfstatus](STATUS.md) · [G82](G82.md)
+
+Das äußere GitHub-Artefakt enthält `OwnGufo-Windows-x64.zip`. Das innere ZIP entspricht der separat gelieferten Datei `OwnGufo-G82-StrictVRAM-Windows-x64.zip` mit 152.007.833 Bytes. Alle 487 Einträge wurden geprüft. Modellgewichte gehören nicht zum Programmarchiv. GitHub-Artefakte können nach ihrer Aufbewahrungsfrist entfallen.
+
+| Gegenstand | SHA-256 |
+|---|---|
+| Vollpaket für Windows x64 | `a31bb9a320b2c445bfeea02d0e6c20fafb1132b6c88ddbd68f919a6d2b209a34` |
+| Äußeres GitHub-Artefakt 18171075272 | `ce41db9d8bbd1c3b9a3aec2df46699f2a8edf4bcea2d6f6e90d3bcb9e11698b8` |
+| Innere Adapterdatei `OwnGufo-Adapter-G82.zip` | `348484fe061963b382c31f0a20f4f702208d3dd6a2e3f51638800b3458762f98` |
+| [Engine-Artefakt 18168793039](https://github.com/Griggelor/OwnGufo/actions/runs/52568490137/artifacts/18168793039) | `fb7983dca78a76dbe5ea95de3b62c3951b1caebc29cf48dbca624c6ee8564c49` |
+| `gufo/gufo.exe` | `2071dbf0253dcf6fcf12f687ff0d9b853750a69371decc6f9d2c95cf28fc7597` |
+| `gufo/amdhip64_7.dll` | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+
+**Benutzung.** Komplett in einen neuen, beschreibbaren Ordner entpacken. G81R5 getrennt behalten. Den neuen Ordner `Adapter` in Studio auswählen, die übrigen Ordner daneben lassen. Erwartet werden `Gufo Studio G82` und `OwnGufo-G82-4da5cd87`. BF16-Projektor, MTP und beide Nano-Teile aus dem vorhandenen Modellordner verwenden. Für den Bildchat die Vision-Funktion eingeschaltet lassen. `--no-mmproj-auto` ohne explizites `--mmproj` wählt Textbetrieb. `--cache-ram` auf Auto belassen. Keine alte EXE, DLL oder Indexdatei kopieren.
+
+Zunächst den langen Bildchat, eine Folgefrage und den Neustart prüfen. Bei einem Speicherstopp keine weiteren Lasttests starten. Der Bericht aus `Adapter/diagnose.py` zeigt unter `host82` den gewählten Cache und gegebenenfalls den Stoppgrund. Bei stabilem Betrieb Studio entladen und `Adapter/Nano-Serie.cmd` starten. Mit `ja` bestätigen und den ersten Nano-Split wählen. Für die Auswertung den Sammelbericht `Adapter/Nano-G82-Serie-*.json` aufheben, bei Abbruch zusätzlich den jüngsten Einzelbericht. Flash Next bleibt gesperrt.
+
 ## G81R5 · 29.12.2026 · Windows x64, StrictVRAM
 
 **[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52483586816/artifacts/18129831282)** · [Build und Installation](https://github.com/Griggelor/OwnGufo/actions/runs/52483586816) · [Paketquellen](https://github.com/Griggelor/OwnGufo/commit/27b956d1a042d91e177641ff0a519cff49c493a1) · [Änderungen](G81R5.md)

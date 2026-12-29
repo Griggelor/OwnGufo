@@ -2,6 +2,25 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G82 · 29.12.2026 · Windows-Testpaket mit adaptivem Nano-Cache
+
+**[Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52579957353/artifacts/18171075272)** · [Fehler und Messungen](G82.md) · [Prüfsummen](PORTABLE.md) · [Bauanleitung](BUILD.md) · [Roadmap](ROADMAP.md)
+
+**Anlass.** Beim langen G81R5-Bildauftrag mit 120.557 Eingabepositionen stoppte der Windows-Wächter bei 8.176 MiB freiem RAM, beim nächsten Start in der Vorbereitungsphase bei 8.191 MiB. Zwei weitere Aufrufe scheiterten an den Vision-Argumenten. Ein Start wurde nach dem Laden der Engine durch die native Hostprüfung, der letzte vor dem Start durch die RAM-Prüfung abgewiesen. Ein externes Prozessende bleibt ungeklärt. [Sieben bereinigte Folgen](lab87/field82.json).
+
+**Aktiv.** G82 wählt bei Nano die Obergrenze für RAM-Checkpoints vor dem Aufbau des Startbefehls. Im ersten Fall wären statt 1.811,25 MiB höchstens 903,8125 MiB für Cache-Seiten vorgesehen. Die vier weiteren protokollierten Speicherschnappschüsse führen zur Abschaltung des optionalen Pools. Dies sind nachgerechnete Entscheidungen. Die echten G82-Hardwarewerte fehlen. BF16-Vision und MTP bleiben verfügbar, expliziter Studio-Textbetrieb ohne Projektor ist möglich. Der schnelle Bildtransport greift zusätzlich bei passenden Anfragen von 2,5 bis 4 MiB. StrictVRAM und die RAM-, Commit- und Shared-Grenzen bleiben bestehen. Kein SSD-Streaming.
+
+**Prüfungen.**
+
+- [Native Windows-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/52568490137) und [Integration](https://github.com/Griggelor/OwnGufo/actions/runs/52579957353) erfolgreich. Im nativen Bundle-Job waren die eigenständigen CPU- und Rust-Gesamtsuiten ausgelassen. Die Anwendung und ihr Archiv wurden geprüft.
+- [721 Windows-Tests und fünf isolierte MCP-Szenarien](https://github.com/Griggelor/OwnGufo/actions/runs/52579957353/job/162693988731). Lokal ebenfalls 721 Tests, davon 716 bestanden und fünf an Windows gebundene Prüfungen übersprungen. Fünf MCP-Szenarien lokal bestanden.
+- [38 Tests am verpackten Adapter](https://github.com/Griggelor/OwnGufo/actions/runs/52579957353/job/162696435584), darunter Zählung und Chat mit sieben synthetischen Bildwerten. Frische Installation mit eingeschränktem PATH, beide Starter, nativer CLI-Parser, sechs optionale Laborprogramme mit Laden und Abbruch, HIP-Kopien A/B, falsche DLL, beschädigter Index, Diagnose und Flash-Sperre geprüft.
+- [Linux-Quell- und Allokatorprüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52579957353/job/162693988366), darunter fünf Rust-Textstarttests. Originale Seitenformel, CPU-Nachbildung der Windows-Prüfungen und erneuter Slot-Erwerb nach absichtlichem Allokationsfehler bestanden. [Wörterbuch und Rücknahme](https://github.com/Griggelor/OwnGufo/actions/runs/52579957353/job/162693988844) unter ASan/UBSan mit zwei getrennten Gufo-Ständen geprüft. Keine Ausführung der GPU-Kernel.
+- 487 Paketdateien einschließlich Manifest, 374 native Dateien, 35 Laufzeitmodule und 23 Kommando-Starter geprüft. Der lokale Zusammenbau aus den Einzelartefakten stimmt für alle 486 Nutzdateien und das Manifest mit dem Windows-Archiv überein. Nach Nachbildung der Windows-ZIP-Metadaten stimmt das gesamte Archiv bytegenau. 26 native Dateien unterscheiden sich von G81R5. HIP-Referenz und Labore 82 bis 86 unverändert.
+- Bereinigte Ausgabe der sieben Protokolle reproduziert. Die getrennte Flash-Offline-Matrix stimmt bytegenau. Linux-TCP-Gegenprobe mit Paketmodulen, je 65 exakten Übertragungen pro Grundlauf, provoziertem Abbruch und Wiederanlauf. Beim SSE2-Lauf war vor dem Herunterfahren zeitweise ein Deskriptor mehr sichtbar. Fünf Wiederholungen im selben Prozess endeten jedes Mal mit vier Deskriptoren und einem Thread wie vor dem Start. Keine Aussage über WDDM- oder HIP-Ressourcen auf dem Zielgerät.
+
+**Offen.** Der Wiederanlauf mit den realen Modellgewichten und der kalte 130k-Bildtest samt Werkzeugen auf Windows 11 / Radeon 8060S sind noch zu qualifizieren. Die Ziele 2.500–3.000 t/s Prefill und 100–130 t/s Decode bleiben offen. Flash Next weiterhin gesperrt.
+
 ## G81R5 · Geprüftes Windows-Testpaket
 
 **[Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52483586816/artifacts/18129831282)** · [Prüfsummen](PORTABLE.md) · [Ergebnisse](G81R5.md) · [Bauanleitung](BUILD.md) · [Labor](lab86/README.md)

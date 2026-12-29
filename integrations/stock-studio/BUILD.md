@@ -2,6 +2,47 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G82 · Windows-Engine und Studio-Adapter
+
+Der [native Workflow](../../.github/workflows/studio-g82.yml) verwendet [Gufo 4da5cd87](https://github.com/gufo-org/gufo/commit/4da5cd873eee8af0baa9ff267770fa9ea1119518) und die kumulativen Änderungen bis [native82](native82/apply.py). Im [Windows-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52568490137) von [92cd0a8e](https://github.com/Griggelor/OwnGufo/commit/92cd0a8e05654b5895fe3a465603512beaec3908) wurden die Anwendung, der CLI-/Plattformtest und das Validierungsarchiv gebaut bzw. geprüft. Der Job lief in der Variante `bundle`. Die eigenständigen nativen CPU- und Rust-Suiten dieses Workflows wurden übersprungen. Die separate Adapterprüfung enthält die Python-Tests unter Windows, Linux-Quellprüfungen, die Rust-Textstarttests und die beiden Hostversuche zur Verifikation. Kein Radeon-Modelllauf auf den CI-Runnern.
+
+Die vier Kennungen aus `WAVE82`, die ältere Markerkette und die gebundenen SHA-256-Werte werden bei der Paketbildung kontrolliert. Für G82 ein frisches `native82.index` erzeugen. Den alten G81-Index niemals übernehmen. Die getrennte 10.1-Referenz und die Versuche 82–86 bleiben unverändert. Die Nummer des ersten Laborprogramms ist unabhängig von der Engine-Generation.
+
+### Lokale Vorprüfung
+
+Ab `integrations/stock-studio`. `CLEAN` ist ein unveränderter Quellbaum von Gufo 4da5cd87. `OLD` ist ein Checkout des OwnGufo-Commits 09386eac. Die beiden separaten Quellstände und Schritte für das Wörterbuch stehen in [Labor 87](lab87/copy/README.md) und im [Rücknahmetest](lab87/rollback/README.md).
+
+```sh
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I -B checks/mcp61.py
+python3 -I -B lab87/pages.py "$CLEAN"
+python3 -B checks/native82_test.py "$CLEAN"
+python3 -I -B lab87/medium.py "$OLD/integrations/stock-studio/transport80.py"
+python3 -I -B lab84/check_screen.py
+python3 -I -B lab85/check_suffix.py
+```
+
+`checks/native82_test.py` prüft Quellabweichungen vor dem ersten Schreibzugriff, die vier Änderungen über G81, CRLF, den eingefrorenen Prozessplan, Grenzwerte beider Windows-Zähler mit simulierten Abfragen, die Qwen-Reserve und den Erwerb nach einer fehlgeschlagenen Allokation. Unter Prozessüberwachung war für die lokalen ASan/UBSan-Läufe `ASAN_OPTIONS=detect_leaks=0` nötig. Im Linux-CI bleibt die Standardeinstellung erhalten. Für eigene Protokolle derselben G81-Version erzeugt `python3 -I -B checks/replay82.py LOG1 LOG2` die bereinigten Ereignisse in Eingabereihenfolge. Keine Originalprotokolle einchecken.
+
+### Vollpaket nachbauen
+
+Im [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52579957353) die inneren Dateien `OwnGufo-Adapter-G82.zip` als `adapter.zip` und `OwnGufo-Windows-x64.zip` als `BUNDLE` verwenden. Daneben die unveränderten äußeren GitHub-Artefakte aus [engine67.json](engine67.json) unter `engine.zip`, `reference.zip` und `lab82.zip` bis `lab86.zip` ablegen. Vor dem Entpacken die Hashes prüfen. Die Zielpfade `fresh82` und `rebuilt82.zip` müssen neu sein.
+
+```sh
+REV=41587873003a7d030a7d9b4801c94ed83d7364da
+python3 -B checks/archive73.py "$BUNDLE" engine.zip "$REV"
+python3 -B assemble67.py adapter.zip engine.zip fresh82 rebuilt82.zip "$REV" \
+  fb7983dca78a76dbe5ea95de3b62c3951b1caebc29cf48dbca624c6ee8564c49 \
+  82:92cd0a8e05654b5895fe3a465603512beaec3908
+python3 -I -B lab83/repack.py fresh82
+python3 -I -B lab81/flash_fixture.py fresh82/Adapter/runtime | cmp - lab81/flash_fixture.csv
+python3 -I -B lab81r1/loopback.py fresh82/Adapter/runtime
+python3 -I -B lab84/loopback84.py fresh82/Adapter/runtime
+python3 -I -B lab85/loopback85.py fresh82/Adapter/runtime
+```
+
+`lab83/repack.py` aus dem abschließenden Dokumentationsstand verwenden. Der Vergleich prüft das ZIP aus denselben Binärartefakten. Er belegt keinen bitidentischen Neuaufbau des HIP-Compilers aus Quellcode.
+
 ## G81R5 · Reproduktion des Windows-Vollpakets und der CPU-Versuche
 
 [Paketquellen](https://github.com/Griggelor/OwnGufo/commit/27b956d1a042d91e177641ff0a519cff49c493a1) · [Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions/runs/52483586816) · [HIP-Pipeline](https://github.com/Griggelor/OwnGufo/actions/runs/52482967780) · [Ergänzende Versuche](https://github.com/Griggelor/OwnGufo/commit/4399d66d940a00333e083668d51015310f207aa6) · [Paket und Prüfsummen](PORTABLE.md)
