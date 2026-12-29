@@ -118,6 +118,8 @@ jobs:
         run: |
           python build/own/integrations/stock-studio/native82/apply.py .
           if ($LASTEXITCODE) { throw 'Overlay mismatch' }
+          python build/own/integrations/stock-studio/native82/revision2.py .
+          if ($LASTEXITCODE) { throw 'G82R2 mismatch' }
           git diff --stat
 
       # The executable stays at the release tag. The packaging tools are main's,
