@@ -7,63 +7,43 @@ PIN = "d43f2197a75a0a0463190c7a0d0d34dc73c874ac91e0ef33bbe8639a955c3080"
 
 
 def transform(src):
-    # The odd multiplier permutes the low bits. Pair each slot with its
-    # neighbour. The even flag owns both. There is no lock across file I/O.
-    a = src.index("  const std::size_t slot = (row * 2654435761U)")
-    b = src.index("  return hit;", a)
-    src = src[:a] + r'''  const std::size_t home = (row * 2654435761U) & (cache_count_ - 1);
-  const std::size_t other = home ^ (cache_count_ > 1 ? 1U : 0U);
-  auto& gate = cache_entries_[home & ~std::size_t{1}].busy;
-  if (gate.test_and_set(std::memory_order_acquire))
-    return false;
-  const auto matches = [&](std::size_t i) {
-    return cache_entries_[i].valid && cache_entries_[i].row == row;
-  };
-  const auto slot = matches(home) ? home : other;
-  const bool hit = matches(slot);
-  if (hit)
-    DecodeRow(cache_rows_.data() + slot * row_bytes_, dst, row);
-  gate.clear(std::memory_order_release);
-  if (hit && slot != home) {
-    // Process-wide milestones, never token IDs, row numbers or request data.
-    static std::atomic<std::uint64_t> borrowed{0};
-    const auto count = borrowed.fetch_add(1, std::memory_order_relaxed) + 1;
-    if (std::has_single_bit(count))
-      std::fprintf(stderr, "event=qwen_borrow82 hits=%llu\n",
-                   static_cast<unsigned long long>(count));
-  }
-''' + src[b:]
-    a = src.index("  const std::size_t slot =", src.index("bool NgramTable::ReadOne("))
-    b = src.index("  if (read_row_) {", a)
-    src = src[:a] + src[b:]
-    a = src.index("  if (entry != nullptr &&", src.index("bool NgramTable::ReadOne("))
-    b = src.index("  DecodeRow(base,", a)
-    src = src[:a] + r'''  if (cache_count_ != 0) {
-    const std::size_t home = (row * 2654435761U) & (cache_count_ - 1);
-    const std::size_t other = home ^ (cache_count_ > 1 ? 1U : 0U);
-    auto& gate = cache_entries_[home & ~std::size_t{1}].busy;
-    if (!gate.test_and_set(std::memory_order_acquire)) {
-      // An existing home row always wins over a borrowed row. Preserve
-      // the previous home value only if the other slot has no owner.
-      const auto& current = cache_entries_[home];
-      const auto& peer = cache_entries_[other];
-      const auto belongs = [&](std::uint32_t key) {
-        return ((key * 2654435761U) & (cache_count_ - 1)) == home;
-      };
-      if (current.valid && current.row != row && belongs(current.row) &&
-          (!peer.valid || belongs(peer.row)) && home != other) {
-        std::memcpy(cache_rows_.data() + other * row_bytes_,
-                    cache_rows_.data() + home * row_bytes_, row_bytes_);
-        cache_entries_[other].row = current.row;
-        cache_entries_[other].valid = true;
-      }
-      std::memcpy(cache_rows_.data() + home * row_bytes_, base, row_bytes_);
-      cache_entries_[home].row = row;
-      cache_entries_[home].valid = true;
-      gate.clear(std::memory_order_release);
-    }
-  }
-''' + src[b:]
+    # The table serializes StartRead and forbids a second outstanding gather.
+    # All workers are idle until we publish active_ and release mutex_.
+    # Large gathers keep the original worker fast path and independent locks.
+    before = """      if (!ReadCached(job.row, job.dst))
+        return false;"""
+    if src.count(before) != 1:
+        raise ValueError("unexpected n-gram lookup")
+    src = src.replace(before, r'''      if (!ReadCached(job.row, job.dst)) {
+        if (resident_ || cache_count_ < 2)
+          return false;
+        const auto slot = [this](std::uint32_t key) {
+          return (key * 2654435761U) & (cache_count_ - 1);
+        };
+        const auto home = slot(job.row);
+        const auto other = home ^ 1U;
+        const auto& current = cache_entries_[home];
+        auto& peer = cache_entries_[other];
+        auto* spare = cache_rows_.data() + other * row_bytes_;
+        if (!peer.valid || peer.row != job.row) {
+          // Copy only a complete old home line to an unclaimed neighbour.
+          // A worker for that neighbour unconditionally takes it back.
+          if (current.valid && slot(current.row) == home &&
+              (!peer.valid || slot(peer.row) == home)) {
+            std::memcpy(spare, cache_rows_.data() + home * row_bytes_, row_bytes_);
+            peer.row = current.row;
+            peer.valid = true;
+          }
+          return false;
+        }
+        DecodeRow(spare, job.dst, job.row);
+        // Power-of-two milestones across the process, never row IDs.
+        static std::atomic<std::uint64_t> borrowed{0};
+        const auto count = borrowed.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (std::has_single_bit(count))
+          std::fprintf(stderr, "event=qwen_borrow82 hits=%llu\n",
+                       static_cast<unsigned long long>(count));
+      }''')
     src = src.replace("  for (const auto& owner : owners)\n    owned += owner.rows;", """  for (const auto& owner : owners) {
     if (owner.rows > rows.size() - owned)
       return false;
