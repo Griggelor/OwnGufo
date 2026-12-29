@@ -1,0 +1,159 @@
+#include "src/runtime/speculative/numbered_lines.hpp"
+#include "src/runtime/hip/heap_placement.hpp"
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+#include <array>
+
+constexpr unsigned hipHostMallocDefault=0;
+namespace gufo::hip {
+@SINK@
+@COUNT@
+}
+namespace gufo::core { enum class SessionMode { kSpeculative, kAutoregressive }; }
+namespace gufo::models::qwen4exp {
+using Mode=core::SessionMode;
+struct Exec {
+  int max_verify() const { return 7; }
+  size_t SessionBytes(Mode, unsigned n, int rollback) const {
+    assert(n==262112 && rollback==6);
+    return 8192;
+  }
+};
+struct Dflash2 {
+  // Qwen4-35B. dflash2_shape.hpp Shape::kv() = 2*128.
+  struct Shape { int kv() const {return 256;} };
+  struct Owner {Shape sh;} storage;
+  const Owner* impl_=&storage;
+  static constexpr int kLayers=5,kRingRows=2112,kWindow=2048,kTableRows=1024;
+  size_t WindowRowBytes() const { return 2048*2; }
+  size_t StateBytes() const noexcept;
+};
+@STATE@
+struct Model {
+  Exec* executor_;
+  Dflash2* dflash_;
+  size_t VisionStateBytes(unsigned) const { return 4096; }
+  size_t SessionBytes(Mode,unsigned) const;
+  size_t DeferredScratchBytes() const {return 64;}
+  size_t placed=0;
+  void PlaceNgramTable(size_t n) {placed=n;}
+};
+@SESSION@
+}
+namespace gufo::mem { size_t HostFreeFloorBytes(){return 128;} }
+using namespace gufo::models::qwen4exp;
+void placement(Model* model, bool use_dflash, size_t count) {
+  const bool use_mtp=false;
+  constexpr unsigned max_context=262112;
+  struct Options {size_t session_count;} options{count};
+  @PLACE@
+}
+
+// HIP stand-in records object identity, order, allocation and release counts.
+static int cells[4], issued=0, freed=0;
+static bool failure=false, live[4]{};
+namespace gufo::hip::strict68 {
+int Device(void** p, size_t n) {
+  if(failure) return 1;
+  assert(issued<4 && n==sizeof(int));
+  live[issued]=true;
+  *p=&cells[issued++];
+  return 0;
+}
+}
+void Check(int code, const char*) { if(code) throw std::runtime_error("device"); }
+int hipFree(void* p) {
+  auto i=static_cast<int*>(p)-cells;
+  assert(i>=0 && i<issued && live[i]);
+  live[i]=false; ++freed;
+  return 0;
+}
+int hipHostFree(void*) { std::abort(); }
+template<class T> struct FailingAllocator : std::allocator<T> {
+  using value_type=T;
+  static inline bool fail=false;
+  T* allocate(size_t n) {
+    if(fail) throw std::bad_alloc();
+    return std::allocator<T>::allocate(n);
+  }
+};
+struct Impl {
+  std::vector<void*,FailingAllocator<void*>> allocs;
+  gufo::hip::CountingSink* counter=nullptr;
+  void ClearGraphs() {}
+  struct Upload { void Finish(std::string*) { std::abort(); } };
+  Upload* upload=nullptr;
+  void *h_in=nullptr,*h_out=nullptr;
+  @ALLOC@
+};
+void ownership() {
+  gufo::hip::CountingSink sink;
+  {
+    Impl impl;
+    impl.counter=&sink;
+    (void)impl.Alloc<int>(1);
+    assert(!issued && sink.bytes()==4 && impl.allocs.empty());
+    impl.counter=nullptr;
+    failure=true;
+    try { (void)impl.Alloc<int>(1); std::abort(); } catch(const std::runtime_error&) {}
+    assert(!issued && !freed && impl.allocs.empty());
+    failure=false;
+    assert(impl.Alloc<int>(0)==cells);
+    assert(impl.allocs.size()==impl.allocs.capacity());
+    FailingAllocator<void*>::fail=true;
+    try { (void)impl.Alloc<int>(1); std::abort(); } catch(const std::bad_alloc&) {}
+    FailingAllocator<void*>::fail=false;
+    assert(issued==2 && live[0] && impl.allocs.size()==1);
+    assert(impl.Alloc<int>(1)==cells+2);
+  }
+  assert(!live[0] && !live[2]);
+  std::printf("outstanding=%d\n",issued-freed);
+}
+void heap() {
+  using gufo::hip::DeviceHeapBytes;
+  static_assert(DeviceHeapBytes(1048575)==1048575 && DeviceHeapBytes(1048576)==1048576);
+  static_assert(DeviceHeapBytes(1048577)==2097152 && DeviceHeapBytes(2097151)==2097152);
+  static_assert(DeviceHeapBytes(2097152)==2097152 && DeviceHeapBytes(2097153)==4194304);
+  Dflash2 d;
+  auto counted=&d;
+  gufo::hip::CountingSink drafter_state;
+  @ANNOUNCE@
+  assert(d.StateBytes()==27856896 && drafter_state.bytes()==29360128);
+  Exec e;
+  Model m{&e,nullptr};
+  assert(m.SessionBytes(Mode::kSpeculative,262112)==12288);
+  m.dflash_=&d;
+  assert(m.SessionBytes(Mode::kAutoregressive,262112)==12288);
+  auto bytes=m.SessionBytes(Mode::kSpeculative,262112);
+  for(auto n:{0u,1u,3u}) {
+    placement(&m,true,n);
+    assert(m.placed==192+bytes*std::max(1u,n));
+    placement(&m,false,n);
+    assert(m.placed==192+12288*std::max(1u,n));
+  }
+  placement(&m,true,std::numeric_limits<size_t>::max());
+  assert(m.placed==std::numeric_limits<size_t>::max());
+  std::printf("undercount=%lld\n",static_cast<long long>(12288+drafter_state.bytes())-static_cast<long long>(bytes));
+}
+void lines() {
+  using gufo::speculative::StripNumberedLines;
+  using V=std::vector<std::string>;
+  assert(StripNumberedLines("1: a\r\n2: b\r\n").empty());
+  assert(StripNumberedLines("1: x\r\n9| a\n10| b\n11| c")==V{"a\nb\nc"});
+  assert(StripNumberedLines("1: a\n2: b\n3: c\r")==V{"a\nb\nc\r"});
+  assert(StripNumberedLines("1: a\n2: b\n3: c\n")==V{"a\nb\nc"});
+  const std::string input="  2:   a\r\n3\t\tb\r\n4→ c\r\n!\n9| \r\n10| x\r\r\n11| y\r";
+  auto raw=input;
+  auto v=StripNumberedLines(raw);
+  assert(input==raw && v.size()==2);
+  auto expected=V{"  a\n\tb\n c","\nx\r\ny\r"};
+  auto before=V{"  a\r\n\tb\r\n c\r","\r\nx\r\r\ny\r"};
+  assert(v==expected || v==before);
+  std::printf("crlf=%d\n",v==expected);
+}
+int main(){lines();heap();ownership();}

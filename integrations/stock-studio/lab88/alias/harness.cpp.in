@@ -1,0 +1,194 @@
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <mutex>
+#include <thread>
+
+constexpr std::size_t gran = 65536, page = 4096, n = gran * 2;
+alignas(gran) char arena[gran * 12];
+void *const cpu = arena + 8*gran, *const alternative = arena + 10*gran;
+char *const alias = arena + 3*gran + page;
+void* gpu = alias;
+std::uint64_t committed, physical;
+bool strict, registered, owned, pinned, query_error, reg_error, malloc_error;
+bool drop, drop_commit;
+unsigned calls, commits;
+char* held = nullptr;
+std::size_t extent = 0, ledger = 0;
+char* occupied = nullptr;
+struct SYSTEM_INFO { unsigned dwAllocationGranularity; };
+void GetSystemInfo(SYSTEM_INFO* s) { s->dwAllocationGranularity = gran; }
+constexpr int MEM_RESERVE = 1, PAGE_NOACCESS = 2, MEM_RELEASE = 3;
+void* VirtualAlloc(void* base, std::size_t size, int how, int access) {
+  assert(how == MEM_RESERVE && access == PAGE_NOACCESS && !held);
+  auto p = static_cast<char*>(base);
+  assert((p-arena) % gran == 0);
+  auto length = ((size+page-1)/page)*page;
+  if (occupied && occupied >= p && occupied < p+length) return nullptr;
+  held = p;
+  extent = length;
+  return p;
+}
+void VirtualFree(void* base, std::size_t size, int how) {
+  assert(!registered && held && base == held && !size && how == MEM_RELEASE);
+  held = nullptr;
+  extent = 0;
+}
+namespace gufo::hip::strict68 {
+using Bytes = std::uint64_t;
+constexpr Bytes kHostFloor = 8ull << 30;
+bool Enabled() { return strict; }
+}
+void check_lock();
+namespace gufo::platform {
+std::uint64_t StrictAvailableBytes() { return physical; }
+std::uint64_t LiveCommitBytes() { return committed; }
+void* CommitZeroedPages(std::size_t size) {
+  check_lock();
+  assert(size == n && !owned);
+  ++commits;
+  owned = true;
+  return cpu;
+}
+int PinHostPages(void*, std::size_t) { return -1; }
+void UnpinHostPages(int pin) { assert(pin == -1); }
+void ReleaseCommittedPages(void* p, std::size_t size) {
+  assert(!registered && owned && p == cpu && size == n);
+  owned = false;
+  if (drop) (drop_commit ? committed : physical)--;
+}
+}
+namespace gufo::mem {
+struct ReleasableMemory {
+  static ReleasableMemory& Process() { static ReleasableMemory x; return x; }
+  void Add(std::size_t size) { assert(!ledger); ledger += size; }
+  void Remove(std::size_t size) { assert(ledger == size); ledger -= size; }
+};
+int MemGetInfo(std::size_t*,std::size_t*) { return 0; }
+}
+using hipError_t = int;
+constexpr int hipSuccess=0, hipErrorOutOfMemory=1, hipHostRegisterDefault=0, hipHostMallocDefault=0;
+int hipHostRegister(void* p, std::size_t size, unsigned) {
+  assert(p == cpu && size == n && owned && !registered);
+  registered = !reg_error;
+  return reg_error;
+}
+int hipHostUnregister(void* p) {
+  assert(p == cpu && registered);
+  registered = false;
+  return 0;
+}
+int hipHostGetDevicePointer(void** out, void* p, unsigned) {
+  assert(p == cpu && registered);
+  *out = gpu;
+  return query_error;
+}
+int hipHostMalloc(void** out, std::size_t size, unsigned) {
+  check_lock();
+  assert(!owned && !registered && !pinned && size == n);
+  ++calls;
+  if (malloc_error) return 1;
+  pinned = true;
+  *out = alternative;
+  return 0;
+}
+int hipHostFree(void* p) {
+  assert(pinned && p == alternative);
+  pinned = false;
+  return 0;
+}
+#define _WIN32 1
+G82_FRAGMENT
+}  // detail
+}  // gufo::hip
+#undef _WIN32
+
+void check_lock() {
+  bool acquired = false;
+  std::thread([&]{
+    auto& lock = gufo::hip::strict71::HostLock();
+    acquired = lock.try_lock();
+    if (acquired) lock.unlock();
+  }).join();
+  assert(acquired == !strict);
+}
+
+using namespace gufo::hip::detail;
+void exercise(void* expected, unsigned allocations, unsigned fallbacks) {
+  calls = commits = 0;
+  auto result = CommitPages(n);
+  assert(result.data == expected && allocations == commits && calls == fallbacks);
+  assert(ledger == (expected ? n : 0));
+  if (result) {
+    assert(pinned == (expected == alternative));
+    assert(registered == (expected == cpu));
+#ifndef PIN_CASE
+    if (registered && gpu != cpu) {
+      assert(held == alias-page && held+extent == alias+n);
+    } else assert(!held);
+#else
+    assert(!held); // The baseline leaves the device address unprotected.
+#endif
+    ReleasePages(result, n);
+  }
+  assert(!ledger && !held && !registered && !owned && !pinned);
+}
+int main() {
+  for (bool policy : {false,true}) {
+    strict = policy;
+    committed = (strict ? 8ull : 4ull) * (1ull<<30) + n;
+    physical = (8ull<<30) + n;
+    --committed;
+    exercise(nullptr, 0, 0);
+    ++committed;
+    --physical;
+    exercise(strict ? nullptr : cpu, !strict, 0);
+    ++physical;
+    reg_error = true;
+    exercise(nullptr, 1, 0);
+    reg_error = false;
+    gpu = cpu;
+    exercise(cpu, 1, 0);
+    gpu = alias;
+    exercise(cpu, 1, 0);
+    for (auto k : {-4097,-4096,-1,0,1,int(n)-1,int(n),int(n)+1}) {
+      occupied = alias+k;
+#ifdef PIN_CASE
+      exercise(cpu, 1, 0);
+#else
+      bool conflict = k >= -4096 && k < int(n);
+      exercise(conflict ? alternative : cpu, 1, conflict);
+#endif
+    }
+    occupied = nullptr;
+#ifndef PIN_CASE
+    query_error = true;
+    malloc_error = true;
+    exercise(nullptr, 1, 1);
+    malloc_error = false;
+    exercise(alternative, 1, 1);
+    query_error = false;
+    occupied = alias+n-1;
+    drop = true;
+    for (bool commit : {false,true}) {
+      drop_commit = commit;
+#ifdef RECHECK_CASE
+      const bool reject = strict || commit;
+#else
+      const bool reject = false;
+#endif
+      exercise(reject ? nullptr : alternative, 1, !reject);
+      ++(commit ? committed : physical);
+    }
+    drop = false;
+    occupied = nullptr;
+#endif
+  }
+#ifdef PIN_CASE
+  puts("pin: 26 cases, collision exposed");
+#elif defined(RECHECK_CASE)
+  puts("lab: 34 cases, 3/4 drops rejected, non-strict physical drop allowed");
+#else
+  puts("PR: 34 cases, range held or fallback, 4/4 drops still allocate");
+#endif
+}

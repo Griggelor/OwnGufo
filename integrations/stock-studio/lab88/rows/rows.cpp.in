@@ -1,0 +1,202 @@
+// Stand-ins for Gufo and HIP. Only the inserted methods are real engine code.
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using Rows = uint32_t;
+using __half = uint16_t;
+using Buf = std::array<__half,64>;
+enum class ContinuationPart { kKey,kValue,kPooledKeys,kTokens,kDraftKey,kDraftValue,
+                              kDraftPooledKeys,kDraftRawKeys,kDraftResidual };
+using P = ContinuationPart;
+struct ContinuationComponent {
+  struct { std::size_t row_bytes = 4; } descriptor;
+  P part;
+  int layer=0;
+};
+namespace cache {
+struct ComponentId { unsigned value=1; };
+using Completion = int;
+struct Stream { virtual ~Stream() = default; };
+}
+enum class TransferResult { kSucceeded, kFailed };
+enum Kind { hipMemcpyDeviceToHost, hipMemcpyDeviceToDevice };
+constexpr int hipSuccess=0;
+struct Memory {
+  Buf live{}, saved{}, staging{};
+  bool device{}, fault{}, fail_kernel{}, fail_backing{}, staged{};
+  unsigned copies{}, d2d{}, kernels{}, ensures{};
+  int last_error{};
+  bool Ensure(Rows n, std::string*) { assert(n<=32); ++ensures; return !fail_backing; }
+  bool inside(const void* ptr,const Buf& buffer) const {
+    auto base=reinterpret_cast<uintptr_t>(buffer.data());
+    auto value=reinterpret_cast<uintptr_t>(ptr);
+    return value>=base && value-base<sizeof(Buf);
+  }
+  bool gpu(const void* p) const {
+    return inside(p,live) || (device && inside(p,saved)) || (staged && inside(p,staging));
+  }
+} mem;
+void Check(int rc) { if(rc!=0) throw std::runtime_error("transfer"); }
+int hipGetLastError() { int r=mem.last_error; mem.last_error=0; return r; }
+int hipHostGetDevicePointer(void**, void* dst, int) {
+  if(mem.gpu(dst)) throw std::runtime_error("device pointer used as host");
+  return 1; // Exercise the nonmapped, ordinary host path.
+}
+int hipMalloc(void** dst, size_t n) {
+  assert(n<=sizeof(Buf) && !mem.staged);
+  mem.staged=true; *dst=mem.staging.data(); return 0;
+}
+int hipFree(void* ptr) { assert(ptr==mem.staging.data()); mem.staged=false; return 0; }
+int hipMemcpyAsync(void* dst,const void* src,size_t n,Kind k,int) {
+  if(!mem.gpu(src) || (k==hipMemcpyDeviceToDevice)!=mem.gpu(dst) || mem.fault) return 1;
+  ++mem.copies;
+  if(k==hipMemcpyDeviceToDevice) ++mem.d2d;
+  std::memcpy(dst,src,n);
+  return 0;
+}
+namespace gufo::hip {
+struct TransferStream : cache::Stream {
+  const bool device_rows;
+  explicit TransferStream(bool v):device_rows(v){}
+  int Native(){return 1;}
+  TransferResult Synchronize(){return TransferResult::kSucceeded;}
+};
+int CopySnapshotToHost(void* d,const void* s,size_t n,int stream){
+  return hipMemcpyAsync(d,s,n,hipMemcpyDeviceToHost,stream);
+}
+int CopySnapshotToDevice(void* d,const void* s,size_t n,TransferStream&){
+  if(mem.gpu(s) || !mem.gpu(d) || mem.fault) return 1;
+  ++mem.copies;
+  std::memcpy(d,s,n);
+  return 0;
+}
+}
+namespace hip=gufo::hip;
+bool DeviceRows(cache::Stream& stream){return dynamic_cast<hip::TransferStream&>(stream).device_rows;}
+namespace rocm {
+struct Session {
+  struct { const __half *k_cache=mem.live.data(), *block_k=mem.live.data(), *rope=nullptr; } attention_[1];
+  struct {
+    const __half *k_cache=mem.live.data(), *block_k=mem.live.data();
+    Rows position=28,blocks=7;
+  } mtp_;
+  Rows position_=32, blocks_=8;
+  struct { const __half* rope()const{return nullptr;} } vision_input_;
+  float yarn_factor_=1;
+};
+}
+struct Executor {
+  void CopyNativeKeys(const rocm::Session&,const __half* base,uint32_t start,uint32_t count,
+                      bool,const __half*,__half* out,int,bool) {
+    // Distinguish converted rows from a raw byte copy. No numerical YaRN claim.
+    assert(mem.gpu(out));
+    ++mem.kernels;
+    if(mem.fail_kernel) {mem.last_error=1; return;}
+    for(unsigned i=0;i<2*count;++i) out[i]=base[2*start+i]^0x5500;
+  }
+};
+struct Model { Executor* executor_; };
+namespace cache {
+struct Slot {
+  bool failed=false,restoring=false;
+  rocm::Session session;
+  struct {Rows valid_rows=32;} expected[1];
+  std::mutex jobs_mutex;
+  std::vector<std::pair<size_t,size_t>> coverage[1];
+  bool IsValid()const{return !failed;}
+  rocm::Session& CaptureState(){return session;}
+};
+}
+struct ContinuationAdapter {
+  ContinuationComponent comp;
+  Model* model_;
+  cache::Slot& As(cache::Slot& s){return s;}
+  const auto& Component(cache::ComponentId i){assert(i.value==1);return comp;}
+  void* RowData(cache::Slot&,const ContinuationComponent&){return mem.live.data();}
+  Memory* KvRegion(cache::Slot&,const ContinuationComponent& c){return c.part==P::kTokens?nullptr:&mem;}
+  template<class Submit> int Transfer(cache::Slot&,bool,cache::Stream& s,Submit submit){
+    submit(dynamic_cast<hip::TransferStream&>(s)); return 1;
+  }
+  int CopyRowsOut(const cache::Slot&,cache::ComponentId,Rows,Rows,std::span<std::byte>,cache::Stream&);
+  int CopyRowsIn(cache::Slot&,cache::ComponentId,Rows,Rows,std::span<const std::byte>,cache::Stream&);
+  void CopyNativeKeys(const rocm::Session&,const ContinuationComponent&,Rows,Rows,
+                      std::span<std::byte>,hip::TransferStream&)const;
+};
+@METHODS@
+
+template<class F> bool throws(F fn){
+  try {fn();return false;}catch(const std::exception&){return true;}
+}
+int main(){
+  Executor exec; Model model{&exec};
+  unsigned host=0,device=0,rejected=0;
+  for(auto p:{P::kTokens,P::kKey,P::kValue,P::kPooledKeys,P::kDraftKey,P::kDraftValue,P::kDraftPooledKeys})
+    for(auto yarn:{1.f,4.f})
+      for(bool gpu:{false,true}){
+        mem=Memory{}; mem.device=gpu;
+        ContinuationAdapter adapter{{{4},p},&model};
+        hip::TransferStream stream(gpu);
+        cache::Slot slot;
+        slot.session.yarn_factor_=yarn;
+        for(unsigned i=0;i<64;i++)mem.live[i]=__half(i+1);
+        auto dst=std::as_writable_bytes(std::span(mem.saved)).subspan(8,16);
+        auto capture=[&]{adapter.CopyRowsOut(slot,{},2,6,dst,stream);};
+        auto restore=[&]{adapter.CopyRowsIn(slot,{},2,6,dst,stream);};
+        if(p==P::kTokens && gpu){
+          if(SPLIT) {
+            assert(throws(capture)); slot.restoring=true;
+            assert(throws(restore) && slot.failed && slot.coverage[0].empty());
+          }
+          continue; // Never attempt CPU memcpy into a device token buffer.
+        }
+        if(gpu && !SPLIT){
+          assert(throws(capture)); slot.restoring=true;
+          assert(throws(restore) && slot.failed);
+          ++rejected; continue;
+        }
+        const bool rotate=yarn!=1 && (p==P::kKey || p==P::kPooledKeys ||
+                                      p==P::kDraftKey || p==P::kDraftPooledKeys);
+        capture();
+        assert(!mem.staged && mem.kernels==unsigned(rotate));
+        assert(throws(restore));
+        slot.restoring=true; mem.live.fill(0xaaaa); restore();
+        assert(slot.coverage[0].size()==1 && slot.coverage[0][0].first==8 && slot.coverage[0][0].second==24);
+        for(unsigned i=0;i<64;++i){
+          const bool hit=i>=4 && i<12;
+          const auto expected=(i+1)^(rotate?0x5500:0);
+          assert(mem.live[i]==(hit?expected:0xaaaa));
+          assert(mem.saved[i]==(hit?expected:0u));
+        }
+        assert(mem.d2d==(gpu?(rotate?1u:2u):0u));
+        assert(mem.ensures==(p==P::kTokens?0u:1u));
+        if(gpu) ++device;else ++host;
+        if(!gpu) continue;
+        // Truncated input, past the draft or pooled frontier, failed key
+        // conversion, stale load and unavailable region must not become hits.
+        assert(throws([&]{adapter.CopyRowsOut(slot,{},2,6,dst.first(12),stream);}));
+        Rows last = p==P::kDraftPooledKeys?7:p==P::kPooledKeys?8:
+                    (p==P::kDraftKey||p==P::kDraftValue)?28:32;
+        assert(throws([&]{adapter.CopyRowsOut(slot,{},last-3,last+1,dst,stream);}));
+        mem.fail_kernel=mem.fault=true;
+        assert(throws(capture));
+        assert(throws(restore) && slot.failed);
+        mem.fail_kernel=mem.fault=false;
+        assert(throws(restore));
+        cache::Slot cold; cold.restoring=true;
+        mem.fail_backing=true;
+        assert(throws([&]{adapter.CopyRowsIn(cold,{},2,6,dst,stream);}));
+        assert(cold.failed && cold.coverage[0].empty());
+      }
+  assert(host==14 && device==(SPLIT?12u:0u) && rejected==(SPLIT?0u:12u));
+  std::printf("split=%d host=%u device=%u incompatible=%u\n",SPLIT,host,device,rejected);
+}

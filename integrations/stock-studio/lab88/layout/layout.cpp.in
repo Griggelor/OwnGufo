@@ -1,0 +1,106 @@
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <iostream>
+#include <span>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+// Stand-ins only for external types and helper functions, no HIP emulation.
+namespace cache {
+using Rows=std::uint64_t;
+struct ComponentId { unsigned value; };
+enum class ComponentKind { kAppendRows, kPrivateState };
+struct ComponentDescriptor {
+  ComponentId id;
+  unsigned layout_version;
+  ComponentKind kind;
+  std::size_t row_bytes, rows_per_chunk, state_bytes;
+};
+struct ComponentPosition { ComponentId id; Rows valid_rows; };
+struct BackingClass { std::size_t page,blocks,overhead; };
+Rows FirstChunkRow(const ComponentDescriptor&, Rows) { std::abort(); }
+}
+namespace n {
+N_CONFIG
+N_HEADER
+N_SOURCE
+}
+namespace q {
+struct RopeScaling {};
+unsigned ScaledContextLength(RopeScaling, unsigned n) { return n; }
+Q_CONFIG
+};
+struct Dflash2 {
+Q_WINDOW
+};
+Q_HEADER
+Q_SOURCE
+}
+int main() {
+  n::Config nano;
+  nano.blocks.resize(40);
+  for(unsigned i=4; i<40; i+=5) nano.blocks[i].mixer=n::Mixer::kMqa;
+  q::Config c;
+  const auto g=q::kQwen4_35B_A3BGeometry;
+  c.num_layers=g.layers;
+  c.hidden_size=g.hidden;
+  c.hc_count=4;
+  c.vocab_size=248320;
+  c.context_length=262144;
+  c.compress_ratio=4;
+  c.full_attention_interval=4;
+  c.num_kv_heads=2;
+  c.head_dim=256;
+  c.indexer_head_dim=128;
+  c.indexer_top_k=2048;
+  c.ssm_conv_kernel=4;
+  c.ssm_head_dim=128;
+  c.ssm_num_k_heads=16;
+  c.ssm_num_v_heads=g.ssm_v_heads;
+  constexpr auto window=q::Dflash2::WindowBytes(2048);
+  static_assert(window==8388672);
+  for(bool mtp : {false,true}) {
+    n::StateLayout nl(nano,mtp);
+    assert(nl.PrivateBytes()==64+1048576+32*(786432+202752)+(mtp?12288:0));
+    assert(nl.RowBytesPerToken()==(mtp?11520:10240));
+    q::ContinuationLayout ql(c,mtp,262112,8,mtp?0:window);
+    const auto fixed=160+4*c.vocab_size+30*(2097152+98304)+10*1536;
+    assert(ql.PrivateBytes()==fixed+(mtp?1536+9*32768:window));
+    for(unsigned t : {0,1,3,4,5,255,256,257,123644,262112}) {
+      auto np=nl.Positions(t);
+      std::uint64_t nb=0;
+      for(auto& d:nl.components())
+        nb+=d.descriptor.row_bytes*np.at(d.descriptor.id.value-1).valid_rows;
+      const auto lag=t?t-1:0;
+      assert(nb==10240ULL*t+(mtp?1280ULL*lag:0));
+      const auto draft=mtp?lag:0;
+      const auto qb=ql.RowBytes(t,draft,t/4,draft/4);
+      assert(qb==20484ULL*t+2560ULL*(t/4)+2048ULL*draft+256ULL*(draft/4));
+      if(t==123644 || t==262112)
+        std::cout << "tokens=" << t << " mtp=" << mtp
+                  << " nano_private=" << nl.PrivateBytes() << " nano_rows=" << nb
+                  << " qwen_private=" << ql.PrivateBytes() << " qwen_rows=" << qb
+                  << " qwen_host_tokens=" << t*4 << '\n';
+    }
+    auto invalid=[&](unsigned t,unsigned d,unsigned b) {
+      try { (void)ql.Positions(t,d,b,d/4); }
+      catch (const std::invalid_argument&) { return true; }
+      return false;
+    };
+    assert(invalid(262113,0,65528) && invalid(4,0,0) && invalid(3,0,1));
+    assert(invalid(4,5,1) && invalid(4,3,1)==!mtp);
+    assert(nl.BackingPlan(2048ULL<<20).at(0).blocks==28980);
+    assert(ql.BackingPlan(2048ULL<<20,1).at(0).blocks==28980);
+  }
+  c.ple_layer=0;
+  c.ple_ngram_size=3;
+  c.ple_conv_kernel=4;
+  const q::ContinuationLayout ple(c,false,262112,8,window);
+  c.ple_layer=-1;
+  const q::ContinuationLayout plain(c,false,262112,8,window);
+  assert(ple.PrivateBytes()==plain.PrivateBytes()+294912);
+}
