@@ -1,6 +1,16 @@
-# OwnGufo · Stand 27.12.2026
+# OwnGufo · Stand 29.12.2026
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
+
+## G81R5 · Geprüftes Windows-Testpaket
+
+**[Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52483586816/artifacts/18129831282)** · [Prüfsummen](PORTABLE.md) · [Ergebnisse](G81R5.md) · [Bauanleitung](BUILD.md) · [Labor](lab86/README.md)
+
+- [Windows x64](https://github.com/Griggelor/OwnGufo/actions/runs/52483586816) mit 652 bestandenen Tests, danach 33 bestandene Tests im gebauten Adapter. Zählung und Chat mit 400 zusätzlichen Nachrichten und großem Bild, SSE2-Aufruf, Studio-Steuerfragen, lokale MCP-Fehlerfälle und Speicherwächter. Beide Starter unter eingeschränktem PATH geprüft. Alle sechs optionalen Programme geladen und Abbruch ohne GPU-Aufruf geprüft. Der Flash-Test bleibt eine Startverweigerung.
+- Lokal 652 Tests, davon 647 bestanden und fünf plattformabhängig übersprungen. Fünf isolierte MCP-Szenarien mit zwei verlorenen Antworten, Neustart und Rücklesen bestanden. Zwei TCP-Durchläufe mit je 65 exakten Übertragungen und Rückkehr nach Abbruch. Zwei verschiedene gleich große PNGs in A–B–A zweimal, 18 Originalanfragen und sechs Steuerproben. Flash-Inventur bytegleich.
+- Paketprüfung von 487 Dateien einschließlich Manifest, 35 Laufzeitmodulen, 23 Startern und 374 nativen Dateien. Gegenüber G81R4 blieben 474 Nutzdateien gleich, neun Adapterdateien änderten sich und drei kamen hinzu. Keine Datei entfiel. Zweite Assemblierung einschließlich Inhaltsvergleich und binäridentischer Windows-ZIP-Reproduktion bestanden. Für alle sechs Versuche das isolierte Verzeichnis mit jeweils sieben Dateien geprüft.
+- [HIP-Versuch](https://github.com/Griggelor/OwnGufo/actions/runs/52482967780) für gfx1151 kompiliert. 22 Wave32-Kernel ohne ausgewiesene Registerauslagerung. CPU-Referenz und fünf gezielte Defekte geprüft. [Wörterbuch](lab86/copy/VIEWS.md) und [Qwen4](lab86/qwen/README.md) unter ASan/UBSan, LeakSanitizer in dieser Umgebung nicht nutzbar. Neue Verfahren für Draft-Auswahl und Kontextkopien im Modell inaktiv.
+- Reale 8060S, 130k kalt mit Vision und Tools, Tokenqualität, Streaming-Pausen, Speicher unter Last und der Auslöser des G64-Stillstands bleiben offen. StrictVRAM unverändert. Kein SSD-Streaming, Flash Next gesperrt.
 
 ## G81R4 · Geprüftes Windows-Testpaket für Nano 95B
 

@@ -2,6 +2,51 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G81R5 · Reproduktion des Windows-Vollpakets und der CPU-Versuche
+
+[Paketquellen](https://github.com/Griggelor/OwnGufo/commit/27b956d1a042d91e177641ff0a519cff49c493a1) · [Windows-Pipeline](https://github.com/Griggelor/OwnGufo/actions/runs/52483586816) · [HIP-Pipeline](https://github.com/Griggelor/OwnGufo/actions/runs/52482967780) · [Ergänzende Versuche](https://github.com/Griggelor/OwnGufo/commit/4399d66d940a00333e083668d51015310f207aa6) · [Paket und Prüfsummen](PORTABLE.md)
+
+Die [Adapter-Pipeline](../../.github/workflows/studio-adapter.yml) baut beide Starter und überprüft die gebundenen Archive. [Labor 86](../../.github/workflows/studio-gpu-lab86.yml) verwendet Gufo `07845ea9` mit TheRock 10.1.0, clang-cl und Ziel gfx1151. Der R5-Adapter benutzt für reale Anfragen weiterhin die festgelegte Engine von G81. Der neue Versuch benötigt den getrennten HIP-Bau `318eceeae92f4c088dacd44ab75cbd87f75d36bd`. Die frühere Labor-Hülle mit gleichförmigen Skalen ist ungeeignet.
+
+Die folgenden Befehle ab `integrations/stock-studio` mit aktuellem `studio` einschließlich der Offline-Skripte ausführen. `CLEAN` und `NEW` bezeichnen Gufo `4da5cd873eee8af0baa9ff267770fa9ea1119518` und `07845ea9b080a8cc385db3e0661faa05cd445d28`, `QWEN` ist `c887aed93682f3b84e4b3d00aef66142ed498e41`, `VIEWS` bezeichnet [diesen PR-Stand](https://github.com/neuvoai-org/gufo/tree/99cc94f650adbfdc3a46bf5f49ddbe1de2b00158). Getestet mit LF, Python 3.12.16 und GCC 14.2 auf Linux x64. Keine Gewichte erforderlich. Bei der Überwachung dieser Umgebung scheiterte LeakSanitizer. Außerhalb dieser Einschränkung den Export weglassen.
+
+```bash
+set -eo pipefail
+REV=27b956d1a042d91e177641ff0a519cff49c493a1
+export ASAN_OPTIONS=detect_leaks=0
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I -B checks/mcp61.py
+python3 -I -B lab84/check_screen.py
+python3 -I -B lab85/check_suffix.py
+python3 -I -B lab86/shortlist.py "$NEW" | cmp - lab86/cpu.txt
+python3 -I -B lab86/shortlist.py "$NEW" --sanitize | cmp - lab86/cpu.txt
+python3 -I -B lab86/faults.py "$NEW"
+python3 -I -B lab86/copy/run.py "$CLEAN" "$NEW" --bench
+python3 -I -B lab86/copy/run.py "$CLEAN" "$NEW" --sanitize
+python3 -I -B lab86/copy/views.py "$CLEAN" "$NEW" "$VIEWS"
+python3 -I -B lab86/copy/views.py "$CLEAN" "$NEW" "$VIEWS" --sanitize
+python3 -I -B lab86/qwen/probe.py "$CLEAN" "$QWEN"
+python3 -I -B lab86/qwen/probe.py "$CLEAN" "$QWEN" --sanitize
+```
+
+`BUNDLE` ist das innere Windows-ZIP. Das innere Adapter-ZIP als `adapter.zip` verwenden. Daneben die in [engine67.json](engine67.json) angegebenen GitHub-Hüllen als `engine.zip`, `reference.zip` und `lab82.zip` bis `lab86.zip` bereitlegen. Am Paket-Commit der Windows-Pipeline orientieren. Die folgenden Kontrollen prüfen die Eingaben, Assemblierung, Reproduktion und Kommunikation der entpackten Module. `R4` ist ein getrennt entpacktes G81R4-Paket. Ohne den letzten Parameter vergleicht `history.py` den G81R5-Code mit derselben Fassung bei abgeschalteter Erweiterung.
+
+```bash
+python3 -I -B lab86/kernel_report.py lab86.zip | cmp - lab86/kernels.json
+python3 -B checks/archive73.py "$BUNDLE" engine.zip "$REV"
+python3 -B assemble67.py adapter.zip engine.zip fresh rebuilt.zip "$REV" \
+  63e3d3948f582f1b83d755a6e810603a9cca690f07151d2987162da99f3791c4 \
+  81:07a7c55c5005ae3f83aae07803eeb4d0fea5c423
+python3 -I -B lab83/repack.py fresh
+python3 -I -B lab81/flash_fixture.py fresh/Adapter/runtime | cmp - lab81/flash_fixture.csv
+python3 -I -B lab81r1/loopback.py fresh/Adapter/runtime
+python3 -I -B lab84/loopback84.py fresh/Adapter/runtime
+python3 -I -B lab85/loopback85.py fresh/Adapter/runtime
+python3 -I -B lab86/history.py fresh/Adapter/runtime "$R4/Adapter/runtime"
+```
+
+Das direkt unter Linux erzeugte ZIP hat eine abweichende Hülle. `repack.py` stellt Sortierung, Manifest-Zeilenenden und ZIP-Erstellerkennung von Windows unabhängig wieder her. Der Vergleich betrifft die Assemblierung aus geprüften Binäreingaben. Ein zweiter Quellbau aller Windows-Binärdateien ist damit nicht belegt.
+
 ## G81R4 · Reproduktion mit zeileneindeutigen Eingaben
 
 [Endgültige Paketquellen](https://github.com/Griggelor/OwnGufo/commit/806761f1cf87722996cb0c143ba984ad83650097) · [Paketpipeline](https://github.com/Griggelor/OwnGufo/actions/runs/52177818578) · [HIP-Quellen](https://github.com/Griggelor/OwnGufo/commit/75c976b1e7d05677f61347e1ffc87eea6e60199e) · [HIP-Bau](https://github.com/Griggelor/OwnGufo/actions/runs/52177522689) · [Weitere Offline-Prüfungen](https://github.com/Griggelor/OwnGufo/commit/1e45c0a4a6aee4ab2d36a7a38199f84e7b3e106a)

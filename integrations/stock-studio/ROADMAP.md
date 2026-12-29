@@ -2,6 +2,22 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G81R5 · 29.12.2026 · Prioritäten nach den neuen Nano-Versuchen
+
+[Stand](G81R5.md) · [Labor](lab86/README.md) · [Wörterbuch und Verifikation](lab86/copy/VIEWS.md) · [Quellvergleich](lab86/upstream.md) · [Qwen4](lab86/qwen/README.md)
+
+**P0 · Stabile Vergleichsbasis.** G81, StrictVRAM und die bisherige Unsloth-Konfiguration erhalten. Kein SSD-Streaming. G64-Stillstand weiter ungeklärt, Flash Next nur offline untersuchen. Bei Speicheralarm, unvollständiger Serie oder falscher Werkzeugwirkung keine weiteren Lastversuche. `lab85/suffix85.py` akzeptiert G81R2 bis G81R5. Kalte 130k-Bildanfrage und warme Folge getrennt führen. Anzahl frischer Positionen, gemeinsame Präfixe, Ausgaben, Bildantwort, Tool-Schreibvorgang mit Rücklesen, TTFT, längste Pause, Host-Wartezeit und Speicherspitzen auswerten. Vorhandene Studio-Protokolle auf `media_history86` und abgeschlossene Sendungen prüfen.
+
+**P1 · Kopierbare Werkzeugantworten.** Den [Ansatz aus #2664](lab86/copy/VIEWS.md) gegen G81 und #2652 isolieren. Nächster Schritt ist der echte Nano-Tokenizer mit nummerierten Dateien, JSON-Escapes, geteilter Einrückung, gleich langen Änderungen, Bildern und nicht kopierbarer deutscher Prosa. Nur bestätigte Zielausgaben zulassen. Einen begrenzten Hintergrundauftrag pro Slot mit Abbruch und Freigabe alter Generationen testen. Den neuen Index einschließlich Neukodierung, Tokenvektoren, Heap-Rundung und gleichzeitig lebender Generationen vorab budgetieren. Bei fehlender Reserve den Originalpfad benutzen. Warteflag im Sampling gegen deterministische Pfadwahl prüfen. Die erfolgreiche Byteprobe deckt weder die reale Tokenisierung noch den Zeitbedarf des Hintergrundaufbaus ab.
+
+**P1 · Adaptive Verifikation und MTP-Verkettung.** Zuerst 64-Bit-Rücknahme durch alle CPU- und HIP-Stufen bis zu 16 Zeilen durchtesten. Batch-Pfad mit acht Zeilen erhalten. Für bestätigte direkte Kopien den Test des achten Tokens neben fester Länge und Akzeptanzregel vergleichen. Den Wechsel 15, 15, 0 als Regression behalten. Zusätzliche Messung nach Quelle, Vorschlagsbreite, Grund der Kürzung, tatsächlich emittierten Tokens inklusive Korrektur und Kosten der Rücknahme. Keine Rekonstruktion einer zeitlichen Folge aus `prefix83`. Nur bei beobachteten `eligible_handoffs` den bestehenden Verkettungstest priorisieren. Die [drei Layouts](lab86/README.md) über Greedy hinaus mit Top-K, erlaubten Grammatik-IDs und tatsächlichen MTP-Treffern vergleichen. Die Zielauswahl bleibt exakt. Die dreistufige Ausgangsprüfung und WGP-Begrenzung von #2652 jeweils separat prüfen, damit sich Gewinne zuordnen lassen.
+
+**P1 · Prefill.** Der [Crucible-Indexer](lab86/upstream.md) beseitigt einen FP16-Zwischenpuffer, den G81 schon vermeidet. Den vorhandenen Filter zunächst unverändert in den drei Varianten aus Labor 85 messen. Bei Überläufen die GPU-Liste aus Labor 83 und selektive Nachrechnung aus Labor 82 auswerten. Gruppen mit und ohne Überlauf in wechselnder Reihenfolge im selben Arbeitsbereich testen. Bei hohem Registerdruck kürzere Lebensdauern der FP16-Schlüssel erproben. Kein ungeprüftes Vergrößern der Gruppen im 64-KiB-Kopf. Für Checkpoints nach Werkzeugaufrufen den tatsächlichen Zusatzaufwand messen, anschließend ein Werkzeug und ein gleich großes Bild einzeln austauschen.
+
+**P2 · Qwen4.** Die späte F16-Anforderung an der C12-Grenze bereits im ersten Plan als Obergrenze berücksichtigen oder vor Upload vollständig ermitteln. #2662 mit identischen Gewichten, Kalibrierungswechsel separat prüfen. Hadamard-KV8 aus Plasm #191 nur gegen denselben 128k-Inhalt mit Ende-zu-Ende-Zeit und Qualitätsmessung beurteilen. Kürzere Decode-Zeit allein genügt bei unveränderter oder längerer Gesamtzeit nicht.
+
+**Freigabe.** Für eine neue Standardengine zählen stabile Wiederholungen auf der 8060S mit Nano UD-Q4_K_XL. 2.500 bis 3.000 t/s Prefill und 100 bis 130 t/s Decode bleiben Forschungsziele für denselben kalten 130k-Lauf mit Bild und Werkzeugen. Die Versuche liefern bis dahin Kandidaten und Ausschlussgründe.
+
 ## G81R4 · Nächster Entscheidungspunkt auf der 8060S
 
 [Gesamtbericht](G81R4.md) · [Labor und Gegenproben](lab85/README.md) · [Unsloth und Vergleichsprojekte](lab85/upstream.md) · [Anleitung](README.md)

@@ -2,6 +2,23 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G81R5 · 29.12.2026 · Windows x64, StrictVRAM
+
+**[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52483586816/artifacts/18129831282)** · [Build und Installation](https://github.com/Griggelor/OwnGufo/actions/runs/52483586816) · [Paketquellen](https://github.com/Griggelor/OwnGufo/commit/27b956d1a042d91e177641ff0a519cff49c493a1) · [Änderungen](G81R5.md)
+
+Das GitHub-Artefakt enthält genau `OwnGufo-Windows-x64.zip`. Das innere ZIP entspricht der separat gelieferten Datei `OwnGufo-G81R5-StrictVRAM-Windows-x64.zip` mit 152.000.863 Byte. Die [Adapterdatei](https://github.com/Griggelor/OwnGufo/actions/runs/52483586816/artifacts/18129491580) allein reicht nicht aus. Actions-Artefakte laufen ab. Das separat archivierte Vollpaket aufbewahren.
+
+| Datei oder Archiv | SHA-256 |
+|---|---|
+| Inneres Vollpaket | `dcb65926c942006d6734a95cc6e8843d0fd67b2951b4fea1b5a612dd85f91e0f` |
+| GitHub-Hülle 18129831282 | `1891572adacfafac17a858c8008870888f0a00183d1ac2feec59096b4cec288f` |
+| Adapter-ZIP | `265286968f0f6e5d42950c770303cc4d43fb497289ccab7bc7f3f9f3755caa43` |
+| GitHub-Hülle 18129491580 | `8a8eeadb3caf518c15b2a7aea7b1c5b9423d8a71c2e57e07b744b7991f30809d` |
+| [HIP-Hülle 18127334128](https://github.com/Griggelor/OwnGufo/actions/runs/52482967780/artifacts/18127334128) | `e2afd13b9213a8bed22b70fca45be0b55aaec872265f67849d833312d1cf4b18` |
+| `lab86/short86.exe` | `e9623ef810c4a61b5da6cf3b5b84099ea75cd66b34e17b0b036c6a5e9ffd9df3` |
+
+In ein neues beschreibbares Verzeichnis entpacken. `Adapter`, `gufo`, `reference`, `lab82` bis `lab86` sowie `manifest.json` und `upstream-input-manifest.txt` zusammen lassen. Keine Dateien aus älteren Paketen beimischen. Bestehende Modelle und Projektor lokal verwenden. Ohne parallelen Server zuerst `Adapter/Nano-Serie.cmd`. Flash Next bleibt gesperrt. Siehe [Bedienung](README.md) und [gebundene Eingaben](engine67.json).
+
 ## G81R4 · 27.12.2026 · Windows x64, StrictVRAM
 
 **[Geprüftes Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52177818578/artifacts/18004240098)** · [Build und Installation](https://github.com/Griggelor/OwnGufo/actions/runs/52177818578) · [Quellstand](https://github.com/Griggelor/OwnGufo/commit/806761f1cf87722996cb0c143ba984ad83650097) · [Ergebnisse](G81R4.md) · [Anleitung](README.md)
