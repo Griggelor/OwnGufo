@@ -17,6 +17,11 @@ __host__ __device__ int rank86(int row,int group) {
   if(group==1) return row%128==0 ? row/128-32 : -1;
   return row%128==row/128 ? row/128-64 : -1;
 }
+__host__ __device__ int scale86(int row) {
+  for(int g=0;g<3;++g)
+    if(unsigned(rank86(row,g))<32u) return 2;
+  return row%4==1 ? 1 : 2;
+}
 __host__ __device__ int weight86(int row,int c) {
   const int j=(c/2)%512, g=c/1024, r=rank86(row,g);
   if(c&1) return j==0 && r==31 ? 100 : 0;
@@ -44,15 +49,15 @@ struct Oracle {
   std::vector<int> scores,exact;
   int winner;
   explicit Oracle(int p):scores(N),exact(N) {
-    // All nonzero kept weights have magnitude 1. The input is scaled
+    // Kept weights have magnitude 1 or 2 per row. The input is scaled
     // by 1/64. Every partial sum is exactly representable in binary32.
     for(int row=0;row<N;++row) {
       int first=p==3?0:p*1024, end=p==3?K:first+1024;
       int v=0;
       for(int c=first;c<end;c+=2) v+=weight86(row,c)*coef86(p,c);
-      scores[row]=v;
+      scores[row]=v*scale86(row);
       for(int c=1;c<K;c+=1024) v+=weight86(row,c)*coef86(p,c);
-      exact[row]=v;
+      exact[row]=v*scale86(row);
     }
     winner=int(std::max_element(exact.begin(),exact.end())-exact.begin());
     if(p<3) need(winner==std::array<int,3>{1031,8064,12255}[p],"full argmax");
@@ -104,7 +109,7 @@ __global__ void Fill86(std::int8_t* qs,__half* d) {
   const int row=blockIdx.x;
   for(int c=threadIdx.x;c<LD;c+=256)
     qs[row*LD+c]=static_cast<std::int8_t>(c<K?weight86(row,c):99);
-  if(threadIdx.x<K/32) d[row*(K/32)+threadIdx.x]=__float2half(1.f);
+  if(threadIdx.x<K/32) d[row*(K/32)+threadIdx.x]=__float2half(float(scale86(row)));
 }
 struct Trial86 {
   Device86<std::int8_t> qs{N*LD};
@@ -127,6 +132,10 @@ struct Trial86 {
       sketches[a]={b,s,dims.ptr,N};
       check86(hipGetLastError());
       check86(hipDeviceSynchronize());
+      std::vector<float> got(N);
+      check86(hipMemcpy(got.data(),s,N*sizeof(float),hipMemcpyDeviceToHost));
+      for(int slot=0;slot<N;++slot)
+        need(got[slot]==scale86(mapped86(a,slot)),"scale drift");
     }
   }
   void query(int p) {
@@ -194,7 +203,10 @@ int main(int argc,char** argv) try {
       refs[a]=oracle.reference(a);
       need(oracle.replay(a)==refs[a],"shortlist drift");
       picks[a]=oracle.top(refs[a]);
-      if(p<3) need((picks[a]==oracle.winner)==(a!=p),"collision control");
+      constexpr int full[]={1031,8064,12255,12255};
+      constexpr int miss[]={1000,4096,8256,215596};
+      need(oracle.winner==full[p] && picks[a]==((a==p || p==3)?miss[p]:full[p]),
+           "collision control");
     }
 #ifdef DEVICE86
     gpu.query(p);
@@ -212,7 +224,7 @@ int main(int argc,char** argv) try {
       std::printf("CASE p=%d arm=%c full=%d draft=%d us=%.3f\n",p,runs[j],oracle.winner,picks[a],us);
     }
   }
-  std::printf("PASS short86 mode=%s vocab=262144 dim=3072 ids=24576\n",mode);
+  std::printf("PASS short86 mode=%s vocab=262144 dim=3072 reference_ids=24576\n",mode);
   return 0;
 } catch(const std::exception& e) {
   std::fprintf(stderr,"FAIL short86 %s\n",e.what());return 1;

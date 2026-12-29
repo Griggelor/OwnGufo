@@ -59,7 +59,10 @@ def main():
         exe=Path(work)/"shortlist"
         subprocess.run(["g++","-std=c++20","-O3","-Wall","-Wextra","-Werror","-Wno-unused-parameter",
                         *flags,"-x","c++","-","-o",exe],input=code,text=True,check=True,timeout=120)
-        subprocess.run([exe],check=True,timeout=120)
+        actual = subprocess.run([exe],check=True,timeout=120,stdout=subprocess.PIPE,text=True).stdout
+        if actual != (HERE/"cpu.txt").read_text(encoding="ascii"):
+            raise ValueError("unexpected CPU transcript")
+        print(actual,end="")
 
 
 if __name__=="__main__":

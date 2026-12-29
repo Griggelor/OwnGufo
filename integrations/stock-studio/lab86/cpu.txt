@@ -10,4 +10,4 @@ CASE p=2 arm=C full=12255 draft=8256 us=0.000
 CASE p=3 arm=A full=12255 draft=215596 us=0.000
 CASE p=3 arm=B full=12255 draft=215596 us=0.000
 CASE p=3 arm=C full=12255 draft=215596 us=0.000
-PASS short86 mode=cpu vocab=262144 dim=3072 ids=24576
+PASS short86 mode=cpu vocab=262144 dim=3072 reference_ids=24576
