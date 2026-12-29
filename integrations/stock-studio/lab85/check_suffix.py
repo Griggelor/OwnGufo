@@ -90,7 +90,7 @@ def full():
         row=data["runs"][4]["requests"][0]
         next(iter(row["prefix83"].values()))["rounds"]+=1
         execute(json.dumps(data),False)
-    print("5 full series and 2 rejections PASS")
+    print("6 full series and 2 rejections PASS")
 
 
 if __name__=="__main__":

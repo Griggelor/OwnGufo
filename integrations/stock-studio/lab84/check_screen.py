@@ -97,7 +97,7 @@ def replay():
             sample=deepcopy(data)
             edit(sample)
             execute(json.dumps(sample),False)
-    print("5 synthetic releases and 7 rejections PASS")
+    print("6 synthetic releases and 7 rejections PASS")
 
 
 if __name__=="__main__":
