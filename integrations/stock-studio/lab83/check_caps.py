@@ -46,7 +46,7 @@ def replay(revision):
         HistoricalComparison.setUpClass()
     data = series(81,HistoricalComparison.cases,HistoricalComparison.short)
     data["adapter_revision"] = revision
-    engine = caps.audit.read(caps.ROOT/"engine67.json")["exe_sha256"]
+    engine = caps.audit.ENGINE81
     for run in data["runs"]:
         run["adapter_revision"] = revision
         run["run_info"]["engine"] = engine

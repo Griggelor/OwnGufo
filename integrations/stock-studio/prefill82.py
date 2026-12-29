@@ -20,6 +20,7 @@ import labcheck83
 import labcheck84
 import labcheck85
 import labcheck86
+import labcheck88
 import memory_watch
 import pairs72
 import win_guard
@@ -87,6 +88,9 @@ def stage(root, target, trial=None):
     if trial is None:
         program, source, digest, key = PROGRAM, SOURCE, EXE_SHA, "lab82"
         source_key = "lab82_source"
+    elif trial == "vram":
+        key, source_key = "vram88", "lab88_source"
+        program, source, digest = "lab88/vram88.exe", labcheck88.SOURCE, labcheck88.EXE_SHA
     elif trial == "short":
         key, source_key = "short86", "lab86_source"
         program, source, digest = "lab86/short86.exe", labcheck86.SOURCE, labcheck86.EXE_SHA
@@ -119,13 +123,15 @@ def execute(target, check, trial=None):
     # user PATH entry or SDK installation is needed for either variant.
     env = dict(os.environ)
     env["PATH"] = os.pathsep.join(str(Path(env["SYSTEMROOT"])/part) for part in ("System32", ""))
-    require(trial in (None, "reuse", "held", "short") or trial in labcheck83.PINS, "program")
-    exe = {"short":"short86.exe","held":"held85.exe",None:"prefill82.exe","reuse":"reuse84.exe","compact":"compact83.exe","mtp":"mtp83.exe"}[trial]
+    require(trial in (None, "reuse", "held", "short", "vram") or trial in labcheck83.PINS, "program")
+    exe = {"vram":"vram88.exe","short":"short86.exe","held":"held85.exe",None:"prefill82.exe","reuse":"reuse84.exe","compact":"compact83.exe","mtp":"mtp83.exe"}[trial]
     test = "--host" if trial == "mtp" else "--check-install"
     args = [target/exe, test if check else "--run-gfx1151"]
     if check:
         result = subprocess.run(args,cwd=target,env=env,capture_output=True,timeout=25)
         require(result.returncode == 0, "load")
+        if trial == "vram":
+            return labcheck88.parse(result.stdout,host=True)
         if trial == "short":
             return labcheck86.parse(result.stdout,host=True)
         if trial == "held":
@@ -136,8 +142,11 @@ def execute(target, check, trial=None):
             return labcheck83.parse(trial, result.stdout, host=True)
         require(result.stdout.strip() == b"PREFILL82 READY", "load")
         return {}
-    # Three sign matrices, padded Q8 rows, scales and working space.
-    if trial == "short":
+    if trial == "vram":
+        # Separate live and saved buffers, one family at a time, plus overhead.
+        capacity(labcheck88.SIZE)
+    elif trial == "short":
+        # Three sign matrices, padded Q8 rows, scales and working space.
         capacity(1536 << 20)
     else:
         capacity()
@@ -170,7 +179,25 @@ def execute(target, check, trial=None):
             # before Windows exposes the GPU counters. Record that explicitly.
             guard(watch)
             require(proc.returncode == 0, "operator")
-    if trial == "short":
+    if trial == "vram":
+        try:
+            result = labcheck88.parse(output)
+        except ValueError as exc:
+            raise Stop("vram_transcript") from exc
+        ram, commit, _, _, dedicated, shared = watch.extrema
+        require(watch.seen_gpu is True and
+                all(type(v) is int and v >= 0 for v in (ram, commit, dedicated, shared)) and
+                dedicated > 0, "memory_unknown")
+        require(shared < memory_watch._SHARED_STOP_MIB and min(ram, commit) >= memory_watch._HOST_FLOOR_MIB,
+                "memory_stop")
+        # Peaks are sampled, floored to whole MiB, and include runtime allocations.
+        # Coverage is descriptive only. No driver residency or performance claim.
+        peak = 2 * max(case["row_bytes"] for case in result["cases"]) + 4
+        result.update(peak_buffer_bytes=peak,
+                      dedicated_peak_covers_buffers_mib=dedicated >= peak // (1 << 20),
+                      max_dedicated_mib=dedicated, max_shared_mib=shared,
+                      min_ram_free_mib=ram, min_commit_free_mib=commit)
+    elif trial == "short":
         result = labcheck86.parse(output)
     elif trial == "held":
         result = labcheck85.parse(output)
@@ -189,11 +216,14 @@ def main():
     mode.add_argument("--lab84", action="store_true")
     mode.add_argument("--lab85", action="store_true")
     mode.add_argument("--lab86", action="store_true")
+    mode.add_argument("--lab88", action="store_true")
     args = parser.parse_args()
-    check, trial = args.check_install, "short" if args.lab86 else "held" if args.lab85 else "reuse" if args.lab84 else args.lab83
-    label = {"short":"Short86","held":"Held85",None:"Prefill", "mtp":"MTP83", "compact":"Compact83","reuse":"Reuse84"}[trial]
+    check, trial = args.check_install, "vram" if args.lab88 else "short" if args.lab86 else "held" if args.lab85 else "reuse" if args.lab84 else args.lab83
+    label = {"vram":"VRAM88","short":"Short86","held":"Held85",None:"Prefill", "mtp":"MTP83", "compact":"Compact83","reuse":"Reuse84"}[trial]
     if not check:
         print("Nur fuer Radeon 8060S auf Windows. Modelle entladen und laufende Server beenden.")
+        if args.lab88:
+            print("Synthetische Nano- und Qwen4-Zeilen, bis zu 5,12 GiB Testpuffer. Kein Modellstart.")
         try:
             if input(f"Separaten GPU-{label}-Test ohne Modell starten? [ja/Nein] ").strip().casefold()!="ja":
                 print("Abgebrochen. Kein GPU-Test.")
@@ -201,14 +231,15 @@ def main():
         except EOFError:
             print("Abgebrochen. Kein GPU-Test.")
             return 0
-    report = dict(verdict="incomplete", lab=86 if args.lab86 else 85 if args.lab85 else 84 if args.lab84 else 83 if trial else 82, adapter_revision=adapter_config.ADAPTER_REVISION)
+    report = dict(verdict="incomplete", lab=88 if args.lab88 else 86 if args.lab86 else 85 if args.lab85 else 84 if args.lab84 else 83 if trial else 82, adapter_revision=adapter_config.ADAPTER_REVISION)
     if trial:
         report["trial"] = trial
     path = None
     try:
         require(os.name=="nt", "windows_required")
         if not check:
-            reserved = ROOT/"Adapter"/(time.strftime(f"Nano-G82-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
+            prefix = "OwnGufo" if args.lab88 else "Nano"
+            reserved = ROOT/"Adapter"/(time.strftime(f"{prefix}-G82-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
             reserved.touch(exist_ok=False)
             path = reserved
             pairs72.replace_report(path, report)

@@ -332,10 +332,48 @@ def translate(path, raw, defaults=None, budget=None, report=None, *, _wire=False
     return translated()
 
 
+class GufoResponse(http.client.HTTPResponse):
+    """Require the complete HTTP chunk terminator on the local Gufo link.
+
+    CPython accepts EOF after the zero size, even before its line ending.
+    That would let a truncated reply release a buffered terminal SSE event.
+    Preserve the standard read/read1 logic and check only chunk boundaries.
+    """
+    def _line_crlf(self):
+        line = self.fp.readline(65537)
+        if len(line) > 65536 or not line.endswith(b"\r\n"):
+            raise http.client.IncompleteRead(b"")
+        return line[:-2]
+
+    def _get_chunk_left(self):
+        if self.chunk_left:
+            return self.chunk_left
+        if self.chunk_left is not None and self._safe_read(2) != b"\r\n":
+            raise http.client.IncompleteRead(b"")
+        line = self._line_crlf()
+        if not re.fullmatch(rb"[0-9a-fA-F]+(?:[ \t]*;[^\r\n]+)?", line):
+            raise http.client.IncompleteRead(b"")
+        size = int(line.partition(b";")[0], 16)
+        if size:
+            self.chunk_left = size
+            return size
+        # A zero-size line must be followed by the empty line closing the
+        # optional trailers. Do not retain trailer values in diagnostics.
+        for _ in range(101):
+            trailer = self._line_crlf()
+            if not trailer:
+                self._close_conn()
+                self.chunk_left = None
+                return None
+            if b":" not in trailer or b"\r" in trailer:
+                break
+        raise http.client.IncompleteRead(b"")
+
 def connect(service, timeout):
     if service.proc.poll() is not None:
         raise OSError("Engine exited")
     conn = http.client.HTTPConnection(HOST, service.inner, timeout=timeout)
+    conn.response_class = GufoResponse
     conn.connect()
     if not owns_listener(service.proc, service.inner):
         conn.close()
@@ -592,6 +630,11 @@ def response_end(event):
                           parse_constant=finite_number, parse_float=finite_number)
         if not isinstance(data, dict) or data.get("type") != match[1].decode("ascii"):
             raise ValueError
+        if "response" in data:
+            response = data["response"]
+            if not isinstance(response, dict) or ("status" in response and
+                    response["status"] != data["type"].split(".", 1)[1]):
+                raise ValueError
     except (ValueError, RecursionError):
         raise http.client.IncompleteRead(b"") from None
     return True

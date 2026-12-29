@@ -71,13 +71,23 @@ def full():
             if not valid:
                 check(answer=={"status":"incomplete_or_invalid"})
             return answer
-        for rev in ("G81R2","G81R3","G81R4","G81R5","G82","G82R1"):
-            data=series(82 if rev in ("G82","G82R1") else 81,HistoricalComparison.cases,HistoricalComparison.short)
+        current=suffix85.audit.read(suffix85.HERE.parent/"engine67.json")["exe_sha256"]
+        archived=suffix85.audit.ENGINE82
+        revisions=("G82R2","G81R2","G81R3","G81R4","G81R5","G82","G82R1")
+        passed=0
+        for rev in revisions:
+            g=82 if rev.startswith("G82") else 81
+            data=series(g,HistoricalComparison.cases,HistoricalComparison.short)
             data["adapter_revision"]=rev
+            digest=current if rev=="G82R2" else archived if g==82 else suffix85.audit.ENGINE81
             for run in data["runs"]:
                 run["adapter_revision"]=rev
-                run["run_info"]["engine"]=(suffix85.audit.read(suffix85.HERE.parent/"engine67.json")["exe_sha256"]
-                                           if rev in ("G82","G82R1") else suffix85.audit.ENGINE81)
+                run["run_info"]["engine"]=digest
+            if rev=="G82R2" and current==archived:
+                # A pre-build checkout must reject a relabelled archive.
+                execute(json.dumps(data),False)
+                continue
+            passed+=1
             result=execute(json.dumps(data))
             for stage in ("text","image"):
                 report=result[stage]
@@ -90,7 +100,7 @@ def full():
         row=data["runs"][4]["requests"][0]
         next(iter(row["prefix83"].values()))["rounds"]+=1
         execute(json.dumps(data),False)
-    print("6 full series and 2 rejections PASS")
+    print(passed, "synthetic series and", 2+len(revisions)-passed, "rejections PASS")
 
 
 if __name__=="__main__":

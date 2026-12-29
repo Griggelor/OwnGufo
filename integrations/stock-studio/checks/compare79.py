@@ -31,6 +31,8 @@ ENGINE79 = "8c313c9a4581f790378ade3f8c29f42955dead9058fa9a615456ca1ff86de7dd"
 ENGINE80 = "ee612231d5820c9e642ae509024ee3f42cf4af42e4426b93e633680cab0ec2e7"
 # G81 through G81R5 share the executable from run 52136086919.
 ENGINE81 = "d8d839faeed94ad3557363323d74e6a8a4c79a67c46aebf7b1563ff31da80c29"
+# G82 and G82R1 share Windows run 52568490137. G82R2 has a new binary.
+ENGINE82 = "2071dbf0253dcf6fcf12f687ff0d9b853750a69371decc6f9d2c95cf28fc7597"
 RUNTIME = "1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16"
 MAX = 4 << 20
 
@@ -253,6 +255,24 @@ def long_case(run, image):
     return setup, stats, answers if image else test.get("answer_digests")
 
 
+def engine82(revision, pin=None):
+    """Pin the exact revision before accepting any of its five run hashes."""
+    archived = revision in ("G82", "G82R1")
+    require(archived or revision == "G82R2", "revision")
+    if pin is None:
+        if archived:
+            return ENGINE82
+        pin = read(ROOT/"engine67.json")
+    require(isinstance(pin, dict) and type(pin.get("generation")) is int
+            and pin["generation"] == 82 and pin.get("native") is True
+            and pin.get("hip_sha256") == RUNTIME, "engine_pin")
+    digest = pin.get("exe_sha256")
+    require(isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest)
+            and (digest == ENGINE82 if archived else
+                 digest not in (ENGINE73, ENGINE79, ENGINE80, ENGINE81, ENGINE82)), "engine_pin")
+    return digest
+
+
 def compare(a, b, pin=None):
     ids=set()
     ga, gb = a["generation"], b["generation"]
@@ -260,7 +280,8 @@ def compare(a, b, pin=None):
     engines = {73: ENGINE73, 79: ENGINE79, 80: ENGINE80}
     if gb == 82:
         engines[81] = ENGINE81
-    if gb in (81, 82) or (gb == 80 and pin is not None):
+        engines[82] = engine82(b.get("adapter_revision"), pin)
+    elif gb == 81 or (gb == 80 and pin is not None):
         if pin is None:
             pin = read(ROOT/"engine67.json")
             if gb == 81 and pin.get("generation") == 82:

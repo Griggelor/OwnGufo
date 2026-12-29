@@ -1,4 +1,4 @@
-"""G82R1 loopback using a synthetic six-PNG envelope with field byte counts.
+"""G82 family loopback using a synthetic six-PNG envelope with field byte counts.
 
 The backend returns a prescribed token count. This tests adapter transport,
 guard handling and error/success framing, not a tokenizer or GPU.
@@ -21,8 +21,9 @@ if not __debug__ or len(sys.argv) != 2:
 root = Path(sys.argv[1]).resolve(strict=True)
 sys.path.insert(0,str(root))
 import bridge as b
+import adapter_config
 import memory_watch
-assert all(Path(m.__file__).resolve().parent == root for m in (b, memory_watch, b.transport80))
+assert all(Path(m.__file__).resolve().parent == root for m in (b, memory_watch, b.transport80, adapter_config))
 
 
 def png(index, size):
@@ -107,7 +108,7 @@ def main():
         assert notes.count(f"event=media_wire81 route={route} images=6 uri_bytes=2209416 output_bytes=2862698")==2
     assert notes.count("event=memory_stop phase=chat reason=shared action=requested")==1
     assert not any("synthetic-key" in line or "data:image" in line for line in notes)
-    print("G82R1 PASS six PNGs, 2862768 -> 2862698 bytes, count == chat twice, 200 then guarded 503")
+    print(adapter_config.ADAPTER_REVISION, "PASS six PNGs, 2862768 -> 2862698 bytes, count == chat twice, 200 then guarded 503")
 
 
 if __name__=="__main__":

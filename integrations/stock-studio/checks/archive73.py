@@ -55,7 +55,7 @@ def audit(bundle, native, source, pin):
         info = json.loads(z.read("manifest.json"))
         require(info["sha256"] == files and files["upstream-input-manifest.txt"] == manifest, "manifest")
         require(wanted == {k:v for k,v in files.items() if k.startswith("gufo/")}, "native drift")
-        require(info["adapter"] == "G82R1" and info["source"] == source and info["runtime_sha256"] == PY_SHA
+        require(info["adapter"] == "G82R2" and info["source"] == source and info["runtime_sha256"] == PY_SHA
                 and info["native_overlay"] == pin["source"] and info["engine_zip_sha256"] == pin["sha256"]
                 and type(info["native_generation"]) is int and info["native_generation"] == generation
                 and info["engine"] == "gufo-org/gufo CI "+UPSTREAM73,
@@ -102,6 +102,10 @@ def audit(bundle, native, source, pin):
                     {"lab86/short86.exe":pin["short86_exe_sha256"]} and
                     all(info.get(k)==pin[k] for k in ("lab86_source", "lab86_zip_sha256", "short86_exe_sha256")),
                     "lab86 drift")
+            require({k:v for k,v in files.items() if k.startswith("lab88/")} ==
+                    {"lab88/vram88.exe":pin["vram88_exe_sha256"]} and
+                    all(info.get(k)==pin[k] for k in ("lab88_source", "lab88_zip_sha256", "vram88_exe_sha256")),
+                    "lab88 drift")
         for name in (*MODULES, *LAUNCHERS, "README.md", "host.cpp"):
             key = (rt if name in MODULES else "Adapter/") + name
             require(z.read(key).replace(b"\r\n", b"\n") == (ROOT/name).read_bytes().replace(b"\r\n", b"\n"), name)

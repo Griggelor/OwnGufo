@@ -111,7 +111,7 @@ class Assembly73(unittest.TestCase):
         (rt.parent / "diagnose.py").write_bytes((src / "checks/field64.py").read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
-        info = dict(adapter="G82R1", engine=None, runtime_sha256=package.PY_SHA,
+        info = dict(adapter="G82R2", engine=None, runtime_sha256=package.PY_SHA,
                     sha256=package.hashes(stage), source=self.source)
         with ZipFile(self.adapter, "x") as z:
             z.writestr("manifest.json", json.dumps(info))
@@ -166,6 +166,11 @@ class Assembly73(unittest.TestCase):
                 z.writestr("short86.exe", b"short")
             self.pin.update(short86_exe_sha256=sha(b"short"), lab86_source="1"*40,
                             lab86_zip_sha256=package.digest(self.short))
+            self.vram = self.engine.with_name("lab88.zip")
+            with ZipFile(self.vram, "x") as z:
+                z.writestr("vram88.exe", b"vram")
+            self.pin.update(vram88_exe_sha256=sha(b"vram"), lab88_source="1"*40,
+                            lab88_zip_sha256=package.digest(self.vram))
 
     def assemble(self, archive_sha=None):
         original = Path.read_bytes
@@ -384,6 +389,23 @@ class LabAssembly:
         with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab86 contents"):
             self.assemble()
 
+    def test_unbound_vram88_archive(self):
+        self.pin["lab88_zip_sha256"] = sha(b"other")
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab88 archive"):
+            self.assemble()
+
+    def test_wrong_vram88(self):
+        self.pin["vram88_exe_sha256"] = self.pin["mtp83_exe_sha256"]
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab88 executable"):
+            self.assemble()
+
+    def test_reject_extra_lab88_members(self):
+        with ZipFile(self.vram, "a") as z:
+            z.writestr("extra.exe", b"extra")
+        self.pin["lab88_zip_sha256"] = package.digest(self.vram)
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab88 contents"):
+            self.assemble()
+
     def test_previous_generation_downgrade(self):
         previous = self.generation - 1
         self.assemble()
@@ -394,7 +416,7 @@ class LabAssembly:
         self.assertEqual(label, f"OwnGufo-G{self.generation}-4da5cd87")
         self.assertIn(label, cfg.CAPACITY)
         self.assertIn(label, cfg.PINNED)
-        self.assertEqual(cfg.ADAPTER_REVISION, "G82R1")
+        self.assertEqual(cfg.ADAPTER_REVISION, "G82R2")
         self.assertEqual(set(cfg.WAVE81), {b"OWNGUFO_BASE81", b"fast81=", b"possible81=", b"skip81=", b"probe81=", b"guided81="})
         index = rt / f"native{self.generation}.index"
         with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
@@ -525,7 +547,7 @@ class Assembly82(LabAssembly, Assembly79):
 
     def test_cache_markers_are_cumulative(self):
         self.assertEqual(cfg.WAVE82, (b"event=nano_host82", b"OWNGUFO_NANO_CACHE82",
-                                      b"Nano cache commitment exceeds host plan", b"event=nano_cache82"))
+                                      b"Nano cache commitment exceeds host plan", b"event=nano_cache82", b"event=qwen_view82 crlf=1", b"event=qwen_dflash82 state_bytes="))
         self.assertEqual(cfg.STRICT82, cfg.STRICT81 + cfg.WAVE82)
 
     def test_archive_rejects_missing_lab_despite_rewritten_manifest(self):
@@ -539,6 +561,19 @@ class Assembly82(LabAssembly, Assembly79):
                 new.writestr(name, z.read(name))
             new.writestr("manifest.json", json.dumps(info))
         with self.assertRaisesRegex(ValueError, "lab86 drift"):
+            audit(stale, self.engine, self.source, self.pin)
+
+    def test_archive_rejects_missing_vram_lab_despite_rewritten_manifest(self):
+        from checks.archive73 import audit
+        self.assemble()
+        stale = self.root / "no-lab.zip"
+        with ZipFile(self.full) as z, ZipFile(stale, "x") as new:
+            info = json.loads(z.read("manifest.json"))
+            del info["sha256"]["lab88/vram88.exe"]
+            for name in info["sha256"]:
+                new.writestr(name, z.read(name))
+            new.writestr("manifest.json", json.dumps(info))
+        with self.assertRaisesRegex(ValueError, "lab88 drift"):
             audit(stale, self.engine, self.source, self.pin)
 
     def test_isolated_host_trial_gate(self):
@@ -562,7 +597,7 @@ from smoke71 import Stop
 assert Path(p.__file__).parent == runtime
 with redirect_stdout(StringIO()) as out:
     assert bridge.main(["--version"], p.ADAPTER.parent / "gufo") == 0
-assert "Gufo Studio G82R1," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
+assert "Gufo Studio G82R2," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
 p.os = SimpleNamespace(name="nt")
 with patch.object(p, "select_model") as dialog, patch.object(p, "filter_trial") as trial:
     sys.argv = ["probe70.py", "--host-trial", "--check-install"]

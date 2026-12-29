@@ -15,6 +15,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Windows adapter and child lifecycle
+        env:
+          OWNGUFO_EVENT_TEST: ${{ runner.environment }}
         run: python -m unittest discover -s integrations/stock-studio -v
       - name: Isolated tool writes and readback
         run: python -I integrations/stock-studio/checks/mcp61.py
@@ -102,11 +104,27 @@ jobs:
           python3 -I -B integrations/stock-studio/lab84/reuse.py clean-g73 --sanitize
           python3 -I -B integrations/stock-studio/lab85/held.py clean-g73
           python3 -I -B integrations/stock-studio/lab81/flash_fixture.py | cmp - integrations/stock-studio/lab81/flash_fixture.csv
-      - name: Apply exact G82 overlay and exercise text launch failures
+      - name: Apply G82R2 overlay and check rollback, checkpoints and text launch failures
+        env:
+          ASAN_OPTIONS: detect_leaks=0
         run: |
           python3 -I -B integrations/stock-studio/lab87/pages.py clean-g73
           python3 -B integrations/stock-studio/checks/native82_test.py clean-g73
+          lab=integrations/stock-studio/lab88
+          python3 -I -B "$lab/layout/check_layout.py" clean-g73
+          python3 -I -B "$lab/rows/check.py" clean-g73
+          python3 -I -B "$lab/private/check.py" clean-g73
+          python3 -I -B "$lab/flash/check.py" --sanitize
+          python3 -I -B "$lab/flash/check.py" --g82 --sanitize --source clean-g73/src/families/qwen/qwen4exp_engine/dflash2.cpp
+          python3 -I -B "$lab/dflash/shortlist.py" -v
+          python3 -I -B "$lab/width/check.py"
+          python3 -I -B "$lab/alias/check.py"
+          g++ -x c++ -std=c++20 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie "$lab/vram/vram88.hip" -o /tmp/vram88
+          /tmp/vram88 --check-install
           python3 -B integrations/stock-studio/native82/apply.py clean-g73
+          cp -r clean-g73 baseline82
+          python3 -B integrations/stock-studio/native82/revision2.py clean-g73
+          python3 -I -B "$lab/native/check_native.py" baseline82 clean-g73
           cd clean-g73
           cargo test --locked -p gufo-text-launch
   nano-rollback:

@@ -33,12 +33,12 @@ jobs:
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          python -B -u integrations/stock-studio/build65.py staging OwnGufo-Adapter-G82R1.zip
+          python -B -u integrations/stock-studio/build65.py staging OwnGufo-Adapter-G82R2.zip
           if errorlevel 1 exit /b 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: OwnGufo-Adapter-G82R1
-          path: OwnGufo-Adapter-G82R1.zip
+          name: OwnGufo-Adapter-G82R2
+          path: OwnGufo-Adapter-G82R2.zip
           if-no-files-found: error
           retention-days: 30
       - name: Verify the selected Windows bundle against the pinned source
@@ -254,11 +254,38 @@ jobs:
         run: |
           gh api "%LAB86%" > lab86.zip
           if errorlevel 1 exit /b 1
+      - name: Verify and retrieve the lab88 device checkpoint comparison
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pin=integrations/stock-studio/engine67.json
+          id=$(jq -er .lab88_id "$pin")
+          run=$(jq -er .lab88_run "$pin")
+          sha=$(jq -er .lab88_source "$pin")
+          digest=$(jq -er .lab88_zip_sha256 "$pin")
+          [[ "$id" =~ ^[0-9]+$ && "$run" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ && "$digest" =~ ^[0-9a-f]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg s "$sha" '
+            .conclusion == "success" and .head_branch == "studio" and .head_sha == $s and
+            .path == ".github/workflows/studio-gpu-lab88.yml"'
+          url="repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          gh api "$url" | jq -e --arg src "$sha" --arg r "$run" --arg d "sha256:$digest" '
+            .expired == false and .name == "gfx1151-lab88" and .digest == $d and
+            .workflow_run.head_sha == $src and (.workflow_run.id | tostring) == $r'
+          echo "LAB88=$url/zip" >> "$GITHUB_ENV"
+      - name: Download lab88 in binary mode
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "%LAB88%" > lab88.zip
+          if errorlevel 1 exit /b 1
       - name: Verify manifest and test the fresh install with a minimal PATH
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G82R1.zip engine.zip final OwnGufo-Windows-x64.zip $env:GITHUB_SHA $env:DIGEST $env:OVERLAY
+          python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G82R2.zip engine.zip final OwnGufo-Windows-x64.zip $env:GITHUB_SHA $env:DIGEST $env:OVERLAY
           if ($LASTEXITCODE) { throw 'assembly failed' }
           if ($env:EXPECTED -eq 'OwnGufo-G82-4da5cd87') {
             python -B integrations/stock-studio/checks/archive73.py OwnGufo-Windows-x64.zip engine.zip $env:GITHUB_SHA
@@ -272,7 +299,7 @@ jobs:
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           foreach ($starter in 'llama-server.exe','Gufo-Direct.exe') {
             $v = & ".\Adapter\$starter" --version
-            if ($LASTEXITCODE -or "$v" -notmatch "G82R1.*$env:EXPECTED") { throw "identity failed $v" }
+            if ($LASTEXITCODE -or "$v" -notmatch "G82R2.*$env:EXPECTED") { throw "identity failed $v" }
             Write-Host $v
           }
           $text = & .\gufo\gufo.exe serve --no-download llm --help 2>&1 | Out-String

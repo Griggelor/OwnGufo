@@ -149,6 +149,8 @@ class Generation82(unittest.TestCase):
 
         pin = PIN82
         new = series(82, HistoricalComparison.cases, HistoricalComparison.short)
+        for item in (new, *new["runs"]):
+            item["adapter_revision"] = "G82R2"
         with patch.object(diff, "read", return_value=pin):
             result = diff.compare(old, new)
             archive = series(80, HistoricalComparison.cases, HistoricalComparison.short)

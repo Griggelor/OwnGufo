@@ -120,7 +120,7 @@ def host_evidence82(safety, plans, summaries, ambiguous):
             qwen = row
         if event == "configured":
             configured = row
-        if event == "backing_prepared":
+        if event in ("backing_prepared", "backing_grown"):
             prepared = True
         if event == "capacity_plan":
             capacity = row if row.get("result") == "allow" and row.get("profile") == "nano" else None
@@ -203,7 +203,7 @@ def summarize(lines):
         f = dict(pairs)
         event = f.get("event")
         if len(f) != len(pairs) and any(k == "event" and v in (
-                "nano_budget82", "nano_host82", "nano_cache82", "qwen_budget82", "memory_plan", "backing_prepared", "configured")
+                "nano_budget82", "nano_host82", "nano_cache82", "qwen_budget82", "memory_plan", "backing_prepared", "backing_grown", "configured")
                 for k,v in pairs):
             ambiguous82 = True
         # Do not let a second event, result or status hide an earlier stop.
@@ -344,6 +344,15 @@ def summarize(lines):
             safety.append(dict(event=event, hit=1))
         elif event == "slot_contract":
             safety.append(dict(event=event, **counters(f, "speculative")))
+        elif event == "qwen_view82" and len(f) == len(pairs) and f.get("crlf") == "1":
+            safety.append(dict(event=event, crlf=1))
+        elif event == "qwen_dflash82" and len(f) == len(pairs):
+            size = counters(f, "state_bytes heap_bytes")
+            if len(size) == 2 and all(type(v) is int and v > 0 for v in size.values()):
+                logical = size["state_bytes"]
+                heap = logical if logical <= 1 << 20 else (logical + (2 << 20) - 1) & -(2 << 20)
+                if heap == size["heap_bytes"]:
+                    safety.append(dict(event=event, rounding_bytes=heap-logical, **size))
         elif event == "qwen_budget82":
             row = counters(f, "requested_mib selected_mib floor_mib offline")
             if f.get("requested_mib") == "auto":
@@ -359,16 +368,21 @@ def summarize(lines):
             if f.get("ram_cache") in ("on","off"):
                 row["ram_cache"] = f["ram_cache"]
             safety.append(dict(event=event, **row))
+        elif (event == "row_storage" and f.get("schema") == "component-cache-v1"
+              and len(f) == len(pairs) and f.get("mode") in ("shared_pages", "backing")):
+            safety.append(dict(event=event, mode=f["mode"]))
+        elif event == "backing_grown":
+            safety.append(dict(event=event, **counters(f, "committed_bytes long_term_pinned_bytes segments acquire_ms")))
         elif event in ("nano_budget82","nano_host82","nano_cache82","backing_prepared"):
             fields = {"nano_budget82":"requested_mib selected_mib floor_mib working_mib startup_mib",
                       "nano_host82":"checkpoint_bytes admission_bytes host_bytes",
                       "nano_cache82":"budget_bytes margin_mib",
-                      "backing_prepared":"committed_bytes capacity_bytes prepare_ms"}
+                      "backing_prepared":"committed_bytes capacity_bytes long_term_pinned_bytes prepare_ms"}
             row = counters(f, fields[event])
             if event == "nano_budget82" and f.get("reason") in ("requested", "pressure", "too_small"):
                 row["reason"] = f["reason"]
-            if event == "backing_prepared" and f.get("backing") == "host_pages":
-                row["backing"] = "host_pages"
+            if event == "backing_prepared" and f.get("backing") in ("host_pages", "state_pages"):
+                row["backing"] = f["backing"]
             safety.append(dict(event=event, **row))
         elif event in ("memory_preflight","qwen_plan","nano_plan","nano_upload","placement_request","strict_vram","capacity_plan",
                        "memory_guard","memory_stop","side_stream","backing_host_pages","backing_limited"):

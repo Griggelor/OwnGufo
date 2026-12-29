@@ -180,6 +180,8 @@ class Evidence(unittest.TestCase):
         for rows in ([budget,plan], [budget,cache], [budget.replace("offline=0","offline=1"),plan,cache],
                      [budget,plan,cache.split(" disk_backing")[0]], [budget,plan,cache,cache],
                      [budget,plan,cache,"event=backing_prepared committed_bytes=512"],
+                     [budget,plan,cache,"schema=component-cache-v1 event=backing_grown committed_bytes=512"],
+                     [budget,plan,cache,"event=backing_grown event=ignored"],
                      [budget,plan,cache.replace("off","on")], [budget,plan,cache+" ram_cache=off"],
                      [budget,plan,cache.replace("disk_capacity_bytes=0","disk_capacity_bytes=1")]):
             self.assertFalse(summarize(rows)["host82"].get("qwen_cache_confirmed_off"))
