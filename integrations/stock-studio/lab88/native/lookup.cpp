@@ -1,8 +1,8 @@
 // Compare the real auxiliary index and real lookup on synthetic byte tokens.
 #include <cassert>
 #include <cstdio>
-#include "src/runtime/speculative/numbered_lines.hpp"
-#include "src/runtime/speculative/prompt_lookup.hpp"
+#include <src/runtime/speculative/numbered_lines.hpp>
+#include <src/runtime/speculative/prompt_lookup.hpp>
 
 using Index=gufo::speculative::PromptLookup<>;
 int main() {

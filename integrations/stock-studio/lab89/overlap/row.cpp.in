@@ -1,0 +1,206 @@
+// Compare an isolated speculative write set with the real R2 commit path.
+// methods.inc supplied from gufo contributors' MIT code, see root LICENSE.
+// Row signatures replace device math. All transfers are synchronous CPU writes.
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+using H = _Float16;
+using hipStream_t = int;
+using Mat = int;
+constexpr int kInjectRows = 8;  // this experiment never requests more
+int hipEventRecord(int& event, int) { ++event; return 0; }
+void Check(int rc, const char*) { assert(!rc); }
+
+namespace d2 {
+struct Shape {
+  int embd = 1;
+  int feat() const { return 1; }
+  int kv() const { return 1; }
+};
+struct KvStore5Args {
+  float *k[5]{}, *v[5]{};
+  H *kc[5]{}, *vc[5]{};
+  int knorm[5]{}, cap[5]{}, ld{}, pos0{}, n{}, theta{}, eps{};
+};
+void KvStore5(int, Shape, const KvStore5Args& x) {
+  for (int l=0; l<5; ++l)
+    for (int i=0; i<x.n; ++i) {
+      int pos=x.pos0+i, slot=pos%x.cap[l];
+      x.kc[l][slot]=static_cast<H>(x.k[l][i]+(pos%17)*10);
+      x.vc[l][slot]=static_cast<H>(x.v[l][i]);
+    }
+}
+void StoreRing(int, Shape, const H* c, H* ring, int cap, int p, int n) {
+  for (int i=0; i<n; ++i) ring[(p+i)%cap]=c[i];
+}
+void RmsNorm(int, Shape, float* x, int, void*, H* out, int n, int, int) {
+  for (int i=0; i<n; ++i) out[i]=static_cast<H>(x[i]+1);
+}
+}
+struct Impl {
+  d2::Shape sh;
+  int theta{}, eps{}, fc{}, enc_norm{};
+  struct Layer { Mat wk{}, wv{}; int k_norm{}; } layer[5];
+  float kraw[40]{}, vraw[40]{}, c[8]{};
+  H c16[8]{};
+  int Kq() { return 0; }
+  void Gemv(int, int, int, int, const H* src, float* dst, int n, bool, bool) {
+    for (int i=0;i<n;++i) dst[i]=src[i]*2.f;
+  }
+  void Gemv(int, int count, Mat*, int*, int, const H* src, float** dst, int n, bool q, bool) {
+    assert(q && count==10);
+    for (int j=0; j<count; ++j)
+      for (int i=0; i<n; ++i) dst[j][i]=src[i]+j+1;
+  }
+};
+struct Dflash2 {
+  static constexpr std::size_t kWindow=2048, kRingRows=2112;
+  static constexpr int kLayers=5;
+  struct State {
+    H *k[5], *v[5], *ctx;
+    std::size_t first, valid;
+    int stored;
+  };
+  Impl impl;
+  Impl *impl_=&impl;
+  int FeatureValues() { return 1; }
+  void Rebuild(int, State&) {}  // pending restores are excluded
+  void StoreContext(int, State&, const H*, std::size_t, int, bool);
+  void Inject(int, State&, const H*, std::size_t, int);
+};
+namespace rocm {
+struct Executor {
+  struct DflashRange { unsigned first, rows, row; };
+  struct Features { H* data; unsigned count; DflashRange ranges[2]; } f;
+  Features LastDflashFeatures(bool prompt) { assert(!prompt); return f; }
+  int stream() { return 0; }
+};
+}
+struct Model { rocm::Executor *executor_; Dflash2 *dflash_; };
+struct Session {
+  Model *model_;
+  Dflash2::State d2_;
+  bool D2Enabled() { return true; }
+  void D2Commit(bool, std::size_t, unsigned, unsigned);
+};
+#include "methods.inc"
+
+using Ring=std::array<std::array<H,2112>,11>;
+Dflash2::State state(Ring& r, std::size_t pos) {
+  Dflash2::State st{};
+  st.first=pos>2048 ? pos-2048 : 0;
+  st.valid=pos;
+  st.ctx=r[0].data();
+  for (int i=0;i<5;++i) {
+    st.k[i]=r[1+2*i].data();
+    st.v[i]=r[2+2*i].data();
+  }
+  return st;
+}
+struct Key {
+  std::size_t epoch, pos;
+  unsigned generation, offset, rows;
+  bool operator==(const Key&) const = default;
+};
+struct Staged {
+  Key key{};
+  Ring scratch{};  // full mock ring for addressing, only key.rows are publishable
+  bool ready=false, spent=false;
+  bool start(Model& m, Key k) {
+    const auto f=m.executor_->f;
+    if (spent || ready || !f.data || f.count!=1 || !k.rows || k.rows>8 ||
+        k.offset<f.ranges[0].first || k.offset-f.ranges[0].first>=f.ranges[0].rows ||
+        k.rows>f.ranges[0].rows-(k.offset-f.ranges[0].first)) return false;
+    key=k;
+    auto st=state(scratch,k.pos);
+    auto src=f.data+f.ranges[0].row+(k.offset-f.ranges[0].first);
+    m.dflash_->Inject(0,st,src,k.pos,k.rows);
+    ready=st.stored==1;
+    return ready;
+  }
+  bool finish(Key current, unsigned keep, Ring& live, Dflash2::State& st,
+              bool completed=true) {
+    if (spent) return false;
+    spent=true;
+    if (!ready || !completed || !(current==key) || !keep || keep>key.rows ||
+        st.valid!=key.pos || st.first>key.pos) return false;
+    for (unsigned i=0;i<keep;++i) {
+      auto at=(key.pos+i)%Dflash2::kRingRows;
+      for (unsigned j=0;j<live.size();++j) live[j][at]=scratch[j][at];
+    }
+    st.valid+=keep;
+    ++st.stored;
+    return true;
+  }
+};
+int main() {
+  H input[40];
+  for (int i=0;i<40;++i) input[i]=i+1;
+  Ring seed;
+  for (auto& plane:seed) plane.fill(-1);
+  rocm::Executor exec{};
+  Dflash2 draft;
+  Model model{&exec,&draft};
+  unsigned compared=0, denied=0;
+  for (unsigned pos:{0u,2047u,2105u,2111u,2112u,123644u,130000u,262112u})
+    for (unsigned off:{0u,3u,9u})
+      for (unsigned n=1;n<=8;++n) {
+        exec.f={input,1,{{off/2,off-off/2+n,5},{}}};
+        const Key key{73,pos,31,off,n};
+        for (unsigned keep=1; keep<=n; ++keep) {
+          Ring expected=seed, live=seed;
+          Session ref{&model,state(expected,pos)};
+          ref.D2Commit(false,pos,keep,off);
+          auto st=state(live,pos);
+          Staged work;
+          assert(work.start(model,key) && live==seed);
+          assert(work.finish(key,keep,live,st));
+          assert(!work.finish(key,keep,live,st));
+          assert(st.valid==ref.d2_.valid && st.first==ref.d2_.first &&
+                 st.stored==ref.d2_.stored && live==expected);
+          for (unsigned i=0;i<keep;++i) {
+            unsigned slot=(pos+i)%2112;
+            int x=(5+off-off/2+i+1)*2+1;
+            assert(live[0][slot]==x);
+            for (int l=0;l<5;++l) {
+              assert(live[1+2*l][slot]==x+2*l+1+int((pos+i)%17)*10);
+              assert(live[2+2*l][slot]==x+2*l+2);
+            }
+          }
+          ++compared;
+        }
+        for (int mode=0;mode<9;++mode) {
+          Ring live=seed;
+          auto st=state(live,pos);
+          Staged work;
+          assert(work.start(model,key));
+          Key changed=key;
+          unsigned kept=n;
+          if (mode==0) ++changed.epoch;
+          if (mode==1) ++changed.generation;
+          if (mode==2) ++changed.offset;
+          if (mode==3) ++changed.pos;
+          if (mode==4) ++changed.rows;
+          if (mode==5) kept=0;
+          if (mode==6) ++kept;
+          if (mode==7) ++st.valid;
+          auto valid=st.valid;
+          assert(!work.finish(changed,kept,live,st,mode!=8));
+          assert(!work.finish(key,n,live,st));  // late completion
+          assert(live==seed && valid==st.valid && !st.stored);
+          ++denied;
+        }
+        exec.f.count=2;
+        Staged rejected;
+        assert(!rejected.start(model,key));
+        exec.f.count=1;
+        --exec.f.ranges[0].rows;
+        assert(!rejected.start(model,key));
+        exec.f.data=nullptr;
+        assert(!rejected.start(model,key));
+      }
+  assert(compared==864 && denied==1728);
+  std::printf("%u prefix comparisons, %u aborted or stale attempts rejected\n",compared,denied);
+}

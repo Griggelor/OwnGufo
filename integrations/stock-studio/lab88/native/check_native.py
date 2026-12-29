@@ -59,7 +59,8 @@ def probe(root, fixed, work):
     exe = work/"check"
     subprocess.run(["g++", "-std=c++20", "-I", root, "-Wall", "-Wextra", "-Werror",
                     "-O1", "-fsanitize=undefined", "-fno-sanitize-recover=all",
-                    "-x", "c++", "-", "-o", exe], input=code, text=True, timeout=60, check=True)
+                    "-x", "c++", "-", "-o", exe], input=code, text=True, timeout=60,
+                   check=True, cwd=work)
     result = subprocess.run([exe], capture_output=True, text=True, timeout=10)
     expected = ("crlf=1\nundercount=0\noutstanding=0\n" if fixed else
                 "crlf=0\nundercount=1503232\noutstanding=1\n")
@@ -102,6 +103,12 @@ def main(base, r2):
                 expected = (r2/name).read_bytes().replace(b"\r\n",b"\n").replace(b"\n",ending)
                 require((target/name).read_bytes()==expected, f"overlay mismatch {name}")
             must_reject(target, overlay.LINES)
+        # A quoted include in a stdin translation unit searches the process
+        # directory before -I. Reject accidental use of the enclosing fork.
+        for rel in (H+"heap_placement.hpp", overlay.LINES):
+            decoy = work/rel
+            decoy.parent.mkdir(parents=True, exist_ok=True)
+            decoy.write_text("#error unpinned header selected\n", encoding="ascii")
         probe(base, False, work)
         probe(r2, True, work)
 

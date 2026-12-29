@@ -125,6 +125,7 @@ jobs:
           cp -r clean-g73 baseline82
           python3 -B integrations/stock-studio/native82/revision2.py clean-g73
           python3 -I -B "$lab/native/check_native.py" baseline82 clean-g73
+          python3 -I -B integrations/stock-studio/lab89/overlap/check.py clean-g73
           cd clean-g73
           cargo test --locked -p gufo-text-launch
   nano-rollback:
