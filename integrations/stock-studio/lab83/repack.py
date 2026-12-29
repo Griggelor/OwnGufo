@@ -12,6 +12,9 @@ import tempfile
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 RELEASES = {
+    "G81R5": ("27b956d1a042d91e177641ff0a519cff49c493a1", 486,
+              "dcb65926c942006d6734a95cc6e8843d0fd67b2951b4fea1b5a612dd85f91e0f"),
+
     "G81R4": ("806761f1cf87722996cb0c143ba984ad83650097", 483,
               "e29a8b6037769d576b7731480579e1d556193a1b02a69bc990daf0505b4e690c"),
     "G81R2": ("1de482aad87feeff56039cfac241ea41778b9bfd", 477,
