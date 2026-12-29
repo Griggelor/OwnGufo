@@ -1,0 +1,508 @@
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using B=std::byte;
+using Vec=std::vector<B>;
+using U=std::uint32_t;
+constexpr B poison{0xa5};
+struct BadRoute {};
+struct TransferFault {};
+enum class Route {Host, Blind, Split};
+
+// Logical address range. Device payload lives in a separate vector. The
+// untouched poison in the logical span detects accidental CPU writes.
+struct Wire {
+  Vec logical, device;
+  Route route;
+  size_t host, out=0, in=0, zero=0, cpuOut=0, cpuIn=0;
+  bool reject=false;
+  Wire(size_t n, Route r, size_t prefix)
+      : logical(n,poison),device(r==Route::Host?0:n-prefix,poison),
+        route(r),host(r==Route::Host?n:prefix) { assert(host<=n); }
+  size_t at(const void* p) const {
+    return reinterpret_cast<uintptr_t>(p)-reinterpret_cast<uintptr_t>(logical.data());
+  }
+  B* address(const void* p,size_t n, bool isZero=false) {
+    auto i=at(p);
+    assert(i<=logical.size() && n<=logical.size()-i && n);
+    if(i<host) {
+      assert(n<=host-i);
+      if(route==Route::Split && !isZero) throw BadRoute{};
+      return logical.data()+i;
+    }
+    if(route!=Route::Split) throw BadRoute{};
+    return device.data()+i-host;
+  }
+  void send(void* dst,const void* src,size_t n) {
+    auto p=address(dst,n);
+    if(reject) throw TransferFault{};
+    std::memcpy(p,src,n); out+=n;
+  }
+  void receive(void* dst,const void* src,size_t n) {
+    auto p=address(src,n);
+    if(reject) throw TransferFault{};
+    std::memcpy(dst,p,n); in+=n;
+  }
+  void clear(B* p,size_t n) {
+    if(!n) return;
+    if(reject) throw TransferFault{};
+    std::memset(address(p,n,true),0,n); zero+=n;
+  }
+  Vec image() const {
+    assert(std::all_of(logical.begin()+host,logical.end(),[](B x){return x==poison;}));
+    Vec v(logical.begin(),logical.begin()+host);
+    v.insert(v.end(),device.begin(),device.end());
+    return v;
+  }
+};
+static Wire* wire;
+void Cpu(void* dst,const void* src,size_t n) {
+  for(const void* p:{static_cast<const void*>(dst),src}) {
+    auto i=wire->at(p);
+    if(i<wire->logical.size()){
+      if(i>=wire->host || n>wire->host-i) throw BadRoute{};
+      (p==src ? wire->cpuIn:wire->cpuOut)+=n;
+    }
+  }
+  std::memcpy(dst,src,n);
+}
+template<class I> void Zero(I first,I last,B z) {
+  assert(z==B{} && last>=first);
+  if(last!=first) wire->clear(std::to_address(first),last-first);
+}
+void ZeroNano(B* dst,int z,size_t n){assert(z==0);wire->clear(dst,n);}
+namespace gufo::hip {
+struct TransferStream { int Native() const { return 7; } };
+int CopySnapshotToHost(void* d,const void* s,size_t n,int stream){
+  assert(stream==7);wire->send(d,s,n);return 0;
+}
+int CopySnapshotToDevice(void* d,const void* s,size_t n,TransferStream&){
+  wire->receive(d,s,n);return 0;
+}
+}
+namespace hip=gufo::hip;
+namespace cache {
+using Rows=uint64_t;
+struct ComponentId{unsigned value=1;};
+enum class ComponentKind{kPrivateState,kAppendRows};
+struct ComponentDescriptor{
+  size_t state_bytes{};
+  ComponentKind kind=ComponentKind::kPrivateState;
+};
+struct Slot{};
+using Completion=int;
+using Stream=hip::TransferStream;
+}
+cache::Stream stream;
+constexpr cache::ComponentId id{};
+template<class Error,class F> void rejects(F f){
+  try {f();} catch(const Error&){return;}
+  std::abort();
+}
+template<class Adapter,class Slot>
+void capture(Adapter& a, Slot& s, Wire& w, size_t i, size_t n) {
+  wire=&w;
+  a.CapturePrivatePiece(s,id,i,std::span(w.logical).subspan(i,n),stream);
+}
+template<class Adapter,class Slot>
+void load(Adapter& a, Slot& s, Wire& w, size_t i, size_t n) {
+  wire=&w;
+  a.LoadPrivatePiece(s,id,i,std::span(w.logical).subspan(i,n),stream);
+}
+
+namespace q {
+@Q_PART@
+using NgramHistory=U;
+using MtpLengthState=U;
+namespace speculative { template<class=void> struct PromptLookup {using State=U;}; }
+@Q_META@
+@Q_DRAFT@
+using hipEvent_t=int*;
+static bool failWait=false;
+int hipEventSynchronize(int* event){ ++*event;return failWait?1:0; }
+void Check(int rc,const char* =nullptr){if(rc) throw TransferFault{};}
+@D_HEADER@
+size_t width_=2048;
+};
+@D_FUNCTIONS@
+struct Native {
+  U position_=0,blocks_=0,ngram_=23,index_capacity_=8;
+  bool spec_tokens_=false;
+  struct Linear {B* conv_state=nullptr; B* state=nullptr;} linear_[1];
+  B* ple_history_=nullptr;
+  struct Attention {B* index_k=nullptr;} attention_[1];
+  struct Mtp {
+    U blocks=0,position=0;
+    bool residual_valid=false;
+    B *h=nullptr,*target_hidden=nullptr,*index_k=nullptr;
+  } mtp_;
+};
+struct Session {
+  Native native;
+  Native* session_=&native;
+  Dflash2::State d2_;
+  struct Policy{U State(){return 17;}} draft_length_;
+  struct Lookup{U Save(){return 19;}} lookup_;
+  std::vector<float> logits_=std::vector<float>(4,7.5f);
+  unsigned completed=0,kept=0;
+  bool ok=true;
+  bool CompleteLogits(std::string*){++completed;return ok;}
+  U KeptHiddenRows()const{return kept;}
+  std::vector<uint8_t> image;
+  auto ImageIdentity(U)const{return image;}
+};
+struct Boundary {
+  std::vector<float> logits=std::vector<float>(4,8.5f);
+  B* dflash_window=nullptr;
+  U dflash_rows=0,hidden_rows=0;
+};
+struct Position {U valid_rows;};
+struct State:cache::Slot {
+  Session owner;
+  Session* session=&owner;
+  Native& CaptureState(){return owner.native;}
+  Boundary* checkpoint=nullptr;
+  std::array<B,kContinuationMetadataBytes> metadata{};
+  Dflash2::WindowHeader window{};
+  std::mutex jobs_mutex;
+  Coverage coverage[1];
+  bool failed=false,restoring=true;
+  bool IsValid() const{return !failed;}
+  std::vector<Position> expected;
+};
+struct Model {
+  Dflash2 d;
+  Dflash2* dflash_=&d;
+  U compress_ratio=4,indexer_head_dim=128;
+  U HcDim()const{return 8192;}
+  const Model& config()const{return *this;}
+};
+struct Adapter {
+  Model model;
+  Model* model_=&model;
+  ContinuationComponent component;
+  struct Layout {
+    std::vector<ContinuationComponent> components;
+    const auto& Components()const{return components;}
+  } layout_;
+  Adapter(ContinuationPart p,size_t n):component{{n},p,0}{}
+  auto Positions(State& s)const{return s.expected;}
+  const auto& Component(cache::ComponentId)const{return component;}
+  State& As(cache::Slot& s){return static_cast<State&>(s);}
+  template<class F> int Transfer(State&,bool,cache::Stream& t,F fn){fn(t);return 0;}
+  @Q_REGION@
+  @Q_METHODS@
+};
+void pending(State& state,U end){
+  auto& session=*state.session;
+  Metadata metadata{};
+  metadata.target=end;
+  @Q_PENDING@
+}
+} // namespace q
+namespace n {
+@N_CONFIG@
+@N_META@
+struct Session {
+  B* data=nullptr;
+  bool screened=false;
+  bool logits_screened() const{return screened;}
+};
+struct SessionStateAccess {
+  static size_t Position(const Session&){return 41;}
+  static void PrivateOut(const Session& s,const StateComponent&,size_t offset,
+                         size_t n,B* p,hip::TransferStream*){wire->send(p,s.data+offset,n);}
+  static void DeviceOut(const B* src,size_t n,B* p,hip::TransferStream*){wire->send(p,src,n);}
+  static void PrivateIn(Session& s,const StateComponent&,size_t offset,
+                        size_t n,const B* p,hip::TransferStream*){wire->receive(s.data+offset,p,n);}
+};
+struct Boundary {
+  U position=43;
+  float *logits=nullptr,*gdp_state=nullptr,*gdp_conv=nullptr,*h_last=nullptr;
+};
+struct NemoChonkSlot:cache::Slot {
+  Boundary* boundary=nullptr;
+  bool has_logits=true,failed=false,restoring=true;
+  Session value;
+  const Session& session() const{return value;}
+  Session& session(){return value;}
+  bool IsValid()const{return !failed;}
+  std::mutex restore_mutex;
+  q::Coverage coverage[1];
+  StateMeta meta;
+};
+struct Adapter {
+  struct Layout {
+    StateComponent c;
+    U mqa_blocks()const{return 8;}
+    U gdp_blocks()const{return 32;}
+    bool mtp()const{return true;}
+    const StateComponent& Component(cache::ComponentId)const{return c;}
+  } layout_;
+  Adapter(Part p,size_t bytes):layout_{{{bytes},p}}{}
+  struct Access {
+    std::mutex mutex;
+    Access* engine=this;
+    U calls=0;
+    U gdp_ordinal(U)const{return 0;}
+    void FullLogits(Session& s){++calls;s.screened=false;}
+  } access;
+  Access* access_=&access;
+  NemoChonkSlot& AsSlot(cache::Slot& s){return static_cast<NemoChonkSlot&>(s);}
+  void SettleEngine(){}
+  template<class F> int Submit(cache::Stream& t,F fn){fn(&t);return 0;}
+  @N_METHODS@
+};
+} // namespace n
+
+namespace q {
+using P=ContinuationPart;
+constexpr size_t row=4096,header=64,capacity=2048*row,bytes=header+capacity;
+static_assert(sizeof(Dflash2::WindowHeader)==header && Dflash2::WindowBytes(2048)==bytes);
+Vec testWindow(Route r,U first,U end,bool stale=false,bool boundary=false) {
+  Adapter a(P::kDraftWindow,bytes);
+  State s;
+  auto& session=s.owner;
+  session.native.position_=end+stale;
+  auto& d=session.d2_;
+  int waits=0;
+  std::vector<_Float16> ring(2112*2048),restore(2048*2048);
+  std::memset(restore.data(),0x76,capacity);
+  d.ctx=ring.data(); d.restore=restore.data();
+  d.width=2048;d.first=first;d.valid=end;d.stored=&waits;
+  for(size_t i=0;i<ring.size()*2;++i)
+    reinterpret_cast<B*>(ring.data())[i]=B((i*3+i/4096*7+i/32768)%251+1);
+  U count=stale?0:std::min(end-first,2048u);
+  Vec expected(bytes);
+  Dflash2::WindowHeader h;
+  h.end=end;h.rows=count;
+  std::memcpy(expected.data(),&h,header);
+  for(unsigned i=0;i<count;++i)
+    std::memcpy(expected.data()+header+i*row,ring.data()+((end-count+i)%2112)*2048,row);
+  Boundary cp;
+  if(boundary){
+    cp.dflash_rows=count;
+    cp.dflash_window=expected.data()+header;
+    s.checkpoint=&cp;
+    std::memset(ring.data(),0,ring.size()*2);
+  }
+  Wire w(bytes,r,header);
+  // Whole host reference vs split on both sides of the header and ring seam.
+  if(r==Route::Host){
+    wire=&w;
+    a.CapturePrivate(s,id,w.logical,stream);
+  } else {
+    size_t i=0;
+    for(size_t j:{header-1,header+1,header+row-1,header+row+1,bytes-1,bytes}){
+      capture(a,s,w,i,j-i);
+      i=j;
+    }
+  }
+  assert(waits==((!boundary && count)?(r==Route::Host?1:6):0));
+  auto captured=w.image();
+  assert(captured==expected && w.out==count*row && w.zero==capacity-count*row && w.cpuOut==header);
+  s.checkpoint=nullptr;
+  if(r==Route::Host) a.LoadPrivate(s,id,w.logical,stream);
+  else {
+    load(a,s,w,header+1,bytes-header-1);
+    load(a,s,w,0,header-1);
+    assert(!Covered(s.coverage[0],bytes));
+    load(a,s,w,header-1,2);
+  }
+  assert(Covered(s.coverage[0],bytes) && !s.failed && w.in==capacity && w.cpuIn==header);
+  assert(!std::memcmp(&s.window,expected.data(),header));
+  assert(!std::memcmp(restore.data(),expected.data()+header,capacity));
+  pending(s,end+stale);
+  assert(d.pending==count);
+  if(count){
+    assert(d.pending_end==end);
+    auto valid=s.window;
+    s.window.magic^=1;
+    pending(s,end);
+    assert(!d.pending);
+    s.window=valid;s.window.rows=2049;
+    pending(s,end);
+    assert(!d.pending);
+    s.window=valid;
+    pending(s,end+1);
+    assert(!d.pending);
+  }
+  // An invalid wire must not be interpreted as a complete restore.
+  s.coverage[0].clear();
+  w.reject=true;
+  rejects<TransferFault>([&]{ load(a,s,w,0,bytes); });
+  assert(s.failed && Covered(s.coverage[0],bytes));
+  w.reject=false;
+  rejects<std::logic_error>([&]{ load(a,s,w,0,bytes); });
+  return captured;
+}
+void windowGuards(){
+  Adapter a(P::kDraftWindow,bytes);
+  State s;
+  s.owner.native.position_=1;
+  std::vector<_Float16> buf(2112*2048);
+  int waits=0;
+  auto& d=s.owner.d2_;
+  d.ctx=buf.data();d.valid=1;d.width=2048;d.stored=&waits;
+  Wire w(bytes,Route::Split,header);
+  failWait=true;
+  rejects<TransferFault>([&]{capture(a,s,w,0,bytes);});
+  failWait=false;
+  assert(waits==1 && !w.out && !w.cpuOut && !w.zero);
+  Wire blind(bytes,Route::Blind,0);
+  rejects<BadRoute>([&]{capture(a,s,blind,0,header);});
+  rejects<BadRoute>([&]{capture(a,s,blind,header,row);});
+  rejects<BadRoute>([&]{capture(a,s,blind,header+row,1);});
+  // Wrong split at byte 63 collides with the CPU-owned header.
+  Wire early(bytes,Route::Split,header-1);
+  rejects<BadRoute>([&]{capture(a,s,early,header-1,2);});
+  Wire late(bytes,Route::Split,header+1);
+  rejects<BadRoute>([&]{capture(a,s,late,header,1);});
+  wire=&w;
+  rejects<std::invalid_argument>([&]{a.CapturePrivatePiece(s,id,bytes,std::span(w.logical).first(1),stream);});
+  rejects<std::invalid_argument>([&]{a.CapturePrivatePiece(s,id,SIZE_MAX,{},stream);});
+}
+void qHost(){
+  State s;
+  auto& session=s.owner;
+  Adapter a(P::kMetadata,160);
+  session.native.position_=47;
+  session.image.assign(32,0xda);
+  Wire meta(160,Route::Split,160);
+  capture(a,s,meta,0,160);
+  Metadata m{};
+  std::memcpy(&m,meta.logical.data(),sizeof m);
+  assert(m.version==2 && m.target==47 && m.image_bytes==32 && m.image[31]==0xda);
+  load(a,s,meta,0,160);
+  assert(meta.cpuOut==160 && meta.cpuIn==160 && std::ranges::equal(s.metadata,meta.logical));
+  session.image.resize(31);
+  rejects<std::logic_error>([&]{capture(a,s,meta,0,160);});
+  Adapter logits(P::kLogits,16);
+  Wire w(16,Route::Split,16);
+  session.ok=false;
+  rejects<std::runtime_error>([&]{capture(logits,s,w,0,16);});
+  assert(!w.cpuOut);
+  session.ok=true;
+  capture(logits,s,w,0,16);
+  assert(!std::memcmp(w.logical.data(),session.logits_.data(),16));
+  Boundary cp;
+  s.checkpoint=&cp;
+  capture(logits,s,w,0,16);
+  assert(!std::memcmp(w.logical.data(),cp.logits.data(),16));
+  s.checkpoint=nullptr;
+  load(logits,s,w,0,16);
+  assert(session.completed==2 && session.logits_==cp.logits && !w.in && !w.out);
+  Wire wrong(16,Route::Blind,0);
+  rejects<BadRoute>([&]{capture(logits,s,wrong,0,16);});
+}
+void qDevice(){
+  for(auto p:{P::kConvolution,P::kRecurrent,P::kPleHistory,P::kKeptHidden,
+              P::kDraftResidual,P::kRawKeys,P::kDraftRawKeys}){
+    for(bool valid:{false,true}){
+      bool keys=p==P::kRawKeys || p==P::kDraftRawKeys;
+      size_t n=keys?1536:p==P::kKeptHidden?65536:32768;
+      size_t used=keys?(valid?1024:0):p==P::kKeptHidden?(valid?32768:0):
+                  p==P::kDraftResidual && !valid?0:n;
+      State s;
+      Adapter a(p,n);
+      auto& v=s.owner.native;
+      Vec data(keys?4096:n,B{0x52});
+      v.linear_[0].conv_state=v.linear_[0].state=v.ple_history_=data.data();
+      v.mtp_.h=v.mtp_.target_hidden=v.mtp_.index_k=v.attention_[0].index_k=data.data();
+      v.mtp_.residual_valid=valid;
+      s.owner.kept=valid;
+      if(keys){
+        auto draft=p==P::kDraftRawKeys;
+        a.layout_.components={{{0},draft?P::kDraftKey:P::kTokens,0},
+                              {{0},draft?P::kDraftPooledKeys:P::kPooledKeys,0}};
+        s.expected={{valid?6u:4u},{1}};
+        std::fill(data.begin(),data.begin()+2048,B{0x18});
+      }
+      Wire w(n,Route::Split,0), ref(n,Route::Host,0);
+      capture(a,s,ref,0,n);
+      capture(a,s,w,0,n-1);capture(a,s,w,n-1,1);
+      Vec expected(n);
+      std::fill_n(expected.begin(),used,B{0x52});
+      assert(w.image()==expected && ref.image()==expected && w.out==used && w.zero==n-used);
+      std::fill(data.begin(),data.end(),poison);
+      load(a,s,w,0,n);
+      assert(w.in==(keys?used:n));
+      if(keys) {
+        Vec target(data.size(),poison);
+        std::fill_n(target.begin()+2048,used,B{0x52});
+        assert(data==target);
+      } else assert(data==expected);
+    }
+  }
+}
+} // namespace q
+namespace n {
+void testNano(){
+  NemoChonkSlot slot;
+  Adapter a(Part::kMeta,64);
+  Wire meta(64,Route::Split,64);
+  capture(a,slot,meta,0,63);capture(a,slot,meta,63,1);
+  load(a,slot,meta,0,64);
+  assert(meta.cpuOut==64 && meta.cpuIn==64 && slot.meta.position==41 &&
+         slot.meta.mqa_blocks==8 && slot.meta.gdp_blocks==32 && slot.meta.mtp==1);
+  Wire wrong(64,Route::Blind,0);
+  rejects<BadRoute>([&]{capture(a,slot,wrong,0,64);});
+  for(auto p:{Part::kGdpState,Part::kGdpConv,Part::kMtpHidden,Part::kLogits}){
+    auto n=p==Part::kGdpState?kGdpStateBytes:p==Part::kGdpConv?kGdpConvBytes:
+           p==Part::kMtpHidden?kHiddenBytes:kLogitsBytes;
+    for(int mode=0;mode<(p==Part::kLogits?3:2);++mode){
+      NemoChonkSlot s;
+      Adapter op(p,n);
+      Vec data(n,B{0x42});
+      std::vector<float> alternate(n/4);
+      std::memset(alternate.data(),0x29,n);
+      Boundary b;
+      b.logits=b.gdp_state=b.gdp_conv=b.h_last=alternate.data();
+      s.boundary=mode==1?&b:nullptr;
+      s.value.data=data.data();
+      s.value.screened=true;
+      s.has_logits=mode!=2;
+      Wire w(n,Route::Split,0),ref(n,Route::Host,0);
+      capture(op,s,w,0,13);capture(op,s,w,13,n-13);
+      capture(op,s,ref,0,n);
+      Vec expected(n,mode==0?B{0x42}:mode==1?B{0x29}:B{});
+      assert(w.image()==expected && ref.image()==expected);
+      assert(op.access.calls==(p==Part::kLogits && !mode?1u:0u));
+      assert(w.out==(mode==2?0:n) && w.zero==(mode==2?n:0) && !w.cpuOut);
+      s.boundary=nullptr;
+      std::fill(data.begin(),data.end(),poison);
+      load(op,s,w,0,n);
+      assert(data==expected && w.in==n && q::Covered(s.coverage[0],n));
+      s.coverage[0].clear();w.reject=true;
+      rejects<TransferFault>([&]{load(op,s,w,0,n);});
+      assert(s.failed && s.coverage[0].empty());
+      rejects<std::logic_error>([&]{load(op,s,w,0,n);});
+    }
+  }
+}
+} // namespace n
+int main(){
+  struct Case {U first,end;bool stale=false,boundary=false;};
+  for(auto c:{Case{0,0},Case{0,1},Case{0,2047},Case{0,2048},Case{0,2049},
+              Case{0,2112},Case{0,2113},Case{2111,2114},Case{2111,2114,true},
+              Case{2111,2114,false,true},Case{0,123644}}){
+    auto ref=q::testWindow(Route::Host,c.first,c.end,c.stale,c.boundary);
+    auto split=q::testWindow(Route::Split,c.first,c.end,c.stale,c.boundary);
+    assert(ref==split);
+  }
+  q::windowGuards();
+  q::qHost();
+  q::qDevice();
+  n::testNano();
+  std::puts("PASS private: windows=11 x2 qwen_device=14 nano_device=9 metadata=2");
+}

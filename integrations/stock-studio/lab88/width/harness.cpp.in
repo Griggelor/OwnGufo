@@ -1,0 +1,208 @@
+#ifdef CRUCIBLE_CASE
+#include "verify_plan.h"
+#endif
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <stdexcept>
+#include <vector>
+
+namespace qwen4exp {
+INSERT_table
+INSERT_policy
+
+namespace sampling {using TokenId = int;}
+struct Dflash2 {
+INSERT_limits
+  struct Request {
+    int n = 7, anchor = 42, pos = 0;
+    bool sampled = false;
+    int tokens[7]{1,2,3,4,5,6,7}, ids[7][16]{}, mass[7][16]{};
+    float confidence[7]{}, top[7]{};
+  };
+  struct { int h_in[2*kMaxSessions]; } D;
+  int body = 0, head = 0;
+  void propose(Request& r) {
+    constexpr int B=kBlock, S=kMaxSessions;
+    std::array<Request,1> req{r};
+INSERT_draft
+    body = rows;
+    head = hrows;
+    r = req[0];
+  }
+};
+struct MtpProposal {
+  int ids[16], size, token;
+  float probabilities[16], probability;
+};
+struct Sampler {void Accept(int) {}};
+struct PendingDecode {
+  bool d2_proposed{}, sampled{}, speculative{};
+  int d2_drafts{};
+  std::size_t lookup_cap{}, width{};
+  float d2_top[7]{};
+  std::vector<int> chain{42};
+  std::vector<MtpProposal> proposals;
+  Sampler sampler;
+  Sampler* draft_sampler = &sampler;
+};
+struct Session {
+  struct Control { int placeholder; };
+  int control_{}, eos=-1;
+  Session* model_ = this;
+  bool IsStopToken(int token) const {return token == eos;}
+  // Controlled substitute: an available exact copy fills remaining slots.
+  void AppendLookup(PendingDecode& p, bool) { p.chain.resize(p.lookup_cap,99); }
+  void D2Append(PendingDecode&, const Dflash2::Request&, int, bool);
+  struct { int data, type; } embd{};
+  auto token_embd() {return embd;}
+};
+INSERT_append
+
+struct Transfer {
+  int control_host_{}, stream_{}, tokens_host_{}, hipMemcpyHostToDevice{}, error_msg{};
+  struct {int tokens=1, res=0;} s_;
+  struct {int hidden_size=2048, hc_count=0;} c;
+  int bytes{}, embedded{};
+  bool Check(bool ok, const char*, int) {return ok;}
+  int SmallType(int n) {return n;}
+  bool hipMemcpyAsync(int dst, int, std::size_t size, int, int) {
+    if (dst==s_.tokens) bytes=size;
+    return true;
+  }
+  void EmbedTokens(int,int,int,int,int count,int,int,int) { embedded=count; }
+  bool body(Session& session, unsigned n) {
+    auto* model_=&session;
+INSERT_upload
+    return true;
+  }
+};
+
+unsigned target(Dflash2::Request r, int width, int eos=-1, int copy=0) {
+  PendingDecode pending;
+  pending.sampled=r.sampled;
+  pending.lookup_cap=copy;
+  Session s;
+  s.eos=eos;
+  s.D2Append(pending,r,width,true);
+  Transfer t;
+  assert(t.body(s,pending.chain.size()));
+  assert(t.bytes==4*t.embedded);
+  assert(pending.speculative==(t.embedded>1));
+  assert(pending.proposals.size()==(r.sampled ? pending.d2_drafts : 0));
+  return t.embedded;
+}
+void test_routes() {
+  for (int limit : {1,2,3,4,5,6,7,15}) {
+    Dflash2::Request r;
+    r.n=limit;
+    Dflash2 d;
+    d.propose(r);
+    assert(d.body==8 && d.head==std::min(7,limit) && r.n==d.head);
+    for (bool sampled : {false,true}) {
+      r.sampled=sampled;
+      for (int w=0;w<=r.n;++w)
+        assert(target(r,w)==1+w);
+    }
+  }
+  Dflash2::Request r;
+  Dflash2 d;
+  d.propose(r);
+  assert(d.body==8 && d.head==7);
+  assert(target(r,3)==4 && target(r,7)==8);
+  assert(target(r,3,2)==3 && target(r,7,2)==3);
+  assert(target(r,3,-1,8)==8 && target(r,7,-1,8)==8);
+  r.n=0;
+  Dflash2 empty;
+  empty.propose(r);
+  assert(!empty.body && !empty.head);
+}
+void run() {
+  test_routes();
+  const Dflash2Costs costs(kDflash2Policy);
+  assert(costs.long_run_rate());
+  const Dflash2Rate rate(costs);
+  Dflash2Calibration learned(kDflash2Policy,true);
+  float q[7]={0.35f,0.96f,0.995f,0.999f,0.999f,0.999f,0.999f};
+  auto choose = [&](bool look) {
+    return ChooseDflash2SessionWidth(q,7,learned,costs,rate,123644,look);
+  };
+  assert(choose(false)==3 && choose(true)==6);
+  for(int j=0;j<4;++j) learned.Observe(q[0],false);
+  assert(choose(false)==0);
+#ifdef CRUCIBLE_CASE
+  namespace cg = crucible::muse_glimmer;
+  static_assert(cg::kMaxSpecDrafts==15 && Dflash2::kMaxDraft==7);
+  cg::MuseDraftCosts prices{};
+  // Counterfactual: substitute Gufo's model table for measured pass times.
+  for (int cap=1;cap<=7;++cap)
+    prices.Observe(cap,(costs.Draft(1)+costs.Verify(1+cap,123644))/1000.);
+  for (int limit=1;limit<=7;++limit) {
+    int narrow=0, total=0;
+    for(int mask=0;mask<(limit+1)*(limit+1)*(limit+1)*(limit+1);++mask) {
+      auto digits=mask;
+      cg::MuseDraftHistory history{};
+      for(int i=0;i<4;i++) {
+        history.Observe(digits%(limit+1),0);
+        digits/=limit+1;
+      }
+      cg::MuseDraftWidth plan{};
+      plan.Include(history,limit);
+      int cap=plan.Cap(prices);
+      assert(cap==limit || (limit>3 && cap==3));
+      narrow+=cap<limit;
+      ++total;
+    }
+    constexpr int expected[]={0,0,0,0,0,262,495,843};
+    assert(narrow==expected[limit]);
+    std::fprintf(stderr,"Crucible original: limit=%d narrow=%d/%d\n",limit,narrow,total);
+  }
+  cg::MuseDraftHistory h{};
+  auto cap = [&]{
+    cg::MuseDraftWidth w{};
+    w.Include(h,7);
+    return w.Cap(prices);
+  };
+  for(int i=0;i<4;++i) {
+    assert(cap()==7);
+    h.Observe(0,0);
+  }
+  Dflash2::Request synthetic;
+  for (float& x:synthetic.top) x=0.999f;
+  Dflash2Calibration greedy(kDflash2Policy,false);
+  auto original = ChooseDflash2SessionWidth(synthetic.top,7,greedy,costs,rate,123644,true);
+  assert(original==7 && target(synthetic,original)==8);
+  assert(target(synthetic,std::min(original,cap()))==4);
+  assert(target(synthetic,std::min(original,cap()),2)==target(synthetic,original,2));
+  for(int i=0;i<8;++i) {
+    assert(cap()==3);
+    h.Observe(0,3);
+  }
+  assert(cap()==7);
+  h.Observe(6,0);
+  assert(h.samples==1 && cap()==7);
+#endif
+  for (bool sampled : {false,true}) {
+    const Dflash2Calibration cal(kDflash2Policy,sampled);
+    for (unsigned ctx : {0,8192,123644,262144,262145}) {
+      for (int mask=0; mask<2187; ++mask) {
+        Dflash2::Request r;
+        r.sampled=sampled;
+        int k=mask;
+        for (auto& p:r.top) {
+          p=std::array<float,3>{0.05f,0.65f,0.999f}[k%3];
+          k/=3;
+        }
+        int width=ChooseDflash2SessionWidth(r.top,7,cal,costs,rate,ctx,!sampled);
+        int early=ChooseDflash2SessionWidth(r.top,3,cal,costs,rate,ctx,!sampled);
+        assert(target(r,width)==1+width);
+        assert(target(r,std::min(width,3))==1+std::min(width,3));
+        std::printf("%d %u %d %d %d\n",sampled,ctx,mask,width,early);
+      }
+    }
+  }
+}
+} // namespace qwen4exp
+int main(){qwen4exp::run();}
