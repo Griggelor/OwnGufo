@@ -26,7 +26,7 @@ from adapter_config import (EFFORTS, engine_home, identity, memory_options,
                             request_settings, safe_build, queue_policy, verify_version, FIXED_LABEL, EngineMismatch)
 from memory_watch import monitor
 from policy67 import configure
-from adapter_config import ADAPTER_REVISION, PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, NATIVE80, NATIVE81, CAPACITY
+from adapter_config import ADAPTER_REVISION, PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, NATIVE80, NATIVE81, NATIVE82, CAPACITY
 from budget67 import plan67, require67
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
@@ -46,6 +46,7 @@ HELP = f"""Gufo Studio adapter {ADAPTER_REVISION} for Nano, Flash-Next and Qwen4
 --parallel N                 one session
 --api-key-file FILE          Studio bearer key
 --mmproj FILE                BF16 vision projector
+--no-mmproj-auto             Nano Studio text only unless --mmproj is explicit
 --mtp-model FILE             Q8_0 MTP head (automatic by default)
 --dflash-model FILE          DFlash2 Q4_K_M for supported Qwen profiles
 --spec-default               select the native Gufo draft profile
@@ -54,7 +55,7 @@ HELP = f"""Gufo Studio adapter {ADAPTER_REVISION} for Nano, Flash-Next and Qwen4
 --reasoning-effort LEVEL     none, minimal, low, medium, high, xhigh or max
 --reasoning-budget N         default thinking token budget, -1 unlimited
 --gufo-native-loading        explicitly delegate llama.cpp loading policies to Gufo
---nano-trace                 log Nano draft counters in G81 Studio for offline diagnosis
+--nano-trace                 log Nano draft counters in G82 Studio for offline diagnosis
 --nano-queues auto|inherit|3  default engine policy, 3 only for stock 0.45 Nano MTP diagnosis
 --memory-plan                validate local components and print estimates without starting Gufo
 --cache-ram-mib N            checkpoint cap in MiB, 0 disables RAM checkpoints
@@ -72,7 +73,7 @@ VERSION = f"version: Gufo Studio {ADAPTER_REVISION}, MTP, DFlash2 and vision"
 
 
 def note(message):
-    sys.stderr.write("G81 " + message + "\n")
+    sys.stderr.write("G82 " + message + "\n")
     sys.stderr.flush()
 
 
@@ -190,7 +191,26 @@ def tool_subset(available, visible):
     return False
 
 
-def translate(path, raw, defaults=None, budget=None, report=None, *, _wire=False):
+class VisionDisabled(ValueError):
+    pass
+
+
+def has_image(items):
+    # Inspect only content parts, never tool schemas, arguments or literal text.
+    if not isinstance(items, list):
+        return False
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") in ("image_url", "input_image", "image"):
+            return True
+        content = item.get("content")
+        if isinstance(content, list) and has_image(content):
+            return True
+    return False
+
+
+def translate(path, raw, defaults=None, budget=None, report=None, *, _wire=False, vision=True):
     """Keep arguments, tool names, call ids, reasoning, images and sampling intact."""
     responses = path in ("/v1/responses", "/v1/responses/input_tokens")
     if not responses and path not in (CHAT, COUNT, "/apply-template"):
@@ -213,6 +233,8 @@ def translate(path, raw, defaults=None, budget=None, report=None, *, _wire=False
                               parse_float=finite_number, parse_constant=finite_number)
     if not isinstance(original, dict):
         raise ValueError("Request body must be an object")
+    if not vision and has_image(original.get("input" if responses else "messages")):
+        raise VisionDisabled
     payload = original.copy()
 
     def translated():
@@ -448,10 +470,12 @@ def ready(service):
         return False
     rows = models.get("data") if isinstance(models, dict) else None
 
+    vision = getattr(service.args, "vision", True)
+
     def matches(row):
         arch = row.get("architecture") if isinstance(row, dict) else None
         inputs = arch.get("input_modalities") if isinstance(arch, dict) else None
-        return (isinstance(inputs, list) and "text" in inputs and "image" in inputs
+        return (isinstance(inputs, list) and "text" in inputs and ("image" in inputs) == vision
                 and row.get("id") == service.args.alias and row.get("context_length") == service.args.ctx_size)
 
     if not isinstance(rows, list) or not any(map(matches, rows)):
@@ -465,7 +489,7 @@ def ready(service):
     if not (isinstance(settings, dict) and settings.get("n_ctx") == service.args.ctx_size
             and type(props.get("total_slots")) is int and props["total_slots"] == 1
             and props.get("model_alias", None if pinned71 else service.args.alias) == service.args.alias
-            and isinstance(props.get("modalities"), dict) and props["modalities"].get("vision") is True):
+            and isinstance(props.get("modalities"), dict) and props["modalities"].get("vision") is vision):
         if pinned71:
             raise EngineMismatch("Unexpected /props. Check alias, context, single session and projector.")
         return False
@@ -484,7 +508,7 @@ def ready(service):
     service.sampling = sampling if isinstance(sampling, dict) else {}
     version = safe_build(props)
     match = verify_version(getattr(service.args, "engine_label", "external"), version)
-    note(f"event=engine_contract version={version} slots=1 context={service.args.ctx_size} vision=1 release_match={match}")
+    note(f"event=engine_contract version={version} slots=1 context={service.args.ctx_size} vision={int(vision)} release_match={match}")
     return True
 
 
@@ -712,7 +736,7 @@ def native_count85(server, original, client):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG81R5"
+    server_version = "GufoStudioG82"
     protocol_version = "HTTP/1.1"
     pair = None
     probed = False
@@ -857,7 +881,9 @@ class Handler(BaseHTTPRequestHandler):
                 payload = translate(path, raw, service.args.chat_template_kwargs,
                                     service.args.reasoning_budget,
                                     (lambda body: note(request_settings(body, service.sampling))) if path == CHAT else None,
-                                    _wire=True)
+                                    _wire=True, vision=getattr(service.args, "vision", True))
+            except VisionDisabled:
+                return self.fail(400, "vision_disabled", "Nano is in text-only mode. Enable vision to send images.")
             except (ValueError, TypeError, RecursionError):
                 return self.fail(400, "unsupported_request", "Check reasoning, duplicate fields, tool catalogues, bias or continuation.")
             del raw
@@ -1005,6 +1031,18 @@ class StudioServer(ThreadingHTTPServer):
         super().__init__((HOST, args.port), Handler)
 
 
+def guard_error82(watch, fallback):
+    # Keep a child that exited on its own distinct from a requested stop.
+    # Never include arbitrary exception text, process names or paths.
+    message = {"ram": "Free RAM dropped below 8192 MiB. Free host memory before reloading.",
+               "commit": "Available commit dropped below 8192 MiB. Free host memory before reloading.",
+               "shared": "Gufo shared GPU memory reached the 4096 MiB stop threshold."}
+    reason = getattr(watch, "stop_reason", None)
+    if isinstance(reason, str) and reason in message:
+        return EngineMismatch("Windows memory guard stopped this engine. " + message[reason])
+    return EngineMismatch(fallback)
+
+
 def wait_guarded(proc, watch, *, field=False):
     stopping = threading.Event()
     requested = False
@@ -1019,7 +1057,7 @@ def wait_guarded(proc, watch, *, field=False):
     # Exit the Job context even if the sampler's first termination request failed.
     while proc.poll() is None:
         if watch.unhealthy():
-            raise EngineMismatch("Windows memory guard unavailable or tripped. Closing child job.")
+            raise guard_error82(watch, "Windows memory guard unavailable or tripped. Closing child job.")
         if stopping.is_set():
             if not requested or proc.poll() is not None:
                 return 1
@@ -1040,7 +1078,7 @@ def check_loaded_hip(proc, home, *, field):
         time.sleep(.05)
     note(f"event=hip_module status={module['status']} sha256={module['sha256']}")
     if module["status"] in ("mismatch", "multiple"):
-        raise EngineMismatch("Unexpected HIP runtime loaded. Restore the complete G81 package.")
+        raise EngineMismatch("Unexpected HIP runtime loaded. Restore the complete G82 package.")
     if field and (module["status"] != "verified" or not module["match"]):
         raise EngineMismatch("Unable to confirm the loaded HIP runtime before the field test.")
 
@@ -1059,19 +1097,20 @@ def run_studio(args, key, build, env, home):
                 deadline = time.monotonic() + 360
                 while proc.poll() is None:
                     if watch.unhealthy():
-                        raise EngineMismatch("Windows memory guard failed while loading.")
+                        raise guard_error82(watch, "Windows memory guard failed while loading.")
                     try:
                         if ready(server):
                             if args.strict_vram and not watch.verified.wait(timeout=4):
                                 raise EngineMismatch("Missing live Windows memory counters at readiness.")
                             if not watch.admits():
-                                raise EngineMismatch("Windows memory guard stopped this engine.")
+                                raise guard_error82(watch, "Windows memory guard stopped this engine.")
                             cpu_report(proc, "load", load_start)
-                            if args.engine_label in (NATIVE79, NATIVE80, NATIVE81) and os.name == "nt":
+                            if args.engine_label in (NATIVE79, NATIVE80, NATIVE81, NATIVE82) and os.name == "nt":
                                 check_loaded_hip(proc, home, field=os.environ.get("OWNGUFO_FIELD_TEST") == "1")
                             watch.phase("ready")
                             server.live.set()
-                            note(f"ready context={args.ctx_size} session=1 vision=on draft={args.draft_mode}")
+                            note(f"ready context={args.ctx_size} session=1 "
+                                 f"vision={'on' if getattr(args, 'vision', True) else 'off'} draft={args.draft_mode}")
                             result = wait_guarded(proc, watch, field=os.environ.get("OWNGUFO_FIELD_TEST") == "1")
                             break
                     except (OSError, http.client.HTTPException, ValueError, AttributeError):
@@ -1109,7 +1148,9 @@ def main(argv, home, direct=False):
     args = parse(argv + (["--direct"] if direct else []), require_model=True)
     if not args.model:
         raise ValueError("Select the first supported GGUF split.")
-    parts = resolve(args.model, args.mtp_model, args.mmproj, args.dflash_model, studio=not args.direct)
+    parts = resolve(args.model, args.mtp_model, args.mmproj, args.dflash_model,
+                    studio=not args.direct, no_mmproj_auto=args.no_mmproj_auto)
+    args.vision = parts.mmproj is not None
     if parts.projector_replaced:
         note("Studio supplied mmproj-F16.gguf. Using the matching local mmproj-BF16.gguf.")
     if args.memory_plan:
@@ -1118,7 +1159,7 @@ def main(argv, home, direct=False):
         return 0
     if parts.profile.name == "gufo-flash-next":
         raise ValueError("Flash Next paused after G64 Windows system freeze. Use --memory-plan without GPU.")
-    note("projector=local attention=BF16")
+    note("projector=local attention=BF16" if args.vision else "projector=off attention=BF16")
     args.alias = args.alias or parts.profile.name
     args.draft_mode = parts.mode
     exe = home / "gufo.exe"
@@ -1134,12 +1175,21 @@ def main(argv, home, direct=False):
     if args.memory_guard:
         note("event=memory_guard ram_floor_mib=8192 commit_floor_mib=8192 shared_stop_mib=4096")
     args.prepared_ids = label == "OwnGufo-G64"
-    extra = configure(args, parts, label, note) + memory_options(args, parts)
-    if args.nano_trace and (label != NATIVE81 or parts.profile.name != "gufo-nano" or
+    extra = configure(args, parts, label, note)
+    if args.nano_trace and (label not in (NATIVE81, NATIVE82) or parts.profile.name != "gufo-nano" or
                             parts.mode != "mtp" or not args.strict_vram):
-        raise ValueError("--nano-trace requires G81 Studio Nano MTP with StrictVRAM")
-    note(plan67(args, parts))
-    require67(args, parts, note)
+        raise ValueError("--nano-trace requires G82 Studio Nano MTP with StrictVRAM")
+    if label == NATIVE82 and args.strict_vram and parts.profile.name == "gufo-nano":
+        # A blocked preflight must still print the effective plan for Studio
+        # and --memory-check. Keep the historical event order elsewhere.
+        try:
+            require67(args, parts, note)
+        finally:
+            note(plan67(args, parts))
+    else:
+        note(plan67(args, parts))
+        require67(args, parts, note)
+    extra += memory_options(args, parts)
     if args.memory_check:
         return 0
     if args.direct:
@@ -1152,14 +1202,16 @@ def main(argv, home, direct=False):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("LLAMA_", "GUFO_", "OWNGUFO_"))}
     if args.strict_vram:
         env["OWNGUFO_STRICT_VRAM"] = "1"
+        if label == NATIVE82 and parts.profile.name == "gufo-nano":
+            env["OWNGUFO_NANO_CACHE82"] = str(args.cache_ram_mib)
         if args.nano_trace:
             env["OWNGUFO_TRACE73"] = "1"
             note("event=nano_trace81 scope=log counters=1")
-        elif label in (NATIVE80, NATIVE81) and not args.direct and os.environ.get("OWNGUFO_FIELD_TEST") == "1":
+        elif label in (NATIVE80, NATIVE81, NATIVE82) and not args.direct and os.environ.get("OWNGUFO_FIELD_TEST") == "1":
             env["OWNGUFO_TRACE73"] = "1"
             # The field launcher sanitizes the environment. The normal
             # Studio path never inherits a reference mode from the shell.
-            host_base = label == NATIVE81 and os.environ.get("OWNGUFO_HOST_CONTROL81") == "original"
+            host_base = label in (NATIVE81, NATIVE82) and os.environ.get("OWNGUFO_HOST_CONTROL81") == "original"
             if host_base and (os.environ.get("OWNGUFO_FILTER_CONTROL80") == "single" or
                               os.environ.get("OWNGUFO_Q8_CONTROL80") == "original"):
                 raise ValueError("Host trial cannot change the filter or Q8 path")
@@ -1171,7 +1223,7 @@ def main(argv, home, direct=False):
                 env["OWNGUFO_Q8_BASE80"] = "1"
     note(queue_policy(label, parts.profile.name, parts.mode, args.nano_queues, env))
     if label == "Gufo-v0.45.0" and parts.profile.name == "gufo-nano" and args.nano_queues == "auto":
-        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G81 engine or 0.44.0.")
+        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G82 engine or 0.44.0.")
     def build(port):
         cmd = command(exe, parts, port, args.alias, args.ctx_size)
         if label in ("Gufo-v0.45.0", FIXED_LABEL, *PINNED):
@@ -1184,7 +1236,7 @@ def main(argv, home, direct=False):
     note(f"event=adapter_capabilities count={'prepared' if args.prepared_ids else 'stock'} "
          f"native_g64={int(args.prepared_ids)} memory_watch={int(os.name=='nt')}")
     note(f"engine={label} sha256={digest[:16]} profile={parts.profile.name} native scheduler/KV/template, "
-         f"draft={parts.mode}, vision=on, context={args.ctx_size}")
+         f"draft={parts.mode}, vision={'on' if args.vision else 'off'}, context={args.ctx_size}")
     if args.direct:
         note(f"Native local provider http://127.0.0.1:{args.port}/v1 (no authentication)")
         with child(build(args.port), env, home) as proc, monitor(proc, note, strict=args.strict_vram, guard=args.memory_guard) as watch:

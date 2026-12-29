@@ -15,10 +15,12 @@ CONTEXT = int(flag("--context"))
 assert flag("--host") == "127.0.0.1" and flag("--sessions") == "1"
 assert not {"--mmap", "--no-mmap", "-ngl", "--gufo-native-loading", "--nano-queues"}.intersection(sys.argv)
 assert not {"--spec-default", "--chat-template-kwargs", "--spec-type"}.intersection(sys.argv)
-assert sys.argv.count("--speculative") == sys.argv.count("--mmproj") == 1
+VISION = ALIAS != "test-text"
+assert "--no-mmproj-auto" not in sys.argv
+assert sys.argv.count("--speculative") == 1 and sys.argv.count("--mmproj") == int(VISION)
 assert sys.argv.count("--mtp-model") + sys.argv.count("--dflash-model") == 1
 mode = flag("--speculative")
-assert mode in ("mtp", "dflash2") and flag("--mmproj").endswith("mmproj-BF16.gguf")
+assert mode in ("mtp", "dflash2") and (not VISION or flag("--mmproj").endswith("mmproj-BF16.gguf"))
 assert flag("--mtp-model" if mode == "mtp" else "--dflash-model")
 assert ("Qwen" in flag("--model")) == (mode == "dflash2")
 assert "LLAMA_API_KEY" not in __import__("os").environ
@@ -46,9 +48,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"status": "ready", "model": ALIAS})
         if self.path == "/v1/models":
             return self.send({"data": [{"id": ALIAS, "context_length": CONTEXT,
-                                        "architecture": {"input_modalities": ["text", "image"]}}]})
+                                        "architecture": {"input_modalities": ["text", "image"] if VISION else ["text"]}}]})
         if self.path == "/props":
-            return self.send({"total_slots": 1, "model_alias": ALIAS, "default_generation_settings": {"n_ctx": CONTEXT}, "modalities": {"vision": True}})
+            return self.send({"total_slots": 1, "model_alias": ALIAS, "default_generation_settings": {"n_ctx": CONTEXT}, "modalities": {"vision": VISION}})
         self.send({}, 404)
 
     def do_POST(self):

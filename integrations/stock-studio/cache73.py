@@ -1,4 +1,4 @@
-"""Read-only cache evidence from the three serial G73–G81 long-test requests.
+"""Read-only cache evidence from the three serial G73–G82 long-test requests.
 
 The 130k prefix is a positional reference, not a byte-equality claim about
 re-rendered templates. A candidate boundary need not be decodable.
@@ -9,6 +9,51 @@ from long73 import CONTEXT, LIMIT, STEPS, TARGET, BOUNDARY_TARGET
 
 def _count(n):
     return type(n) is int and 0 <= n < 2**64
+
+
+def budget_key82(run):
+    """Match the selected tier to the CLI, host admission and actual backing limit."""
+    plan = run.get("cache_budget82")
+    capacity = run.get("capacity_plan")
+    if not isinstance(plan, dict) or not isinstance(capacity, dict):
+        return None
+    mib = 1 << 20
+    keys = ("requested_mib", "selected_mib", "floor_mib", "startup_mib", "working_mib",
+            "plan_bytes", "checkpoint_bytes", "admission_bytes", "host_bytes",
+            "capacity_bytes", "disk_capacity_bytes", "disk_backing_bytes")
+    if not all(_count(plan.get(k)) for k in keys) or not _count(capacity.get("host_bytes")):
+        return None
+    requested, selected = plan["requested_mib"], plan["selected_mib"]
+    cap = selected * mib
+    too_small = 0 < requested < 44
+    reason = "too_small" if too_small else "pressure" if selected < requested else "requested"
+    if (requested > 2048 or (too_small and selected != 0)
+            or selected not in {min(requested, tier) for tier in (0, 512, 1024, 2048)}
+            or plan["floor_mib"] < 8192 or plan["startup_mib"] != 512 or plan["working_mib"] != 3072
+            or plan.get("reason") != reason or plan["disk_capacity_bytes"] or plan["disk_backing_bytes"]
+            or plan.get("ram_cache") != ("on" if cap else "off")
+            or plan["plan_bytes"] != cap or plan["checkpoint_bytes"] != cap
+            or plan["admission_bytes"] != max(1024 * mib, cap)
+            or plan["host_bytes"] != capacity["host_bytes"] + plan["admission_bytes"]):
+        return None
+    # Disabled checkpoints need no backing allocation.
+    actual = plan.get("budget_bytes")
+    if not cap:
+        if "budget_bytes" in plan or "margin_mib" in plan:
+            return None
+        actual = 0
+    elif (not _count(actual) or not 0 < actual <= cap or not _count(plan.get("margin_mib"))
+          or plan["margin_mib"] != 512):
+        return None
+    if plan["capacity_bytes"] != actual:
+        return None
+    return requested, plan["floor_mib"], cap, actual
+
+
+def restoration_key(run):
+    """After work_observed, compare every turn, including equivalent totals in a different order."""
+    return tuple((r["cache_reuse"], r["cached_tokens"], r["prefill_tokens"], r["cache_restore_bytes"],
+                  r["generated_tokens"]) for r in run["requests"])
 
 
 def _time(n):
@@ -130,7 +175,7 @@ def summarize(report):
         return out
     test = report["long_test"]
     if test.get("boundary79") is True:
-        if report.get("generation") not in (79, 80, 81) or test.get("multimodal") or test.get("switch_test"):
+        if report.get("generation") not in (79, 80, 81, 82) or test.get("multimodal") or test.get("switch_test"):
             return out
         target = BOUNDARY_TARGET
     else:
@@ -138,7 +183,7 @@ def summarize(report):
     rows, turns = report.get("requests"), test.get("turns")
     if not all(isinstance(items, list) and len(items) == len(STEPS) for items in (rows, turns)):
         return out
-    if (type(report.get("generation")) is not int or report["generation"] not in (73, 79, 80, 81)
+    if (type(report.get("generation")) is not int or report["generation"] not in (73, 79, 80, 81, 82)
             or test.get("target") != target
             or test.get("answers_verified") != 3):
         return out
@@ -208,7 +253,7 @@ def summarize_switch(report):
     if ("generation" not in report or any(k not in test for k in
             ("fixture", "switch_test", "target", "answers_verified"))):
         return out
-    if (type(report["generation"]) is not int or report["generation"] not in (73, 79, 80, 81)
+    if (type(report["generation"]) is not int or report["generation"] not in (73, 79, 80, 81, 82)
             or test["fixture"] != 3 or test["switch_test"] is not True
             or test.get("multimodal", False) is not False or test["target"] != TARGET
             or not _count(test["answers_verified"]) or test["answers_verified"] > 3):

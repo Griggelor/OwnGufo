@@ -1,4 +1,4 @@
-"""Local comparison of consecutive Nano G81 probes (G80 archives separately). Never starts a process."""
+"""Local comparison of consecutive Nano G82 probes (G80 and G81 archives separately). Never starts a process."""
 import ctypes as c
 import hashlib
 import json
@@ -12,8 +12,8 @@ import time
 
 import compare71 as fixture
 
-PATTERN = re.compile(r"Nano-G81-(6001|131k)-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
-ARCHIVE = re.compile(PATTERN.pattern.replace("G81-", "G80-"))
+PATTERN = re.compile(r"Nano-G82-(6001|131k)-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
+
 ADAPTER = Path(__file__).resolve().parents[1]
 CAPS = (8192, 131072)
 SCHEMES = {"381b4222-f694-41f0-9685-ff5bb260df2e": "balanced",
@@ -78,7 +78,7 @@ class Journal:
         self.stage("load")
 
     def stage(self, stage):
-        replace_report(self.path, dict(verdict="incomplete", generation=81, reasons=["interrupted_or_running"],
+        replace_report(self.path, dict(verdict="incomplete", generation=82, reasons=["interrupted_or_running"],
                                        requested_context=self.context, run_info=self.info, last_stage=stage))
 
     def finish(self, report, *, series_scheme=None):
@@ -163,9 +163,11 @@ def matching_mode(report, generation, fast=1):
     if (type(generation) is not int or type(report.get("generation")) is not int
             or report["generation"] != generation):
         return False
-    if generation not in (80, 81) or type(fast) is not int or fast not in (0, 1):
+    if generation not in (80, 81, 82) or type(fast) is not int or fast not in (0, 1):
         return False
-    if "adapter_revision" in report and not re.fullmatch(rf"G{generation}(?:R[0-9]+)?", report["adapter_revision"]):
+    if (generation == 82 or "adapter_revision" in report) and (
+            not isinstance(report.get("adapter_revision"), str) or
+            not re.fullmatch(rf"G{generation}(?:R[0-9]+)?", report["adapter_revision"])):
         return False
     if generation == 80 and fast != 1:
         return False
@@ -186,13 +188,16 @@ def matching_mode(report, generation, fast=1):
     return True
 
 
-def normalized(data, context, *, generation=81):
+def normalized(data, context, *, generation=82):
     """Read only fields needed for comparison, never copy an input object to output."""
     require(data["verdict"] == "pass" and data["reasons"] == [] and matching_mode(data, generation)
             and data["plus"] is False and data["chats"] == 1 and len(data["requests"]) == 1
             and data["capacity_check"] is True and data["hip_runtime_verified"] is True
             and data["idle_ms"] >= 60000 and data["mtp_sources"]
             and set(data["mtp_sources"]) <= {"top", "lanes"}, "run")
+    if generation == 82:
+        import cache73
+        require(cache73.budget_key82(data) == (0, 8192, 0, 0), "cache_budget")
     info, task, row, load = data["run_info"], data["comparison"], data["requests"][0], data["load"]
     require(all(re.fullmatch(r"[a-f0-9]{64}", info[k]) for k in ("engine", "model_stat"))
             and re.fullmatch(r"[a-f0-9]{24}", info["id"]) and info["unchanged"] is True, "identity")
@@ -248,9 +253,9 @@ def read(path):
     return json.loads(raw, object_pairs_hook=no_duplicates, parse_constant=lambda _: require(False, "number"))
 
 
-def analyze(folder, *, generation=81):
-    require(type(generation) is int and generation in (80, 81), "generation")
-    pattern = PATTERN if generation == 81 else ARCHIVE
+def analyze(folder, *, generation=82):
+    require(type(generation) is int and generation in (80, 81, 82), "generation")
+    pattern = re.compile(PATTERN.pattern.replace("G82-", f"G{generation}-"))
     # Newest uninterrupted 8k -> 131k series only. No searching past a rejected run.
     paths = sorted((p for p in folder.iterdir() if pattern.fullmatch(p.name)), reverse=True,
                    key=lambda p: p.name.split("-", 3)[-1])
@@ -262,10 +267,11 @@ def analyze(folder, *, generation=81):
 
 def current_pair(small, large, sid):
     """Compare only this series, independently of other starts and files in the folder."""
-    return _compare([large, small], lambda report, context: report, sid)
+    generation = 81 if small.get("generation") == 81 else 82
+    return _compare([large, small], lambda report, context: report, sid, generation=generation)
 
 
-def _compare(items, get_report, sid=None, *, generation=81):
+def _compare(items, get_report, sid=None, *, generation=82):
     runs, ids = [], set()
     stop = None
     for item in items[:24]:
@@ -326,11 +332,11 @@ def _compare(items, get_report, sid=None, *, generation=81):
 
 def main():
     report = analyze(ADAPTER)
-    print("G81 Offline-Vergleich. Kein Modellstart. Paare:", report["pairs"],
+    print("G82 Offline-Vergleich. Kein Modellstart. Paare:", report["pairs"],
           "Status:", report["status"], "Grenze:", report["boundary"])
     if not report["pairs"]:
         return 1
-    name = time.strftime("Vergleich-G81-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json"
+    name = time.strftime("Vergleich-G82-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json"
     with (ADAPTER/name).open("x", encoding="utf-8") as out:
         json.dump(report, out, indent=2, allow_nan=False)
     print("Median bei 8192 und 131072 Plaetzen. Je 6001 frische Positionen. Takt separat pruefen.")

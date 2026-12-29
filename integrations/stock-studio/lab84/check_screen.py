@@ -53,7 +53,6 @@ def geometry():
 def replay():
     with redirect_stdout(StringIO()):
         HistoricalComparison.setUpClass()
-    data=series(81,HistoricalComparison.cases,HistoricalComparison.short)
     with tempfile.TemporaryDirectory() as work:
         path=Path(work)/"sample.json"
         def execute(blob,valid):
@@ -64,11 +63,13 @@ def replay():
             if not valid:
                 check(result=={"status":"incomplete_or_invalid"})
             return result
-        for revision in ("G81R2","G81R3","G81R4","G81R5"):
+        for revision in ("G81R2","G81R3","G81R4","G81R5","G82"):
+            data=series(82 if revision=="G82" else 81,HistoricalComparison.cases,HistoricalComparison.short)
             data["adapter_revision"]=revision
             for run in data["runs"]:
                 run["adapter_revision"]=revision
-                run["run_info"]["engine"]=screen84.audit.read(HERE.parent/"engine67.json")["exe_sha256"]
+                run["run_info"]["engine"]=(screen84.audit.read(HERE.parent/"engine67.json")["exe_sha256"]
+                                           if revision=="G82" else screen84.audit.ENGINE81)
             out=execute(json.dumps(data),True)
             check(out["recommendation"] is None)
             for stage in ("text","image"):
@@ -96,7 +97,7 @@ def replay():
             sample=deepcopy(data)
             edit(sample)
             execute(json.dumps(sample),False)
-    print("4 synthetic releases and 7 rejections PASS")
+    print("5 synthetic releases and 7 rejections PASS")
 
 
 if __name__=="__main__":

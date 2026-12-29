@@ -102,8 +102,36 @@ jobs:
           python3 -I -B integrations/stock-studio/lab84/reuse.py clean-g73 --sanitize
           python3 -I -B integrations/stock-studio/lab85/held.py clean-g73
           python3 -I -B integrations/stock-studio/lab81/flash_fixture.py | cmp - integrations/stock-studio/lab81/flash_fixture.csv
-      - name: Apply exact G81 overlay and exercise text launch failures
+      - name: Apply exact G82 overlay and exercise text launch failures
         run: |
-          python3 -B integrations/stock-studio/native81/apply.py clean-g73
+          python3 -I -B integrations/stock-studio/lab87/pages.py clean-g73
+          python3 -B integrations/stock-studio/checks/native82_test.py clean-g73
+          python3 -B integrations/stock-studio/native82/apply.py clean-g73
           cd clean-g73
           cargo test --locked -p gufo-text-launch
+  nano-rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: gufo-org/gufo
+          ref: 07845ea9b080a8cc385db3e0661faa05cd445d28
+          path: nano-2652
+          sparse-checkout: src/models/nemochonk_nano
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: gufo-org/gufo
+          ref: a85d75bc34a789f894503493b0f59585882da2fc
+          path: nano-2664
+          sparse-checkout: src/models/nemochonk_nano
+          persist-credentials: false
+      - name: Pinned CPU rollback and Windows copy views
+        run: |
+          python3 -I -B integrations/stock-studio/lab87/rollback/check.py nano-2652 --sanitize
+          python3 -I -B integrations/stock-studio/lab87/rollback/check.py nano-2664 --revision 2664 --sanitize
+          python3 -I -B integrations/stock-studio/lab87/copy/compare.py nano-2664 --sanitize

@@ -361,6 +361,7 @@ class _Watch:
         self.strict = strict
         self.guard = guard or strict
         self.verified = threading.Event()
+        self.stop_reason = None
         self.failed = threading.Event()
         self.lost = 0
         self.seen_gpu = False
@@ -521,6 +522,7 @@ class _Watch:
     def halt(self, reason):
         if self.failed.is_set():
             return
+        self.stop_reason = reason
         self.failed.set()
         self.verified.clear()
         action = "already_exited"

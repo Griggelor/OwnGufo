@@ -71,6 +71,9 @@ def _host_work(run, mode):
 def _same_run(run, mode, trial):
     q8 = trial["experiment"] == "Q8"
     host = trial["experiment"] == "Host"
+    if trial["generation"] == 82:
+        require(run.get("adapter_revision"), "environment")
+        require(trial.get("adapter_revision") == run["adapter_revision"], "revision")
     require(pairs72.matching_mode(run, trial["generation"], mode if host else 1), "generation_or_arm")
     require(q8_evidence(run, mode if q8 else 1, cold=True), "q8_dispatch")
     shapes = run["q8_dispatch80"]["first"]
@@ -87,7 +90,7 @@ def _same_run(run, mode, trial):
             and run["load"]["speculative"] == "mtp" and run["load"]["sessions"] == 1
             and run["hip_module_status"] == "verified" and SHA.fullmatch(run["loaded_hip_sha256"]),
             "invalid_run")
-    if trial["generation"] == 81:
+    if trial["generation"] in (81, 82):
         require(run.get("capacity_check") is True and run.get("hip_runtime_verified") is True
                 and run["load"]["context_tokens"] == 131072 and run.get("adapter_revision")
                 and info["scheme"] in (*pairs72.SCHEMES.values(), "unknown")
@@ -125,11 +128,15 @@ def _same_run(run, mode, trial):
     # Same two coarse wall-clock ticks as the HIP control. Each client
     # request is serial and disjoint from model loading and final idle.
     require(elapsed + sum(r["client_ms"] for r in run["requests"]) <= end-start+34, "timings")
+    budget = None
+    if trial["generation"] == 82:
+        budget = cache73.budget_key82(run)
+        require(budget is not None and budget[0] == 2048, "cache_budget")
     work, skipped = _host_work(run, fast) if host else (None, None)
     return (info["scheme"], run["loaded_hip_sha256"], run["load"]["draft_limit"],
             task["fixture_digest"], task["answer_digests"], [x["generated_tokens"] for x in run["requests"]],
             cold["prefill_passes"], shapes, tuple(f[k] for k in ("passes", "groups", "submitted", "overflows", "rejected")),
-            run.get("adapter_revision"), work), skipped
+            run.get("adapter_revision"), work, budget, cache73.restoration_key(run)), skipped
 
 
 def check(trial):
@@ -137,7 +144,7 @@ def check(trial):
     require(isinstance(trial, dict) and trial.get("experiment") in ("Filter", "Q8", "Host"), "experiment")
     host = trial["experiment"] == "Host"
     archived = not host and trial.get("generation") == 80 and trial.get("stage") == "complete"
-    require(type(trial.get("generation")) is int and (trial["generation"] == 81 or archived)
+    require(type(trial.get("generation")) is int and (trial["generation"] in (81, 82) or archived)
             and trial.get("order") == "ABBA" and isinstance(trial.get("runs"), list)
             and isinstance(trial.get("display_driver"), str), "setup")
     q8 = trial["experiment"] == "Q8"
@@ -155,6 +162,8 @@ def check(trial):
                 reference = setup
             elif reference[4] != setup[4]:
                 raise Stop("trial_answer_changed")
+            require(reference[-2] == setup[-2], "cache_budget_changed")
+            require(reference[-1] == setup[-1], "restoration_changed")
             require(reference == setup, "work_changed")
             info = run["run_info"]
             require(info["id"] not in ids and last <= info["started_ms"] < info["ended_ms"], "overlap")

@@ -10,7 +10,7 @@ import ctypes as c
 from copy import copy
 from uuid import UUID
 
-from adapter_config import CAPACITY, plan
+from adapter_config import CAPACITY, NATIVE82, plan
 from flash70 import offline_flash
 from memory_watch import _Host, _local_commit, _try, _bind, _Value
 
@@ -40,11 +40,15 @@ def _estimate(parts, context):
     paths = _splits(parts)
     count = len(paths)
     try:
-        sizes = [p.stat().st_size for p in (*paths, parts.draft, parts.mmproj)]
+        sizes = [p.stat().st_size for p in (*paths, parts.draft)]
+        if parts.mmproj is not None:
+            sizes.append(parts.mmproj.stat().st_size)
     except OSError:
         raise ValueError("Cannot size all GGUF components. Check local files.") from None
     if min(sizes) <= 0:
         raise ValueError("Empty GGUF component.")
+    if parts.mmproj is None:
+        sizes.append(0)
     fields = dict(splits=count, weights_bytes=sum(sizes[:count]), draft_bytes=sizes[-2],
                   vision_bytes=sizes[-1], files_bytes=sum(sizes), kv_state_est_bytes=None,
                   workspace_est_bytes=None, gpu_est_bytes=None, gpu_reserve_bytes=GPU_RESERVE)
@@ -619,6 +623,25 @@ def _snapshot():
     return (gpu, *(limits or (None, None)))
 
 
+def nano_budget82(requested, floor, ram, commit):
+    """Bound optional checkpoints only. All counters and the reserve are bytes.
+
+    The first G81R5 field run lost 4727 MiB from preflight to stop, including
+    1811 MiB of backing. Round the residual up to 3 GiB, then add 512 MiB
+    of slack for cache selection. No extrapolation to a guaranteed peak.
+    """
+    available = min(ram, commit) if ram is not None and commit is not None else 0
+    room = available - floor - 3584 * MIB
+    tier = next((n for n in (2048, 1024, 512) if room >= n * MIB), 0)
+    # 43 MiB leaves 552 pages. A nonempty Nano MTP checkpoint needs
+    # at least 554; see lab87/pages.py. Do not start a useless pool.
+    selected = min(requested, tier) if requested >= 44 else 0
+    # Native admission retains at least 1 GiB + counted bytes, even with
+    # checkpoints off. Leave another 512 MiB for launch and observation skew.
+    required = floor + (max(1024, selected) + 512) * MIB
+    return selected, required
+
+
 def require67(args, parts, note):
     if not getattr(args, "strict_vram", False) or args.memory_plan:
         return
@@ -634,8 +657,16 @@ def require67(args, parts, note):
     checkpoint = args.cache_ram_mib * MIB
     floor = max(HOST_RESERVE, (args.cache_reserve_mib or 0) * MIB)
     host_need = checkpoint + floor
-    if getattr(args, "engine_label", None) in CAPACITY:
-        # Native capacity.hpp always leaves room for 2 GiB of checkpoints.
+    label = getattr(args, "engine_label", None)
+    if label == NATIVE82 and parts.profile.name == "gufo-nano":
+        requested = args.cache_ram_mib
+        args.cache_ram_mib, host_need = nano_budget82(requested, floor, ram, commit)
+        reason = ("too_small" if 0 < requested < 44 else
+                  "pressure" if args.cache_ram_mib < requested else "requested")
+        note(f"event=nano_budget82 requested_mib={requested} selected_mib={args.cache_ram_mib} "
+             f"floor_mib={floor // MIB} startup_mib=512 working_mib=3072 reason={reason}")
+    elif label in CAPACITY:
+        # Older engines and Qwen still charge the full 2 GiB.
         host_need = max(host_need, HOST_RESERVE + 2048 * MIB)
     # Invert only the same monotone estimate. Never change the actual request.
     max_ctx = None
@@ -658,4 +689,6 @@ def require67(args, parts, note):
         if any(key in failures for key in ("dedicated_low", "dxgi_local_low")) and max_ctx is not None:
             advice = (f" Estimated GPU context limit: {max_ctx} positions." if max_ctx else
                       " No context fits the conservative GPU estimate. Free GPU memory first.")
+        if label == NATIVE82 and ("ram_low" in failures or "commit_low" in failures):
+            advice += f" Free at least {host_need // MIB} MiB of both RAM and commit before loading."
         raise ValueError("Strict memory preflight blocked launch. Check " + ", ".join(failures) + "." + advice)

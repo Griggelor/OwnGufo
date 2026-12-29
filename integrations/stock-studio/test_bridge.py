@@ -41,7 +41,7 @@ def fetch(port, path, body=None, headers=AUTH):
 
 
 @contextmanager
-def launch(direct=False, via_env=False, profile=g.PROFILES[0], exiting=False, capture=None):
+def launch(direct=False, via_env=False, profile=g.PROFILES[0], exiting=False, capture=None, text_only=False):
     packed = os.environ.get("TEST_G63_PACKED")
     with tempfile.TemporaryDirectory(prefix="G63 local ") as tmp:
         base = Path(tmp)
@@ -94,9 +94,9 @@ b.http.client.HTTPResponse.read1 = slow_read
             cmd.extend(["--no-mmap", "--gufo-native-loading"])
         if not direct:
             cmd.append("--spec-default")
-        cmd.extend(["--mmproj", str(supplied)])
+        cmd.extend(["--no-mmproj-auto"] if text_only else ["--mmproj", str(supplied)])
         if profile == g.PROFILES[0]:
-            cmd.extend(["--alias", "test-nano"])
+            cmd.extend(["--alias", "test-text" if text_only else "test-nano"])
         env = os.environ.copy()
         env.pop("LLAMA_API_KEY", None)
         if via_env:
@@ -205,6 +205,81 @@ class BridgeTests(unittest.TestCase):
                     repetition_penalty=1.1, chat_template_kwargs={"tools": TOOLS, "enable_thinking": True})
         expected = dict(BODY, repeat_penalty=1.1, chat_template_kwargs={"enable_thinking": True})
         self.assertEqual(json.loads(b.translate(b.CHAT, b.encode(info))), expected)
+
+    def test_text_only_strict_launch(self):
+        import budget67
+        from test_g66 import Launch
+        from test_g69 import OK
+        case = Launch()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        (case.root / g.MMPROJ).unlink()
+        with patch.object(budget67, "_snapshot", return_value=OK):
+            self.assertEqual(case.launch(b.NATIVE81, ["--no-mmproj-auto"]), 0)
+        args, env, cmd = case.started[0]
+        self.assertTrue(args.memory_guard and args.strict_vram)
+        self.assertFalse(args.vision)
+        self.assertEqual(env["OWNGUFO_STRICT_VRAM"], "1")
+        self.assertNotIn("--mmproj", cmd)
+        self.assertIn("--no-download", cmd)
+        self.assertIn("--stream-experts=false", cmd)
+        self.assertIn("--mtp-model", cmd)
+        self.assertIn("vision_bytes=0", case.logs.getvalue())
+
+    def test_text_only_contract(self):
+        args = b.parse(["--port", "9011", "--alias", "nano"])
+        args.vision = False
+        service = type("Service", (), {"args": args})
+        for inputs, enabled in ((["text", "image"], False), (["text"], True), (["text"], 0)):
+            row = {"id": "nano", "context_length": 262144, "architecture": {"input_modalities": inputs}}
+            props = {"total_slots": 1, "model_alias": "nano", "modalities": {"vision": enabled},
+                     "default_generation_settings": {"n_ctx": 262144}}
+            with patch.object(b, "request_json", side_effect=[(200, {"status": "ready"}),
+                                                             (200, {"data": [row]}), (200, props)]):
+                self.assertFalse(b.ready(service))
+
+    def test_text_only_components(self):
+        import budget67
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for profile in g.PROFILES:
+                for i in range(1, 5 if profile == g.PROFILES[1] else 3):
+                    (root / profile.first.replace("00001", f"{i:05d}")).write_bytes(b"GGUF")
+                (root / (profile.mtp or profile.dflash)).write_bytes(b"GGUFx")
+                if profile != g.PROFILES[0]:
+                    with self.assertRaisesRegex(ValueError, "Nano"):
+                        g.resolve(root / profile.first, studio=True, no_mmproj_auto=True)
+            model = root / g.MODEL
+            parts = g.resolve(model, studio=True, no_mmproj_auto=True)
+            plan = budget67.offline_fields(parts, 262144)
+            self.assertEqual((plan["vision_bytes"], plan["files_bytes"], plan["draft_bytes"]), (0, 13, 5))
+            self.assertEqual(plan["gpu_est_bytes"], 77746 << 20)
+            with self.assertRaisesRegex(ValueError, "Missing vision"):
+                g.resolve(model, studio=True)
+            with self.assertRaisesRegex(ValueError, "Studio"):
+                g.resolve(model, no_mmproj_auto=True)
+            write_projector(root / g.MMPROJ)
+            write_projector(root / "mmproj-F16.gguf", dtype=1)
+            for name in (g.MMPROJ, "mmproj-F16.gguf"):
+                parts = g.resolve(model, studio=True, mmproj=root / name, no_mmproj_auto=True)
+                self.assertEqual(parts.mmproj, root / g.MMPROJ)
+            (root / g.MTP).unlink()
+            with self.assertRaisesRegex(ValueError, "Missing MTP"):
+                g.resolve(model, studio=True, no_mmproj_auto=True)
+
+    def test_text_only(self):
+        # Both BF16 and F16 exist. Neither may be sent to the child.
+        with launch(text_only=True) as port:
+            self.assertIs(json.loads(fetch(port, "/props")[1])["modalities"]["vision"], False)
+            row = json.loads(fetch(port, "/v1/models")[1])["data"][0]
+            self.assertEqual(row["architecture"]["input_modalities"], ["text"])
+            message = {"role": "user", "content": [{"type": "input_image", "image_url": "data:image/png;base64,AA=="}]}
+            for path in (b.CHAT, b.COUNT, "/apply-template", "/v1/responses", "/v1/responses/input_tokens"):
+                body = {"input": [message]} if path.startswith("/v1/responses") else BODY
+                status, data = fetch(port, path, body)
+                self.assertEqual((status, json.loads(data)["error"]["code"]), (400, "vision_disabled"))
+            text = {"messages": [{"role": "user", "content": "Explain image_url and input_image"}]}
+            self.assertEqual(json.loads(fetch(port, b.CHAT, text)[1]), text)
 
     def test_studio(self):
         with launch() as port:

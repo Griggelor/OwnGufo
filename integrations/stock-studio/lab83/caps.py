@@ -58,9 +58,13 @@ def bounds(row):
 
 
 def analyze(data):
-    audit.require(data.get("adapter_revision") in ("G81R2","G81R3","G81R4","G81R5"), "revision")
-    engine = audit.read(ROOT/"engine67.json")["exe_sha256"]
-    audit.stages(data, 81, engine, set())
+    if data.get("adapter_revision") == "G82":
+        pin = audit.read(ROOT/"engine67.json")
+        audit.require(pin["generation"] == 82 and pin["native"] is True, "generation")
+        audit.stages(data, 82, pin["exe_sha256"], set())
+    else:
+        audit.require(data.get("adapter_revision") in ("G81R2","G81R3","G81R4","G81R5"), "revision")
+        audit.stages(data, 81, audit.ENGINE81, set())
     result = {}
     for i, stage in ((3,"text"),(4,"image")):
         run = data["runs"][i]

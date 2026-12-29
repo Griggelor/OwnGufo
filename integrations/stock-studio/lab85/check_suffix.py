@@ -60,7 +60,6 @@ def sweep():
 def full():
     with redirect_stdout(StringIO()):
         HistoricalComparison.setUpClass()
-    data=series(81,HistoricalComparison.cases,HistoricalComparison.short)
     with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/"data.json"
         def execute(blob,valid=True):
@@ -72,11 +71,13 @@ def full():
             if not valid:
                 check(answer=={"status":"incomplete_or_invalid"})
             return answer
-        for rev in ("G81R2","G81R3","G81R4","G81R5"):
+        for rev in ("G81R2","G81R3","G81R4","G81R5","G82"):
+            data=series(82 if rev=="G82" else 81,HistoricalComparison.cases,HistoricalComparison.short)
             data["adapter_revision"]=rev
             for run in data["runs"]:
                 run["adapter_revision"]=rev
-                run["run_info"]["engine"]=suffix85.audit.read(suffix85.HERE.parent/"engine67.json")["exe_sha256"]
+                run["run_info"]["engine"]=(suffix85.audit.read(suffix85.HERE.parent/"engine67.json")["exe_sha256"]
+                                           if rev=="G82" else suffix85.audit.ENGINE81)
             result=execute(json.dumps(data))
             for stage in ("text","image"):
                 report=result[stage]
@@ -89,7 +90,7 @@ def full():
         row=data["runs"][4]["requests"][0]
         next(iter(row["prefix83"].values()))["rounds"]+=1
         execute(json.dumps(data),False)
-    print("4 full series and 2 rejections PASS")
+    print("5 full series and 2 rejections PASS")
 
 
 if __name__=="__main__":

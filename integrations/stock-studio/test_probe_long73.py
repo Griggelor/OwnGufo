@@ -27,7 +27,7 @@ def schedule(scenario):
 
 
 def serve(port, scenario):
-    from test_field70 import run81
+    from test_field70 import run82
     from test_smoke71 import answer, tool_message
     from test_agent73 import EXPECTED
 
@@ -44,7 +44,7 @@ def serve(port, scenario):
 
 
     assert sys.argv[4:] == ["-c", "131072", "--cache-ram-mib", "2048"]
-    for line in run81():
+    for line in run82():
         if "event=adapter_input" in line:
             break
         if "event=memory " in line or "event=memory_window" in line:
@@ -220,7 +220,7 @@ def serve(port, scenario):
         assert input() == "field-stop"
         adapter.drain_post()
         assert len(history) == 3
-        print("G81 event=field_stopped")
+        print("G82 event=field_stopped")
         watch.flush_window()
         clock.ms = ends[-1] + 65002
         watch.emit("idle", watch.extrema, summary=True)
@@ -341,7 +341,7 @@ class LongController(unittest.TestCase):
     def test_long_completed(self):
         r = self.simulate("ok")
         self.assertEqual(r["verdict"], "pass", r["reasons"])
-        self.assertEqual((r["chats"], r["idle_ms"], r["generation"]), (3, 65000, 81))
+        self.assertEqual((r["chats"], r["idle_ms"], r["generation"]), (3, 65000, 82))
         self.assertEqual(r["count_completions"], len(r["long_test"]["counts"]) + 3)
         self.assertTrue(r["long_test"]["reuse_verified"])
         self.assertEqual([x["cache_reuse"] for x in r["requests"]], ["none", "live", "ram"])

@@ -13,6 +13,7 @@ from filter80 import COUNTERS, LAYERS, WIDTH
 from retention80 import Retention
 from metrics79 import HOST81
 from memory_watch import handles81, PAL_LABELS81
+from cache73 import budget_key82
 
 PLAN_PHASES81 = " ".join(
     key for side, phases in (
@@ -85,6 +86,65 @@ def _filter_record(fields, native, issues):
         bucket[key] = bucket.get(key, 0) + value
 
 
+def _media_ranges(images, covered, size=None):
+    if not 1 <= images <= 32 or covered > 128 << 20:
+        return False
+    # Match the original 256 KiB range policy or the bounded medium-body
+    # path. Only media_read80 carries the original, pre-rewrite body size.
+    old = images * 262144 <= covered
+    medium = max(images * 131072, 5 << 18) <= covered <= (4 << 20) - images * 9
+    if size is None:
+        return old or medium
+    if not (1 << 20) <= size <= (128 << 20) or not images * 9 <= size - covered <= size//2:
+        return False
+    return (old and size - covered <= 1 << 20) or (medium and (5 << 19) <= size <= (4 << 20))
+
+
+def host_evidence82(safety, plans, summaries, ambiguous):
+    """Keep admission, optional backing and observed low water marks separate."""
+    data = {}
+    seen = set()
+    budget = {}
+    capacity = None
+    terminal = []
+    for row in safety:
+        event = row["event"]
+        if event in ("nano_budget82", "nano_host82", "nano_cache82", "capacity_plan", "memory_preflight", "configured"):
+            ambiguous |= event in seen
+            seen.add(event)
+        if event in ("nano_budget82", "nano_host82", "nano_cache82") or (event == "configured" and budget):
+            budget.update({k:v for k,v in row.items() if k != "event"})
+        if event == "capacity_plan":
+            capacity = row if row.get("result") == "allow" and row.get("profile") == "nano" else None
+            if row.get("result") == "deny" and row.get("reason") == "host":
+                terminal.append("native_host")
+        if event == "memory_preflight" and row.get("result") == "blocked":
+            terminal.append("preflight")
+        if event == "memory_stop":
+            if row.get("action") == "already_exited":
+                data["counter_after_exit"] = True
+            elif row.get("action") in ("requested", "job_cleanup"):
+                terminal.append("guard_" + row.get("reason", "unknown"))
+        if event == "backing_prepared" and row.get("backing") == "host_pages":
+            if "committed_bytes" in row:
+                data["prepared_host_bytes"] = row["committed_bytes"]
+    if not (data or terminal or budget):
+        return None
+    if ambiguous or len(terminal) > 1 or len(plans) > 1 or len(summaries) > 1:
+        return {"evidence": "ambiguous"}
+    if terminal:
+        data["stop"] = terminal[0]
+    if budget:
+        if plans:
+            value = plans[0].get("checkpoint_bytes")
+            budget["plan_bytes"] = 0 if value == "off" else value
+        key = budget_key82(dict(cache_budget82=budget, capacity_plan=capacity))
+        data["budget_consistent"] = key is not None
+        if key is not None:
+            data.update(requested_mib=key[0], floor_mib=key[1], selected_bytes=key[2], backing_limit_bytes=key[3])
+    return data
+
+
 def summarize(lines):
     placements, chats, errors, stats = [], [], {}, []
     model_needs = []
@@ -100,6 +160,8 @@ def summarize(lines):
     memory, plans, options = {}, [], []
     safety = []
     malformed_guards = 0
+    ambiguous82 = False
+    revisions = set()
     placement_evidence, queue_budgets, queue_policies, engine_contracts = set(), [], [], []
     memory_fields = ("ram_free_mib", "commit_free_mib", "private_mib", "adapter_private_mib",
                      "gpu_dedicated_mib", "gpu_shared_mib")
@@ -107,6 +169,8 @@ def summarize(lines):
     extrema = [("min_" if i < 2 else "max_") + k for i,k in enumerate(memory_fields)]
     phases = ("load","ready","prepare","chat","idle","direct")
     for line in lines:
+        if line.startswith(("G81 engine=", "G82 engine=")):
+            revisions.add(int(line[1:3]))
         if "streaming routed experts" in line:
             placement_evidence.add("stream")
         if "expert cache interval:" in line:
@@ -120,6 +184,10 @@ def summarize(lines):
         pairs = re.findall(r"(?:^|\s)([a-z_][a-z_0-9]*)=(\S*)", line)
         f = dict(pairs)
         event = f.get("event")
+        if len(f) != len(pairs) and any(k == "event" and v in (
+                "nano_budget82", "nano_host82", "nano_cache82", "memory_plan", "backing_prepared", "configured")
+                for k,v in pairs):
+            ambiguous82 = True
         # Do not let a second event, result or status hide an earlier stop.
         # Treat ambiguous guard lines as failures without retaining raw fields.
         if (len(f) != len(pairs) and any(k == "event" and v in GUARDS for k,v in pairs)
@@ -137,7 +205,7 @@ def summarize(lines):
             if (route in routes and len(f) == len(pairs)
                     and all(re.fullmatch(r"[1-9][0-9]{0,8}", n) for n in numbers)):
                 images, covered = map(int,numbers)
-                if 1 <= images <= 32 and images * 262144 <= covered <= 128 << 20:
+                if _media_ranges(images, covered):
                     totals = group.setdefault(route, {count:0, "images":0, "uri_bytes":0})
                     totals[count] += 1
                     totals["images"] += images
@@ -148,8 +216,7 @@ def summarize(lines):
             numbers = [f.get(k, "") for k in ("images", "uri_bytes", "input_bytes")]
             if len(f) == len(pairs) and all(re.fullmatch(r"[1-9][0-9]{0,8}", n) for n in numbers):
                 images, covered, size = map(int, numbers)
-                if (1 <= images <= 32 and 1 << 20 <= size <= 128 << 20 and
-                        images * 262144 <= covered and images * 9 <= size - covered <= min(1 << 20, size//2)):
+                if _media_ranges(images, covered, size):
                     for key, n in dict(requests=1, images=images, uri_bytes=covered, input_bytes=size).items():
                         reads[key] = reads.get(key, 0) + n
                     continue
@@ -160,7 +227,7 @@ def summarize(lines):
             if (route in ("chat", "count", "responses", "response_count", "template", "other")
                     and len(f) == len(pairs) and all(re.fullmatch(r"[1-9][0-9]{0,8}", n) for n in numbers)):
                 images, covered, size = map(int, numbers)
-                if 1 <= images <= 32 and images * 262144 <= covered <= 128 << 20 and covered < size <= 129 << 20:
+                if _media_ranges(images, covered) and covered < size <= 129 << 20:
                     totals = wire.setdefault(route, dict(sends=0, images=0, uri_bytes=0, output_bytes=0))
                     for key, n in dict(sends=1, images=images, uri_bytes=covered, output_bytes=size).items():
                         totals[key] += n
@@ -199,7 +266,7 @@ def summarize(lines):
                         issues.add("verify_cost_marker")
                         continue
                     if present:
-                        native["generation"] = 81
+                        native["generation"] = 82 if revisions == {82} else 81
                 record_native(event, f, {}, native, issues)
         elif event in ("adapter_incomplete", "adapter_drain_timeout"):
             transport_errors += 1
@@ -259,6 +326,22 @@ def summarize(lines):
             safety.append(dict(event=event, hit=1))
         elif event == "slot_contract":
             safety.append(dict(event=event, **counters(f, "speculative")))
+        elif event == "configured" and f.get("schema") == "component-cache-v1":
+            row = counters(f, "capacity_bytes disk_capacity_bytes disk_backing_bytes")
+            if f.get("ram_cache") in ("on","off"):
+                row["ram_cache"] = f["ram_cache"]
+            safety.append(dict(event=event, **row))
+        elif event in ("nano_budget82","nano_host82","nano_cache82","backing_prepared"):
+            fields = {"nano_budget82":"requested_mib selected_mib floor_mib working_mib startup_mib",
+                      "nano_host82":"checkpoint_bytes admission_bytes host_bytes",
+                      "nano_cache82":"budget_bytes margin_mib",
+                      "backing_prepared":"committed_bytes capacity_bytes prepare_ms"}
+            row = counters(f, fields[event])
+            if event == "nano_budget82" and f.get("reason") in ("requested", "pressure", "too_small"):
+                row["reason"] = f["reason"]
+            if event == "backing_prepared" and f.get("backing") == "host_pages":
+                row["backing"] = "host_pages"
+            safety.append(dict(event=event, **row))
         elif event in ("memory_preflight","qwen_plan","nano_plan","nano_upload","placement_request","strict_vram","capacity_plan",
                        "memory_guard","memory_stop","side_stream","backing_host_pages","backing_limited"):
             row = counters(f, "trunk_bytes mtp_bytes other_bytes staging_bytes total_bytes gpu_bytes host_bytes bytes status hip_free hip_dedicated_free local_free "
@@ -269,6 +352,7 @@ def summarize(lines):
             for key, allowed in (
                 ("allocator", ("device",)), ("result", ("pass","blocked","device","allow","deny","failed")),
                 ("profile", ("nano", "qwen")),
+                ("action", ("already_exited", "requested", "job_cleanup")),
                 ("phase", ("qwen_plan","nano_plan","capacity_plan","host_plan","pin_host","pin_direct","load","ready","prepare","chat","idle","direct","weight_plan","weights","pages",
                            "snapshot","device","AllocateManaged","AllocateDevice","AllocateDeviceOrManaged")),
                 ("mode", ("auto","stream","resident")),
@@ -436,6 +520,9 @@ def summarize(lines):
                   queue_budgets=queue_budgets, queue_policies=queue_policies, engine_contracts=engine_contracts)
     if malformed_guards:
         result["guard_anomalies81"] = malformed_guards
+    evidence = host_evidence82(safety, plans, summaries, ambiguous82 or malformed_guards or len(revisions) > 1)
+    if evidence is not None:
+        result["host82"] = evidence
     if scans:
         result["media_scan84"] = scans
     if history:
@@ -454,7 +541,7 @@ def summarize(lines):
         for row in native.get("draft_sources", {}).values():
             row["acceptance_pct"] = round(100 * row["accepted"] / row["proposed"], 2)
             row["mean_round_us"] = round(row["us"] / row["rounds"], 2)
-        if not issues and native.get("generation") == 81 and native.get("verify_costs"):
+        if not issues and native.get("generation") in (81, 82) and native.get("verify_costs"):
             # Scope is the observed lines of this whole file, not a paired
             # request. Never infer a matched HTTP response from log order.
             groups = native["verify_costs"]

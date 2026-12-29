@@ -208,7 +208,7 @@ def main():
     try:
         require(os.name=="nt", "windows_required")
         if not check:
-            reserved = ROOT/"Adapter"/(time.strftime(f"Nano-G81-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
+            reserved = ROOT/"Adapter"/(time.strftime(f"Nano-G82-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
             reserved.touch(exist_ok=False)
             path = reserved
             pairs72.replace_report(path, report)

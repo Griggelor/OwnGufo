@@ -9,7 +9,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from adapter_config import INDEXED, STRICT81, marker_offsets
+from adapter_config import INDEXED, STRICT82, marker_offsets
 from assemble67 import UPSTREAM73
 from build65 import HOSTS, LAUNCHERS, MODULES, PY_SHA, digest
 
@@ -37,7 +37,7 @@ def index(z):
 def audit(bundle, native, source, pin):
     require(re.fullmatch(r"[a-f0-9]{40}", source), "source")
     generation = pin["generation"]
-    require(type(generation) is int and generation in (73, 79, 80, 81)
+    require(type(generation) is int and generation in (73, 79, 80, 81, 82)
             and pin["native"] is True and digest(native) == pin["sha256"], "native")
     with ZipFile(native) as upstream:
         original = index(upstream)
@@ -55,7 +55,7 @@ def audit(bundle, native, source, pin):
         info = json.loads(z.read("manifest.json"))
         require(info["sha256"] == files and files["upstream-input-manifest.txt"] == manifest, "manifest")
         require(wanted == {k:v for k,v in files.items() if k.startswith("gufo/")}, "native drift")
-        require(info["adapter"] == "G81R5" and info["source"] == source and info["runtime_sha256"] == PY_SHA
+        require(info["adapter"] == "G82" and info["source"] == source and info["runtime_sha256"] == PY_SHA
                 and info["native_overlay"] == pin["source"] and info["engine_zip_sha256"] == pin["sha256"]
                 and type(info["native_generation"]) is int and info["native_generation"] == generation
                 and info["engine"] == "gufo-org/gufo CI "+UPSTREAM73,
@@ -70,7 +70,7 @@ def audit(bundle, native, source, pin):
         binary = z.read("gufo/gufo.exe")
         require(indexes == [expected_index] and
                 z.read(expected_index).decode() == marker_offsets(binary, generation), "index")
-        require(not any(key in binary for key in STRICT81[len(INDEXED[generation]):]),
+        require(not any(key in binary for key in STRICT82[len(INDEXED[generation]):]),
                 "newer generation markers")
         require(len({files["Adapter/"+h] for h in HOSTS}) == 1, "host")
         if generation >= 79:
@@ -80,7 +80,7 @@ def audit(bundle, native, source, pin):
                     "control DLL")
             require([k for k in files if k.startswith("reference/")] == ["reference/amdhip64_7.dll"],
                     "unexpected reference payload")
-        if generation == 81:
+        if generation >= 81:
             require({k:v for k,v in files.items() if k.startswith("lab82/")} ==
                     {"lab82/prefill82.exe":pin["lab82_exe_sha256"]} and
                     all(info.get(k)==pin[k] for k in ("lab82_source", "lab82_zip_sha256", "lab82_exe_sha256")),

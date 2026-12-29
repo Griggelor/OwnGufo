@@ -37,7 +37,7 @@ PROFILES = (
 class Components:
     model: Path
     draft: Path
-    mmproj: Path
+    mmproj: Path | None
     profile: Profile
     mode: str
     projector_replaced: bool = False
@@ -153,7 +153,7 @@ def flash_mtp_option(parts):
 
 
 def resolve(model: str, mtp_model: str | None = None, mmproj: str | None = None,
-            dflash_model: str | None = None, *, studio: bool = False) -> Components:
+            dflash_model: str | None = None, *, studio: bool = False, no_mmproj_auto: bool = False) -> Components:
     """Only search the selected repository. Never borrow another model's projector."""
     first, profile = first_split(model)
     shards = [first]
@@ -177,9 +177,16 @@ def resolve(model: str, mtp_model: str | None = None, mmproj: str | None = None,
     else:
         draft = sidecar(mtp_model, profile.mtp, "MTP model")
     supplied = _file(Path(mmproj), "vision projector") if mmproj is not None else None
-    projector, replaced = choose_projector(supplied, dirs, profile.name == "gufo-nano", studio)
+    if no_mmproj_auto and supplied is None:
+        if not studio or profile.name != "gufo-nano":
+            raise ValueError("Text-only --no-mmproj-auto requires a Nano model in Studio mode.")
+        projector, replaced = None, False
+    else:
+        projector, replaced = choose_projector(supplied, dirs, profile.name == "gufo-nano", studio)
     parts = Components(first, draft, projector, profile, "dflash2" if use_dflash else "mtp", replaced)
-    paths = [*shards, parts.draft, parts.mmproj]
+    paths = [*shards, parts.draft]
+    if parts.mmproj is not None:
+        paths.append(parts.mmproj)
     if len({p.resolve() for p in paths}) != len(paths):
         raise ValueError("Model components must be distinct files.")
     for path in paths:
@@ -206,4 +213,4 @@ def command(exe, parts: Components, port: int, alias: str, context: int) -> list
             "llm", "--model", str(parts.model), *served,
             "--sessions", "1", "--context", str(context), "--speculative", parts.mode,
             "--dflash-model" if parts.mode == "dflash2" else "--mtp-model",
-            str(parts.draft), "--mmproj", str(parts.mmproj)]
+            str(parts.draft), *([] if parts.mmproj is None else ["--mmproj", str(parts.mmproj)])]

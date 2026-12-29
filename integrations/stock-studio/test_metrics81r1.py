@@ -119,7 +119,7 @@ class Replay(unittest.TestCase):
         probe70.score_image_run(run, [http, *run["requests"][1:]])
         flag = run["cold_image_sample"]["time_budget81"]["targets"]["2500_100"]
         self.assertFalse(flag["exceeds_all_recorded_tree_wait"])
-        run["adapter_revision"] = "G81R1"
+        run.update(generation=81, adapter_revision="G81R1")
         compare79.long_case(run, True)
         flag["exceeds_all_recorded_tree_wait"] = True
         with self.assertRaises(compare79.Invalid):
@@ -129,7 +129,7 @@ class Replay(unittest.TestCase):
 
     def test_control_requires_verified_environment(self):
         run = test_probe_long73.LongController().simulate("ok")
-        trial = dict(generation=81, experiment="Host", engine="a"*64, model="b"*64, id="c"*24)
+        trial = dict(generation=82, adapter_revision="G82", experiment="Host", engine="a"*64, model="b"*64, id="c"*24)
         run["run_info"] = dict(id="d"*24, series_id=trial["id"], model_stat=trial["model"],
                                engine=trial["engine"], unchanged=True, scheme="balanced",
                                scheme_end="balanced", started_ms=1000, ended_ms=181000)

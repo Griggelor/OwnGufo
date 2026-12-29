@@ -2,6 +2,16 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G82 · 29.12.2026 · Priorität für den Wiederanlauf
+
+[Fehleranalyse und Messwerte](G82.md) · [Quellvergleich](lab87/upstream.md) · [Textansichten](lab87/copy/README.md)
+
+1. **Nano 95B mit BF16-Bildprojektor.** Nach dem Start die vier wirksamen Angaben für Cache-Wahl, native Zulassung, Seitenlimit und eingerichtete Kapazität vergleichen. Ein langer Bildauftrag, dessen Antwort und eine Folgefrage müssen unter den Grenzwerten bleiben. Danach den Prozess schließen, neue freie RAM-/Commit-Werte und den nächsten Start prüfen. Bei einem Abbruch die erste Ablehnung und spätere fehlende Zähler auseinanderhalten. Keine Dauerschleife. Getrennt im Serienlauf 130.000 frische Eingabepositionen mit Vision und tatsächlicher Tool-Wirkung prüfen.
+2. **Speicher und Wiederverwendung.** Die 3.072 MiB Arbeitsraum und 512 MiB Spielraum für die Cache-Wahl mit mehreren Leerlauf- und Lastverläufen prüfen. Bei knapper Reserve mehr frische Positionen gegen weniger Hostseiten und Zuteilungspausen abwägen. Bei gleicher Vorlage einmal Text vor dem Bild und einmal nur die Bilddaten ändern. Bildkodierungen und tatsächlich restaurierte Positionen unterscheiden. Bei gleicher Arbeit kalte und warme Ergebnisse getrennt ausweisen. Keine Geschwindigkeitsdeltas aus Versuchen mit unbekannter Kapazität oder anderen Cache-Treffern.
+3. **Prefill und MTP.** Im abgebrochenen Präfix sind zwei große dichte Blöcke belegt. Der aktive Filter meldete dort null Gruppen. Den späten Teil bis 130k nachmessen, erst dann mit den bisherigen Laboren die Häufigkeit und Kosten von Überläufen bewerten. Die bestehende Verifikation und die Verkettung bis drei Schritte getrennt kontrollieren. Die [64-Bit-Rücknahme](lab87/rollback/README.md) ist an beiden neuen Host-Schnittstellen geprüft. Über acht Zeilen hinaus erst nach echter GPU-Rücknahme, identischen Zielentscheidungen, korrektem Sampling und stabilen HIP-Ressourcen. Zeitmessungen an der GPU bleiben offen.
+4. **Wörterbuch.** Gufo #2664 mit den neuen [CRLF- und Pfeilfällen](lab87/copy/README.md) gegen den realen Nano-Tokenizer vergleichen. Die zusätzlichen Ansichten vervielfachen die Indexgröße. Vor einer Aktivierung nur rentable Ansichten budgetiert erstellen, alte Generationen bei Abbruch freigeben, Normaltext und absichtliche Pfeile gegenprüfen. Die GPU verifiziert jede übernommene Fortsetzung.
+5. **Qwen4 und Flash Next.** Qwen4-Ausgabeformate der skalaren MTP-Referenz und ausgewählte KV-Zeilen mit kontrolliertem Rückfall prüfen. Flash Next bleibt gesperrt. Für die Offline-Prüfung Ressourcenfreigaben, laufende HIP-Arbeit und fehlgeschlagene Teilallokationen anhand Crucible #640 getrennt betrachten. Ohne belegte Ursache und Behebung des G64-Stillstands keinen Lasttest.
+
 ## G81R5 · 29.12.2026 · Prioritäten nach den neuen Nano-Versuchen
 
 [Stand](G81R5.md) · [Labor](lab86/README.md) · [Wörterbuch und Verifikation](lab86/copy/VIEWS.md) · [Quellvergleich](lab86/upstream.md) · [Qwen4](lab86/qwen/README.md)

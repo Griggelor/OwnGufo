@@ -180,6 +180,11 @@ def drafts81(fast=1, *, guided=True):
             yield details81(event, fast, guided)
 
 
+def run82(fast=1, **options):
+    from test_field70 import with_budget82
+    return with_budget82(run81(fast), **options)
+
+
 def run81(fast=1):
     from test_metrics79 import measured
     return [details81(line.replace("G80", "G81"), fast) for line in measured(run80())]

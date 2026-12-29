@@ -38,7 +38,7 @@ class WireInfo:
     active = False
     escaped = True
     simd84 = False
-    history86 = False
+    history86 = False  # False, True (try scaffold), or "structural" for long text
 
 
 def _history86(payload, placements):
@@ -99,7 +99,7 @@ class WireBody:
     __slots__ = ("parts", "size", "images", "covered", "scaffold")
 
     def __init__(self, payload, images, covered, history=False):
-        parts = _scaffold86(payload, images) if history else None
+        parts = _scaffold86(payload, images) if history is True else None
         self.scaffold = parts is not None
         if parts is None:
             parts = []
@@ -284,28 +284,35 @@ def read_media(raw, unique, finite_number, *, literals=None, wire=None):
     wire path only, validated message images can remain views until send.
     None requests ordinary decoding. No cache survives this call.
     """
-    if (len(raw) < _SIDE or raw.find(b';', 0, _SIDE + 80) < 0
-            or raw.find(b'"data:image/', 0, _SIDE + 16) < 0
-            or raw.find(b'url"', 0, _SIDE) < 0):
-        return None
     if type(raw) is not bytes:
         wire = None
+    # In the middle range a group of 128–256 KiB images can dominate the
+    # body. Bound the total search and keep at least half the body borrowed.
+    # This implies >= 1.25 MiB borrowed on the extended path. Leave small
+    # bodies, large uploads and public (string) translation unchanged.
+    medium = wire is not None and (5 << 19) <= len(raw) <= (4 << 20)
+    side = len(raw)//2 if medium else _SIDE
+    minimum = (2 if medium else 4) * _CHUNK
+    if (len(raw) < _SIDE or raw.find(b';', 0, side + 80) < 0
+            or raw.find(b'"data:image/', 0, side + 16) < 0
+            or raw.find(b'url"', 0, side) < 0):
+        return None
     parts, spans = [], {}
     view = memoryview(raw)
     offset = pos = covered = seen = 0
-    while match := _URL.search(raw, pos, covered + _SIDE + 80):
+    while match := _URL.search(raw, pos, covered + side + 80):
         # A suffix of a longer escaped object key is not a literal URL key.
         if match.start() and raw[match.start() - 1] == 92:
             return None
         seen += 1
         a = match.start(1)
-        if seen > 64 or a - covered > _SIDE:
+        if seen > 64 or a - covered > side:
             return None
         b = raw.find(b'"', match.end())
         if b < 0:
             return None
         pos = b + 1
-        if b - a < 4 * _CHUNK:
+        if b - a < minimum:
             continue
         if len(spans) >= 32 or not _span84(raw, a, b, wire):
             return None
@@ -318,7 +325,7 @@ def read_media(raw, unique, finite_number, *, literals=None, wire=None):
         parts.extend((view[offset:a], b'\\u0000' + slot.encode("ascii")))
         covered += b - a
         offset = b
-    if (not spans or len(raw) - covered > min(_SIDE, len(raw)//2)
+    if (not spans or len(raw) - covered > min(side, len(raw)//2)
             or raw.find(b'\\u0000', offset) >= 0):
         return None
     parts.append(view[offset:])
@@ -360,6 +367,10 @@ def read_media(raw, unique, finite_number, *, literals=None, wire=None):
     if wire:
         opaque = _opaque_images(payload, images)
         wire.history86 = not opaque and _history86(payload, placements)
+        # A long text plus a single non-BMP character can widen the whole
+        # scaffold to four bytes per character. Stream these strings in chunks.
+        if wire.history86 and medium and len(raw) - covered >= 8 * _CHUNK:
+            wire.history86 = "structural"
     if wire and not (opaque or wire.history86):
         # The input is already validated. Restore at most 32 strings in
         # place. Re-parsing would retain two copies of a long text history.

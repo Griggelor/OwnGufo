@@ -201,8 +201,8 @@ def parse_launch(argv, *, thinking_defaults, host, note, require_model):
             errors.append(f"Set {flag} to an integer from {lower} to {2**43 - 1}.")
     if "draft_max" in seen:
         errors.append("Remove --draft-max / --spec-draft-n-max. Gufo sets draft depth per model.")
-    if args.no_mmproj_auto and not args.mmproj:
-        errors.append("Enable vision or specify --mmproj when using --no-mmproj-auto.")
+    if args.no_mmproj_auto and not args.mmproj and (args.direct or not args.model):
+        errors.append("Text-only --no-mmproj-auto requires a Nano model in Studio mode.")
     if args.mtp_model and args.dflash_model:
         errors.append("Choose only one of --mtp-model and --dflash-model.")
     if args.chat_template_file and not Path(args.chat_template_file).name.startswith("unsloth_chat_template_"):

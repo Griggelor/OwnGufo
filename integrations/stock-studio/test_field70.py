@@ -384,3 +384,39 @@ def run80():
 
 def run81():
     return [s.replace("G80", "G81") for s in run80()]
+
+
+def with_budget82(lines, requested=2048, selected=2048, actual=None):
+    """Emit the complete startup contract with independent cache configuration."""
+    cap = selected << 20
+    admission = max(1 << 30, cap)
+    if actual is None:
+        actual = cap
+    reason = "too_small" if 0 < requested < 44 else "pressure" if selected < requested else "requested"
+    result = []
+    for line in lines:
+        line = line.replace("G81", "G82")
+        if "event=memory_plan " in line:
+            plan = line + " checkpoint_bytes=" + (str(cap) if cap else "off")
+            result.append(f"G82 event=nano_budget82 requested_mib={requested} selected_mib={selected} "
+                          f"floor_mib=8192 startup_mib=512 working_mib=3072 reason={reason}")
+            continue
+        if "event=memory_preflight " in line:
+            result.append(line)
+            line = plan
+        if "event=strict_vram phase=capacity_plan" in line:
+            result.append(f"event=nano_host82 checkpoint_bytes={cap} admission_bytes={admission} "
+                          f"host_bytes={admission}")
+        if "event=load_completed " in line:
+            if cap:
+                result.append(f"event=nano_cache82 budget_bytes={actual} margin_mib=512")
+            mode = "on" if cap else "off"
+            result.append("[INFO] [cache] schema=component-cache-v1 event=configured sessions=1 snapshot_entries=128 "
+                          f"capacity_bytes={actual} staging_capacity_bytes=0 disk_capacity_bytes=0 "
+                          f"ram_cache={mode} disk_backing_bytes=0")
+        result.append(line)
+    return result
+
+
+def run82(**options):
+    return with_budget82(run81(), **options)

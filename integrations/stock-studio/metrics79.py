@@ -31,7 +31,7 @@ HOST81 = ("probe81", "skip81", "greedy81", "guided81", "possible81")
 
 
 def _read81(f, counters, source, depth):
-    if counters.get("generation") != 81:
+    if counters.get("generation") not in (81, 82):
         if any(k in f for k in ("fast81", *HOST81)):
             raise ValueError("wrong engine generation")
         return None
@@ -370,7 +370,7 @@ def summarize(report):
         status = ("absent" if not costs else "excluded" if not good else
                   "matched" if _coverage(row, costs) else "partial")
         prefixes = None
-        if (status == "matched" and report.get("generation") == 81
+        if (status == "matched" and report.get("generation") in (81, 82)
                 and ("prefix83" in row or prefix83.required(report))):
             prefixes = prefix83.rebuild(row)
             if prefixes is None:
@@ -394,9 +394,9 @@ def summarize(report):
                                   reference_rounds=nbase)
         out.append(dict(request=i, prompt=row.get("prompt_tokens"), fresh=row.get("prefill_tokens"),
                         status=status, cells=cells))
-        if status == "matched" and report.get("generation") in (80, 81):
+        if status == "matched" and report.get("generation") in (80, 81, 82):
             out[-1]["planner80"] = _planner(costs, nbase, anchor)
-            if report.get("generation") == 81:
+            if report.get("generation") in (81, 82):
                 out[-1]["host81"] = handoff81(row)
                 if prefixes is not None and out[-1]["host81"] is not None:
                     out[-1]["prefix83"] = prefixes
