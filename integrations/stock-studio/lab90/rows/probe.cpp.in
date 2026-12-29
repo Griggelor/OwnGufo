@@ -1,0 +1,86 @@
+#include <cassert>
+#include <cstdio>
+namespace platform {
+using PlatformFile = int;
+constexpr int kInvalidFile = -1;
+struct FileStorage {};
+struct ReadLatency {};
+enum class AdviseHint { kDontNeed };
+bool FileValid(int fd) { return fd>=0; }
+int ReopenCachedRandomReadFile(int fd) { return fd; }
+int DuplicateFile(int fd) { return fd; }
+void CloseFile(int) {}
+int ReopenRandomReadFile(int, bool&) { return -1; }
+void Advise(int,AdviseHint,std::uint64_t,std::uint64_t) {}
+size_t ReadAt(int,std::uint64_t,void*,size_t,std::error_code&) { std::abort(); }
+}
+namespace core { enum class GgmlType { kIQ4_NL, kI32 }; }
+constexpr size_t kWorkers=8, kBatchJobs=1024, kReadBatch=8, kPage=4096, kResidentChunk=8192;
+constexpr size_t kCacheBytes=64*1024;
+constexpr auto kWarmWindow=std::chrono::milliseconds(250), kWarmInterval=std::chrono::milliseconds(10);
+READER_CODE
+int main(){
+  std::atomic_uint reads{0};
+  std::atomic_bool fail{false};
+  const auto reader=[&](int,std::uint32_t row,std::uint8_t* dst,std::size_t n) {
+    ++reads;
+    if (fail) return false;
+    for (size_t j=0;j<n;++j) dst[j]=static_cast<unsigned char>((row*17u+(row>>8)+j*31u)%251u);
+    return true;
+  };
+  const auto decode=[](const std::uint8_t* src,std::uint32_t row,float* dst) {
+    for(unsigned j=0;j<72;++j) {
+      assert(src[j]==(row*17u+(row>>8)+j*31u)%251u);
+      dst[j]=float(src[j])+float(row)*256;
+    }
+  };
+  auto table=NgramTable::OpenEncoded(0,0,50000,72,72,decode,nullptr,reader);
+  assert(table);
+  constexpr unsigned slots=512;
+  table->ReserveGather(4096);
+  auto read=[&](unsigned row){
+    float out[72];
+    assert(table->Read({&row,1},out));
+    for(unsigned j=0;j<72;++j)
+      assert(out[j]==float((row*17u+(row>>8)+j*31u)%251u)+float(row)*256);
+  };
+  for(int j=0;j<4096;++j) read(2+(j%2)*slots);
+  const unsigned alternating=reads;
+  read(3);
+  const unsigned start=reads;
+  for(int j=0;j<4096;++j) read(3+(j%2)*(slots-1));
+  assert(reads==start);
+  std::uint32_t row=8888;
+  float out[72];
+  NgramGatherOwner bad[]={{SIZE_MAX,nullptr},{2,nullptr}};
+  const bool overflow=table->StartRead({&row,1},out,bad);
+  if(overflow) assert(table->WaitRead());
+  row=9876;
+  fail=true;
+  assert(!table->Read({&row,1},out));
+  fail=false;
+  read(row);
+  std::vector<std::uint32_t> ids(4096);
+  std::vector<float> output(ids.size()*72);
+  NgramCounters a,b;
+  NgramGatherOwner owners[]={{0,nullptr},{1024,&a},{3072,&b}};
+  for(unsigned r=0;r<12;++r){
+    for(unsigned i=0;i<ids.size();++i) ids[i]=((i%2048)*773+37*r)%50000;
+    assert(table->StartRead(ids,output,owners));
+    assert(!table->StartRead(ids,output,owners));
+    assert(table->WaitRead());
+    assert(!table->WaitRead());
+    for(unsigned i=0;i<ids.size();++i)
+      for(unsigned j=0;j<72;++j)
+        assert(output[i*72+j]==float((ids[i]*17u+(ids[i]>>8)+j*31u)%251u)+float(ids[i])*256);
+  }
+  for(const auto t:{a.Load(),b.Load()}) assert(t.rows==t.dedup_rows+t.cache_hits+t.disk_reads);
+  assert(b.Load().dedup_rows==12*2048);
+  auto one=NgramTable::OpenEncoded(0,0,3,72,kCacheBytes,decode,nullptr,reader);
+  for(unsigned i=0;i<3;++i) assert(one->Read({&i,1},out));
+  auto resident=NgramTable::OpenEncoded(0,0,32,72,72,decode,nullptr,reader,true);
+  const unsigned before=reads;
+  for(unsigned i=0;i<32;++i) assert(resident->Read({&i,1},out));
+  assert(reads==before);
+  std::printf("alternating=%u overflow_accepted=%d worker_rows=49152 resident=32\n",alternating,int(overflow));
+}

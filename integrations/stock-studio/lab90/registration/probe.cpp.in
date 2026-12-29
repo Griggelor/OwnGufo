@@ -1,0 +1,68 @@
+void check_lock() {
+  bool acquired = false;
+  std::thread([&]{
+    auto& lock = gufo::hip::strict71::HostLock();
+    acquired = lock.try_lock();
+    if (acquired) lock.unlock();
+  }).join();
+  assert(acquired == !strict);
+}
+
+using namespace gufo::hip::detail;
+void exercise(bool expected, bool attempted = true) {
+  calls = commits = 0;
+  auto result = CommitPages(n);
+  assert(!calls && commits == unsigned(attempted));
+  assert(bool(result) == expected && ledger == (expected ? n : 0));
+  if (expected) {
+    assert(result.data == cpu && registered && owned);
+    if (gpu != cpu)
+      assert(held == alias-page && held+extent == alias+n);
+    else assert(!held);
+    ReleasePages(result, n);
+  }
+  assert(!ledger && !held && !registered && !owned && !pinned);
+}
+int main(int argc, char** argv) {
+  assert(argc == 2);
+  strict = true;
+  committed = physical = (8ull<<30) + n;
+  if (*argv[1] == 'c') {
+    occupied = alias+n-1;
+    return CommitPages(n) ? 92 : 0;
+  }
+  if (*argv[1] == 'r') {
+    fail_unregister = true;
+    if (argv[1][1] == 'o') occupied = alias;
+    auto pages = CommitPages(n);
+    if (pages) ReleasePages(pages, n);
+    return 93;
+  }
+  for (bool policy : {false,true}) {
+    strict = policy;
+    committed = (strict ? 8ull : 4ull) * (1ull<<30) + n;
+    --committed;
+    exercise(false, false);
+    ++committed;
+    --physical;
+    exercise(!strict, !strict);
+    ++physical;
+    reg_error = true;
+    exercise(false);
+    reg_error = false;
+    gpu = cpu;
+    exercise(true);
+    gpu = nullptr;
+    exercise(false);
+    gpu = alias;
+    query_error = true;
+    exercise(false);
+    query_error = false;
+    for (auto k : {-4097,-4096,-1,0,1,int(n)-1,int(n),int(n)+1}) {
+      occupied = alias+k;
+      exercise(k < -4096 || k >= int(n));
+    }
+    occupied = nullptr;
+    exercise(true);
+  }
+}
