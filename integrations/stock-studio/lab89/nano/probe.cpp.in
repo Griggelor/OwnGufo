@@ -1,0 +1,101 @@
+#include <bit>
+#include <cassert>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+#define __device__
+#define __host__
+#define __global__
+#define __forceinline__ inline
+#define __launch_bounds__(x)
+using __half = _Float16;
+using std::isfinite;
+struct int4 { int x,y,z,w; };
+struct uint4 { std::uint32_t x,y,z,w; };
+int4 make_int4(int a,int b,int c,int d) { return {a,b,c,d}; }
+float __half2float(__half h) { return static_cast<float>(h); }
+struct {unsigned x;} gridDim{1},blockDim{1},blockIdx{0},threadIdx{0};
+void atomicOr(unsigned* dst,unsigned v) { *dst |= v; }
+#include "q6.inc"
+using namespace hipk;
+static_assert(std::endian::native==std::endian::little && sizeof(int4)==16);
+
+void unpack(int k, int row_bytes) {
+  constexpr int guard=0x5a;
+  assert(Q6Bytes(256,k)==256u*row_bytes);
+  std::vector<std::uint8_t> lo(Q6RowStride(k),guard), hi(Q6QhStride(k),guard);
+  std::vector<std::int8_t> scales(Q6ScStride(k),guard);
+  std::vector<__half> d(k/256);
+  for(int j=0;j<k/256;++j) d[j]=static_cast<__half>((j+1)/64.f);
+  for(int j=0;j<k/16;++j) scales[j]=j%17-8;
+  for(int seed=0;seed<64;++seed) {
+    auto code=[&](int i) {return (seed+13*i+7*(i/32)+i/256)%64;};
+    // Build the four groups of each 128-element slab independently.
+    for(int half=0;half<k/128;++half) for(int j=0;j<32;++j) {
+      const int i=128*half+j;
+      int a=code(i), b=code(i+32), c=code(i+64), e=code(i+96);
+      lo[64*half+j]=(a&15)|((c&15)<<4);
+      lo[64*half+j+32]=(b&15)|((e&15)<<4);
+      hi[32*half+j]=(a/16)|((b/16)<<2)|((c/16)<<4)|((e/16)<<6);
+    }
+    for(int i=0;i<k;i+=16) {
+      uint4 l,h;
+      std::memcpy(&l,lo.data()+Q6QlOffset16(i),16);
+      std::memcpy(&h,hi.data()+Q6QhOffset16(i),16);
+      auto v=Q6Unpack16(l,h,Q6QlShift(i),Q6QhShift(i));
+      std::int8_t actual[16];
+      std::memcpy(actual,&v,16);
+      for(int j=i;j<i+16;++j) {
+        const int q=code(j)-32;
+        assert(actual[j-i]==q);
+        assert(Q6DequantElement(lo.data(),hi.data(),scales.data(),d.data(),j)
+               == q*scales[j/16]*float(d[j/256]));
+      }
+    }
+  }
+}
+
+bool allowed(__half d,int scale) {
+  std::int8_t sc[16]{};
+  sc[15]=scale;
+  unsigned fail=0;
+  Q6ScaleFoldCheckKernel(sc,&d,1,1,16,&fail);
+  return fail==0;
+}
+int main() {
+  unpack(768,630);
+  unpack(3072,2584);
+  unpack(4096,3552);
+  unpack(6144,5168);
+  unpack(12288,10272);
+  constexpr std::size_t mib=1<<20;
+  assert(Q8Bytes(262144,3072)==880*mib && Q6Bytes(262144,3072)==646*mib);
+  assert(allowed(0,127) && allowed(65504,0) && !allowed(INFINITY,0) && !allowed(NAN,1));
+  assert(allowed(static_cast<__half>(0x1p-22f),1) && !allowed(static_cast<__half>(0x1p-23f),1));
+  assert(allowed(static_cast<__half>(2047.f/256),1) && !allowed(8,1));
+  int pass=0, rounded=0;
+  for(std::uint16_t bits=1;bits<0x7c00;++bits) {
+    __half d=std::bit_cast<__half>(bits);
+    for(int sc=-128;sc<=127;++sc) {
+      if(!sc) continue;
+      float exact=float(d)*sc;
+      const bool ok=allowed(d,sc);
+      assert(ok==(std::fabs(exact)>=static_cast<__half>(0x1p-22f) && std::fabs(exact)<=2047.f/256));
+      if(!ok) continue;
+      ++pass;
+      __half ds=static_cast<__half>(exact*kQ6FoldScale);
+      assert(std::fabs(float(ds))>=0x1p-14f && std::fabs(float(ds))*32<=65504);
+      rounded+=float(ds)*kQ6FoldInv!=exact;
+    }
+  }
+  __half example=static_cast<__half>(1025.f/1024);
+  assert(allowed(example,3));
+  __half ds=static_cast<__half>(float(example)*3*kQ6FoldScale);
+  assert(float(ds)*kQ6FoldInv==3.00390625f && float(example)*3==3.0029296875f);
+  assert(pass==3225881 && rounded==2759570);
+  std::printf("accepted=%d rounded_scales=%d\n",pass,rounded);
+}

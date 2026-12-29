@@ -2,6 +2,28 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G82R2 · 29.12.2026 · Windows x64, StrictVRAM
+
+**[Geprüftes Windows-Vollpaket bei GitHub Actions](https://github.com/Griggelor/OwnGufo/actions/runs/52624376914/artifacts/18187454262)** · [Paketquellen](https://github.com/Griggelor/OwnGufo/tree/43ac5a5f741bc1b706c01f8bbe3167d02489b8ce/integrations/stock-studio) · [Bau](BUILD.md) · [Prüfstatus](STATUS.md) · [Technik und Feldtest](G82R2.md)
+
+Das äußere GitHub-Artefakt enthält `OwnGufo-Windows-x64.zip`. Die separat bereitgestellte Datei `OwnGufo-G82R2-StrictVRAM-Windows-x64.zip` ist dasselbe innere ZIP. 152.031.542 Bytes, 492 Einträge einschließlich Manifest. Die Modellgewichte bleiben separat.
+
+| Gegenstand | SHA-256 |
+|---|---|
+| Vollpaket für Windows x64 | `e1442ea5cb414396b60a776e3270f90c092364efcec6c543dadd4446088b9b44` |
+| Äußeres GitHub-Artefakt 18187454262 | `d565b52fb2c0a31b5767f329ab664540086fb01a085fad417f023f903c753c8c` |
+| Innere Adapterdatei `OwnGufo-Adapter-G82R2.zip` | `008ca362a58cc3b57506097b17ffd56a51325ffff8d07b09cb0a0bd329d3f019` |
+| [Native G82R2-Artefaktdatei](https://github.com/Griggelor/OwnGufo/actions/runs/52603584926/artifacts/18188390210) | `ee8d3dfcbd6df0374f7dbf50ca075003ef35e305f661fd64aba6d4b1aa2bd770` |
+| `gufo/gufo.exe` | `37d22e485f388852c9b2fc10590d6539de376c0898897897d7927ba935cf02f6` |
+| `gufo/amdhip64_7.dll` | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+| [Separates HIP-Testprogramm im äußeren Laborarchiv](https://github.com/Griggelor/OwnGufo/actions/runs/52607763526/artifacts/18181386983), Hash des Laborarchivs | `eaeb1beb12cf5c2783d0a39c435f400a6a5929c446bec7edef2a2739c3061a39` |
+
+**Installation.** Das innere ZIP vollständig in einen neuen, beschreibbaren Ordner entpacken. G82R1 getrennt aufheben. In Studio den neuen Ordner `Adapter` auswählen. `gufo`, `reference` und die Laborordner daneben lassen. Beide Starter melden `Gufo Studio G82R2` und `OwnGufo-G82-4da5cd87`. Der Anfang des neuen EXE-Hashs lautet `37d22e485f388852`.
+
+**Erste Prüfung.** Qwen4 Q4, DFlash2 und BF16-Bildprojektor. Zuerst eine kurze Anfrage, dann denselben langen Chat mit sechs Bildern. Bei `checkpoint_bytes=off` und `ram_cache=off` und unauffälligem Verlauf eine Folgefrage und das Neuladen prüfen. Bei einem Schutzstopp abbrechen und die Diagnose sichern. 262.112 konfigurierte Positionen nutzen die bisherige automatische Platzierung. Strikte Qwen4-Q4-Prüfung mit höchstens 131.072 Kontextplätzen gesondert beurteilen. Die separate N-Gramm-Tabelle kann dateibasiert bleiben. Nano bleibt standardmäßig strikt.
+
+**Getrennte Diagnosen.** `Adapter\VRAM-Test.cmd` nur bei entladenen Modellen und beendeten Servern. Es ist ein isolierter Versuch mit synthetischen Daten. `Adapter\Flash-Ereignisse.cmd` liest nach Bestätigung nur das Zeitfenster des früheren Vorfalls auf dem betroffenen Rechner. Beide Programme legen ihre Berichte lokal ab. Flash Next bleibt blockiert.
+
 ## G82R1 · 29.12.2026 · Windows x64, StrictVRAM
 
 **[Geprüftes Windows-Vollpaket bei GitHub Actions](https://github.com/Griggelor/OwnGufo/actions/runs/52600184420/artifacts/18179176985)** · [Paketquellen](https://github.com/Griggelor/OwnGufo/tree/eb91a3c223c985bf787fd6b4a648eab193d9e823/integrations/stock-studio) · [Feldbefund und Nachtest](G82R1.md) · [Prüfstatus](STATUS.md) · [Bau](BUILD.md)

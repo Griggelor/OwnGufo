@@ -108,12 +108,14 @@ struct Staged {
   Key key{};
   Ring scratch{};  // full mock ring for addressing, only key.rows are publishable
   bool ready=false, spent=false;
-  bool start(Model& m, Key k) {
+  Ring* destination=nullptr;
+  bool start(Model& m, Key k, Ring& target) {
     const auto f=m.executor_->f;
     if (spent || ready || !f.data || f.count!=1 || !k.rows || k.rows>8 ||
         k.offset<f.ranges[0].first || k.offset-f.ranges[0].first>=f.ranges[0].rows ||
         k.rows>f.ranges[0].rows-(k.offset-f.ranges[0].first)) return false;
     key=k;
+    destination=&target;
     auto st=state(scratch,k.pos);
     auto src=f.data+f.ranges[0].row+(k.offset-f.ranges[0].first);
     m.dflash_->Inject(0,st,src,k.pos,k.rows);
@@ -126,6 +128,9 @@ struct Staged {
     spent=true;
     if (!ready || !completed || !(current==key) || !keep || keep>key.rows ||
         st.valid!=key.pos || st.first>key.pos) return false;
+    if (&live!=destination || st.ctx!=live[0].data()) return false;
+    for (int l=0;l<5;++l)
+      if (st.k[l]!=live[1+2*l].data() || st.v[l]!=live[2+2*l].data()) return false;
     for (unsigned i=0;i<keep;++i) {
       auto at=(key.pos+i)%Dflash2::kRingRows;
       for (unsigned j=0;j<live.size();++j) live[j][at]=scratch[j][at];
@@ -155,7 +160,7 @@ int main() {
           ref.D2Commit(false,pos,keep,off);
           auto st=state(live,pos);
           Staged work;
-          assert(work.start(model,key) && live==seed);
+          assert(work.start(model,key,live) && live==seed);
           assert(work.finish(key,keep,live,st));
           assert(!work.finish(key,keep,live,st));
           assert(st.valid==ref.d2_.valid && st.first==ref.d2_.first &&
@@ -175,7 +180,7 @@ int main() {
           Ring live=seed;
           auto st=state(live,pos);
           Staged work;
-          assert(work.start(model,key));
+          assert(work.start(model,key,live));
           Key changed=key;
           unsigned kept=n;
           if (mode==0) ++changed.epoch;
@@ -192,15 +197,30 @@ int main() {
           assert(live==seed && valid==st.valid && !st.stored);
           ++denied;
         }
+        // A key names the invocation. It cannot establish which allocation
+        // still owns each plane when the result reaches the consumer.
+        for (int plane=-2;plane<11;++plane) {
+          Ring live=seed, other=seed;
+          auto st=state(live,pos);
+          Staged work;
+          assert(work.start(model,key,live));
+          if (plane==-2) st=state(other,pos);
+          if (plane==0) st.ctx=other[0].data();
+          if (plane>0 && plane%2) st.k[plane/2]=other[plane].data();
+          if (plane>0 && !(plane%2)) st.v[plane/2-1]=other[plane].data();
+          assert(!work.finish(key,n,plane<0 ? other : live,st));
+          assert(st.valid==pos && !st.stored && live==seed && other==seed);
+          ++denied;
+        }
         exec.f.count=2;
         Staged rejected;
-        assert(!rejected.start(model,key));
+        assert(!rejected.start(model,key,seed));
         exec.f.count=1;
         --exec.f.ranges[0].rows;
-        assert(!rejected.start(model,key));
+        assert(!rejected.start(model,key,seed));
         exec.f.data=nullptr;
-        assert(!rejected.start(model,key));
+        assert(!rejected.start(model,key,seed));
       }
-  assert(compared==864 && denied==1728);
+  assert(compared==864 && denied==4224);
   std::printf("%u prefix comparisons, %u aborted or stale attempts rejected\n",compared,denied);
 }

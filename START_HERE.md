@@ -2,7 +2,15 @@
 
 **Arbeitszweig [studio](https://github.com/Griggelor/OwnGufo/tree/studio).** Dieser Fork enthält das vollständige Projekt für Windows, die Studio-Integration, die eigene Gufo-Engine, Prüfszenarien, Build-Workflows und Messhistorie. Zur Fortsetzung reicht dieses Repo. Vorherige Chats, lokale Pfade und das frühere Entwicklungsrepo sind entbehrlich. Private Gewichte, der reale Chatverlauf sowie Feldlogs bleiben außerhalb des Repos.
 
-**29.12.2026 · [G82R1](integrations/stock-studio/G82R1.md)** ist das aktuelle portable Windows-Testpaket für Nano und Qwen4. [Paket](integrations/stock-studio/PORTABLE.md) · [Prüfstatus](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bau](integrations/stock-studio/BUILD.md)
+**29.12.2026 · [G82R2](integrations/stock-studio/G82R2.md)** ist das aktuelle portable Windows-Testpaket für Nano und Qwen4. [Vollpaket und Prüfsummen](integrations/stock-studio/PORTABLE.md) · [Tests](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bau](integrations/stock-studio/BUILD.md) · [Neue Vergleichsprojekte](integrations/stock-studio/lab89/README.md)
+
+**Aktiv.** Neue native EXE auf derselben G82-Basis, Windows-Zeilenenden im Qwen-Kopierindex, DFlash2-Speicherplanung und Eigentümerwechsel bei Ausnahmen. Der Adapter prüft den vollständigen HTTP-Abschluss. Der Schutzstopp bei Qwen4 mit sechs Bildern und 123.644 gezählten Eingabepositionen erfolgte bei 4.654 MiB Shared. Wie G82R1 deaktiviert R2 zusätzliche Qwen4-Checkpoints im RAM. Keine Lockerung des 4.096-MiB-Wächters. Nano lief laut Nutzer mit G82. StrictVRAM bei Nano und Flash-Next-Sperre beibehalten.
+
+**Nächste Schritte.** Qwen4 zuerst mit demselben langen Bildchat, Folgefrage und erneutem Laden prüfen. 262.112 konfiguriert im Automatikprofil von der strikten Q4-Prüfung bis 131.072 trennen. Die dateibasierte N-Gramm-Tabelle ist offen. Separater HIP-Versuch für VRAM-Checkpoints nur bei entladenen Modellen. Windows-Ereignisse für den G64-Systemstillstand ohne Flash-Start abgleichen. NPU und vorgezogene DFlash2-Zeilen liegen als Hostversuche im Repo. Für keine der neuen Maßnahmen wurde ein Durchsatzgewinn auf der 8060S nachgewiesen.
+
+### Ausgangsstand G82R1
+
+**29.12.2026 · [G82R1](integrations/stock-studio/G82R1.md)** war das vorherige portable Windows-Testpaket für Nano und Qwen4. [Paket](integrations/stock-studio/PORTABLE.md) · [Prüfstatus](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bau](integrations/stock-studio/BUILD.md)
 
 **Feldstand.** Nano lief laut Nutzer mit G82. Beide nachgereichten Protokolle zeigen Qwen4. Beim langen Bildchat mit 123.644 gezählten Eingabepositionen stoppte der Windows-Wächter den eigenen Prozess bei 4.654 MiB Shared. Der zweite native Ladevorgang gelang, die Ursache des späteren Prozessendes bleibt offen. G82R1 schaltet bei Qwen4 auf der gepinnten G82-Engine den optionalen RAM-Checkpoint-Pool aus. Die native Engine und die Nano-Regeln sind unverändert. Die Shared-Schwelle bleibt bei 4.096 MiB.
 

@@ -2,6 +2,69 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G82R2 · Windows-Build und Gegenproben
+
+[Native Quellen](https://github.com/Griggelor/OwnGufo/commit/34ac42ea67d00b620c88ee7e6a0d1dd3d5538629) · [HIP-Operator mit Verzweigung](https://github.com/Griggelor/OwnGufo/commit/e15748f3bfdb070d1795fb8c80a10546d89c157c) · [Adapter und Tests](https://github.com/Griggelor/OwnGufo/commit/43ac5a5f741bc1b706c01f8bbe3167d02489b8ce) · [Artefakte und Prüfsummen](PORTABLE.md)
+
+Für die zusätzlichen Prüfungen in `lab89` den Stand der Dokumentation nach der Paketierung verwenden. Der Quellstand für das Paket ist separat gebunden. Der native Workflow wendet auf den unveränderten Checkout `4da5cd873eee8af0baa9ff267770fa9ea1119518` zuerst `native82/apply.py` und danach `native82/revision2.py` an. Die Reihenfolge und die Hashes der drei zusätzlichen Eingaben sind fest. Die [Windows-Kompilierung](../../.github/workflows/windows-g82.yml) und der [HIP-Build](../../.github/workflows/studio-gpu-lab88.yml) verwenden getrennte Jobs. Die auszuliefernde Laufzeit bleibt gegenüber G82R1 unverändert. Der [Adapterworkflow](../../.github/workflows/studio-adapter.yml) prüft zusätzlich Ursprung, Abschlussstatus, Artefaktkennung, Hash und ausführbare Datei der neuen Vergleichsrechnung. Der Test der Windows-Ereignisabfrage läuft nur im explizit dafür gekennzeichneten, von GitHub bereitgestellten Windows-Job.
+
+Unter Linux ab `integrations/stock-studio`. `CLEAN` bezeichnet den unveränderten Gufo-Checkout. `BASE` und `R2` sind neue, noch nicht existierende Verzeichnisse außerhalb des Checkouts. `CRUCIBLE` bezeichnet den Quellstand e9bb8744c819bb3552bb990a9bfa42ce7c05636f. Der zusätzliche Vergleich benötigt nur die zwei im Skript gebundenen Header. Bei der CI ohne dieses Argument entfällt der Crucible-Teil. In der lokalen Umgebung unter ptrace war LeakSanitizer nicht verfügbar. Adressprüfung und UBSan liefen weiter.
+
+```sh
+set -eo pipefail
+export ASAN_OPTIONS=detect_leaks=0
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I -B checks/mcp61.py
+python3 -I -B lab87/qwen_backing.py "$CLEAN"
+python3 -I -B lab88/layout/check_layout.py "$CLEAN"
+python3 -I -B lab88/rows/check.py "$CLEAN"
+python3 -I -B lab88/private/check.py "$CLEAN"
+python3 -I -B lab88/flash/check.py --sanitize
+python3 -I -B lab88/flash/check.py --g82 --sanitize --source "$CLEAN/src/families/qwen/qwen4exp_engine/dflash2.cpp"
+python3 -I -B lab88/alias/check.py
+python3 -I -B lab88/dflash/shortlist.py -v
+python3 -I -B lab88/width/check.py "$CRUCIBLE"
+cp -r "$CLEAN" "$BASE"
+python3 -B native82/apply.py "$BASE"
+cp -r "$BASE" "$R2"
+python3 -B native82/revision2.py "$R2"
+python3 -I -B lab88/native/check_native.py "$BASE" "$R2"
+python3 -I -B lab89/overlap/check.py "$R2"
+python3 -I -B lab89/npu/q8.py "$CLEAN"
+python3 -I -B lab89/checkpoints/check.py
+python3 -I -B lab89/nano/check.py
+python3 -I -B lab89/transport/check.py -v
+python3 -I -B lab89/transport/check.py --baseline -v
+python3 -I -B lab89/transport/vision_rows.py
+g++ -x c++ -std=c++20 -Wall -Wextra -Werror -O1 -no-pie -fsanitize=address,undefined -fno-sanitize-recover=all lab88/vram/vram88.hip -o /tmp/vram88
+/tmp/vram88 --check-install
+```
+
+Zusätzlich nur auf einem Testsystem mit mindestens 7 GiB freiem RAM und entsprechendem Prozessbudget für den vollständigen CPU-Ersatzlauf `python3 -I -B lab88/vram/host_transfer.py --full`. Das Skript ersetzt HIP, verwendet die vollen Puffer und erzeugt keinen GPU-Bericht.
+
+Für die Rekonstruktion aus [engine67.json](engine67.json) am Adaptercommit die acht unveränderten äußeren Artefakte nebeneinander als `engine.zip`, `reference.zip`, `lab82.zip` bis `lab86.zip` und `lab88.zip` ablegen. Die innere Adapterdatei heißt hier `adapter.zip`. `BUNDLE` ist das innere vollständige Windows-Archiv. Das Register für G82R2 in `lab83/repack.py` stammt aus dem Dokumentationscommit nach dem Bau.
+
+```sh
+REV=43ac5a5f741bc1b706c01f8bbe3167d02489b8ce
+python3 -I -B lab89/npu/check.py engine.zip
+python3 -B checks/archive73.py "$BUNDLE" engine.zip "$REV"
+python3 -B assemble67.py adapter.zip engine.zip fresh82r2 rebuilt82r2.zip "$REV" \
+  ee8d3dfcbd6df0374f7dbf50ca075003ef35e305f661fd64aba6d4b1aa2bd770 \
+  82:34ac42ea67d00b620c88ee7e6a0d1dd3d5538629
+python3 -I -B lab83/repack.py fresh82r2
+runtime=fresh82r2/Adapter/runtime
+python3 -I -B lab89/transport/check.py --runtime "$runtime" -v
+python3 -I -B lab89/transport/drain.py "$runtime"
+python3 -I -B lab81/flash_fixture.py "$runtime" | cmp - lab81/flash_fixture.csv
+python3 -I -B lab81r1/loopback.py "$runtime"
+python3 -I -B lab84/loopback84.py "$runtime"
+python3 -I -B lab85/loopback85.py "$runtime"
+python3 -I -B lab87/qwen_wire.py "$runtime"
+python3 -I -B lab83/check_caps.py
+python3 -I -B lab84/check_screen.py
+python3 -I -B lab85/check_suffix.py
+```
+
 ## G82R1 · Qwen4 und Studio-Fehlerbehandlung
 
 [Adapter-Quellen eb91a3c2](https://github.com/Griggelor/OwnGufo/tree/eb91a3c223c985bf787fd6b4a648eab193d9e823/integrations/stock-studio) · [Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/52600184420) · [Prüfsummen](PORTABLE.md)

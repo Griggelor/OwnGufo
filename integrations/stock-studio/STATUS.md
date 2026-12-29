@@ -2,6 +2,24 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G82R2 · 29.12.2026 · Qwen4, Checkpoints, Streaming
+
+**[Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52624376914/artifacts/18187454262)** · [Details und Nachtest](G82R2.md) · [Prüfsummen](PORTABLE.md) · [Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/52624376914) · [Paketcommit](https://github.com/Griggelor/OwnGufo/commit/43ac5a5f741bc1b706c01f8bbe3167d02489b8ce) · [Neue Untersuchungen](lab89/README.md)
+
+**Aktiv im Paket.** Neuer [Windows-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52603584926) mit nativer G82-Kennung. Qwen-Lookup behandelt nummerierte CRLF-Ansichten, DFlash2 rechnet bei der Sitzungsplatzierung mit der Heapgröße und räumt bei fehlgeschlagenem Eigentümerwechsel auf. Studio hält den letzten SSE-Marker bis zum vollständigen HTTP-Ende zurück. Die Diagnose berücksichtigt später gewachsene Cache-Seiten. Qwen4 ohne zusätzliche RAM-Checkpoints, Nano mit adaptiver Grenze und StrictVRAM. 4.096 MiB Shared bleiben die Schutzgrenze. Kein neues SSD-Streaming. Die separate Qwen4-N-Gramm-Tabelle kann weiter auf Dateien zugreifen.
+
+**Nachgewiesen**
+
+- 764 Tests auf Windows, darunter ein echter Windows-API-Test der Ereignisabfrage auf dem CI-Rechner. Dazu fünf isolierte MCP-Szenarien, beide nativen Prüfaufträge einschließlich fünf Rust-Tests des Textstarts und 38 Tests beim Adapterbau. Linux lokal 758 bestanden, sechs Windows-Fälle übersprungen.
+- [Vorheriger Prüflauf](https://github.com/Griggelor/OwnGufo/actions/runs/52623336267) scheiterte beim Kompilieren einer C++-Gegenprobe. Das über stdin kompilierte Programm fand einen älteren Header im umgebenden Projekt. Ein absichtlich falscher Header reproduzierte den Fehler. Die Probe bezieht die Header jetzt aus dem geprüften Quellbaum und enthält den Negativfall. Bestätigt wurden die Korrektur von 1.503.232 Bytes Unterdeckung der Planung und der Wechsel von null auf 999 exakte Siebener-Fortsetzungen bei 999 synthetischen CRLF-Fällen. Keine physische Einsparung oder Geschwindigkeitsmessung.
+- Beide entpackten Starter und die Server-CLI unter Windows mit minimalem PATH. Die Parser akzeptierten Nano MTP, Qwen4 Q4 mit MTP bzw. DFlash2 und Qwen4 Q8 mit DFlash2. Beide Qwen4-Vorschauen, die Flash-Sperre im Modellplan, die Installation und der Abbruch aller sieben optionalen GPU-Prüfprogramme sowie die Ablehnung der Ereignisabfrage bestanden. Kein Modellstart mit echten Gewichten.
+- [TCP-Proben](lab89/transport/README.md) gegen die entpackten Laufzeiten. G82R1 verfehlte 17 Teilerwartungen der neuen Tests, G82R2 bestand alle sechs Testmethoden einschließlich Abbruch und Wiederanfrage. [Sechs synthetische PNGs](lab87/qwen_wire.py) mit vorgegebener Tokenzahl 123.644 und historischen Bytegrößen, 2.862.768 → 2.862.698 Bytes. Count- und Chat-Inhalt zweimal identisch, 200 im Normalfall und 503 mit Speicherwächter. Bildfolge A–B–A zweimal, 18 Originalnutzlasten und sechs Proben. Flash-Plan offline bytegleich mit der Referenz.
+- 492 Archiveinträge mit Manifest, 374 Dateien im Gufo-Verzeichnis, 37 Laufzeitmodule und 25 Batchstarter. Lokaler Neuaufbau aus acht nativen Eingangsarchiven und dem Adapter. Die 491 Nutzdateien und das dekodierte Manifest sind identisch. Nach Wiederherstellung der Windows-ZIP-Metadaten und Manifestdarstellung stimmt der SHA-256 des kompletten ZIP bytegenau.
+
+**Separat implementiert.** Der [HIP-Checkpointversuch](https://github.com/Griggelor/OwnGufo/actions/runs/52607763526) ist kompiliert und zum freiwilligen Aufruf über `Adapter\VRAM-Test.cmd` enthalten. Die vollständige CPU-Nachbildung mit bis zu 5.491.200.004 Bytes Puffer bestand. Das ist kein Transfer auf der 8060S. Keine Umstellung des Servers. Die [NPU-Speicherrechnung](lab89/npu/README.md) und die [Vorbereitung von DFlash-Zeilen](lab89/overlap/README.md) sind Versuche im Repository. Keine neue Modell- oder Qualitätsfreigabe.
+
+**Offen.** Zuerst Qwen4 mit sechs Bildern und 123.644 gezählten Eingabepositionen, danach Folgefrage und erneutes Laden. Der Stopp bei 4.654 MiB Shared unter G82 und das nachfolgende Prozessende sind getrennt zu prüfen. Das kürzere Q4-StrictVRAM-Profil bis 131.072 ist kein Ersatz für die ursprüngliche Konfiguration mit 262.112. Nano lief laut Nutzer mit G82. Für R2 fehlen reale Messungen beider Modelle einschließlich eines frischen 130.000er Laufs mit Vision und Tools. Flash Next bleibt nach dem G64-Systemstillstand über beide Adapterstarter gesperrt. `Adapter\Flash-Ereignisse.cmd` liest nur mit Bestätigung die damaligen Windows-Systemereignisse.
+
 ## G82R1 · 29.12.2026 · Qwen4 und gemeinsame GPU-Speicherbelegung
 
 **[Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52600184420/artifacts/18179176985)** · [Evidenz und Nachtest](G82R1.md) · [Prüfsummen](PORTABLE.md) · [Bauanleitung](BUILD.md) · [Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/52600184420)

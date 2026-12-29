@@ -1,0 +1,24 @@
+# Labor 89 · Checkpoints auf Windows mit 96 GiB GPU und 32 GiB Host
+
+Stand 29.12.2026. **Qwen4 im G82R2-Profil bei abgeschaltetem RAM- und Disk-Cache belassen.** Keiner der drei Ansätze erklärt den Abbruch bei 4.654 MiB Shared. Eine kleinere Registrierung senkt nicht automatisch die Host-Nutzdaten oder den Commit. Für Nano mit aktivem RAM-Cache hat der Adressschutz die höchste Priorität.
+
+## Prüfung der Originale
+
+- [Basalt #5403](https://github.com/jesdga95/basalt/pull/5403), offen. Der [Kopf 17af2d9c](https://github.com/jesdga95/basalt/blob/17af2d9c5dd4cdd9d2152d372e56c2ece432e4e4/src/core/checkpoint_transfer.cpp#L179-L343) lässt den Pool bei begrenzter Registrierung auslagerbar. Das Programm reserviert einen separaten Geräteblock für die **gesamte** Momentaufnahme. Dazu kommt ein gepinnter Hostpuffer von 1 bis 128 MiB. Bei Fehlschlag der größeren Anforderung versucht der Code 1 MiB. Übersteigt die Summe ungepinnter Segmente die tatsächliche Kapazität, speichert er synchron. Restore kann den Geräteblock weiter nutzen, umgeht aber den Zwischenpuffer. Die fremde Messung mit 442 MiB Pool und 348 MiB zusätzlich gepinnten Experten bezieht sich auf ein anderes CUDA-Modell mit SSD-Auslagerung und einen früheren Stand. Für OwnGufo lohnt ein separater Test mit einem begrenzten Zwischenpuffer vor allem bei der Übertragung privater Daten.
+- [Basalt #5398](https://github.com/jesdga95/basalt/pull/5398), offen. Die [Implementierung ce1727e0](https://github.com/jesdga95/basalt/blob/ce1727e05e020c9aa6ffa6a4f338df689fa40970/include/basalt/platform/memory.hpp#L436-L456) behält nach der ersten Rückgabe den höchsten bekannten freien RAM auch oberhalb des Vorwarnbereichs. Der PR-Text beschreibt noch ein Zurücksetzen. Bei 8 GiB Untergrenze und 1 GiB Vorwarnung löst ein Rückgang von 9 GiB um ein Byte deshalb keine weitere Rückgabe aus. Erst 256 MiB Abfall und 250 ms genügen. [Saubere Dateiseiten freigeben und neu messen](https://github.com/jesdga95/basalt/blob/ce1727e05e020c9aa6ffa6a4f338df689fa40970/src/program/serve/runtime.cpp#L337-L378) ist nur mit bekanntem Besitzer vor dem harten Stopp sinnvoll. Bei weiter verwendeten N-Gramm-Daten können erneute Dateizugriffe entstehen. Keine gepinnten Zustände verwerfen, keinen Shared-Stopp aufschieben.
+- [Gufo #2690](https://github.com/gufo-org/gufo/pull/2690) wurde am 29.12. um 20:29 UTC integriert. Adressschutz und [CommitPages/ReleasePages im Merge a8bd2896](https://github.com/gufo-org/gufo/blob/a8bd289604c2d9a41f6d98de08dba4fc89d0a9be/src/runtime/hip/committed_backing.cpp#L25-L90) stimmen in den geprüften Ausschnitten mit [Labor 88](../../lab88/alias/pr2690.inc) überein. Bei simulierter verweigerter Abmeldung versucht sowohl der Rückfall als auch der reguläre Abbau, die CPU-Seiten freizugeben. Vor einer Übernahme die Registrierung samt Eigentümer und Budget bis zur bestätigten Abmeldung behalten, Ersatz bei ungeklärtem Zustand sperren und unmittelbar vor zulässigem Ersatz die Reserven unter der bestehenden Sperre erneut prüfen. Keine Häufigkeitsaussage für HIP.
+
+## Reproduktion
+
+Ab `integrations/stock-studio` mit `python3 -I -B lab89/checkpoints/check.py`. Der Test kompiliert [Basalt-Fragmente](basalt.inc) aus den verlinkten Köpfen und den Gufo-Ausschnitt mit der G82-Transformation. Die Größen stammen aus [Labor 88](../../lab88/layout/README.md), 123.644 Positionen, Nano mit MTP, Qwen4 mit DFlash2, 248.320 Vokabeleinträge ohne PLE. Für den Vergleich werden alle Nutzdaten als ungepinnt angesetzt.
+
+| Einzeln betrachtete Nutzdaten | Bytes je Geräteblock | Basalt speichert verzögert | Eigene 8-MiB-Teilkopien je Richtung |
+|---|---:|---|---:|
+| Nano privat | 32.714.816 | ja | 4 |
+| Qwen4 privat | 75.261.152 | ja | 9 |
+| Nano vollständig | 1.457.092.416 | nein | 174 |
+| Qwen4 vollständig | 2.687.117.008 | nein | 321 |
+
+Die letzte Spalte ist eine Untergrenze für zusammenhängende Daten. Das eigene Hostmodell kopiert ein DFlash2-Fenster tatsächlich über einen wiederverwendbaren Puffer mit 1, 4 und 8 MiB. Bei 8 MiB passt der Geräteanteil in einen Durchgang. Die 64 Headerbytes erfordern bei gemeinsamer Übertragung einen zweiten. Alle 14 simulierten Abbrüche an den Teilgrenzen verhindern die Veröffentlichung unvollständiger Daten. Voraussetzung ist eine bis zum Abschluss unveränderliche Quelle. Nebenläufiges Decode würde eine separate Sicherung oder Synchronisation erfordern.
+
+GCC 14.2, Linux, C++20 mit UBSan, 2,79 s. Beide Programme bestanden, einschließlich zweier Gufo-Kontrollen und zweier absichtlich abgefangener Freigabeversuche. Drei temporäre Mutationen der Größenprüfung, Veröffentlichung und Hochwassermarke wurden erkannt. Keine Treiberaufrufe, großen Modellallokationen oder Zeitmessungen der Datenübertragung. Der Test ersetzt CUDA-/HIP- und Windows-Funktionen. Die Basalt-Fragmente enden an der Pfadauswahl. Keine Änderung des Servers.

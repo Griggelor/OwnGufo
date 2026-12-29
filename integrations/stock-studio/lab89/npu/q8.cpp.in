@@ -1,0 +1,133 @@
+// Includes MIT-licensed excerpts of gufo-org/gufo via q8.py (root LICENSE).
+// Controlled CPU buffers and synthetic Q8_0. No accelerator output simulated.
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#include <span>
+#include <stdexcept>
+#include <vector>
+
+using Error = std::runtime_error;
+struct Buffer : std::vector<std::uint8_t> {
+  using vector::vector;
+  void ToDevice(std::size_t offset, std::size_t bytes) {
+    assert(offset==0 && bytes==size());
+  }
+};
+struct Call { int id, rows; };
+@LAYOUT@
+struct Probe {
+  Buffer a=Buffer(kABytes), c=Buffer(kCBytes), arena;
+  std::size_t arena_used{};
+  std::vector<Matrix> matrices;
+  std::vector<std::int16_t> q;
+  explicit Probe(std::size_t n) : arena(n) {}
+@METHODS@
+};
+
+std::int16_t word(const Buffer& b, std::size_t offset) {
+  assert(offset+2<=b.size());
+  std::int16_t result;
+  std::memcpy(&result,b.data()+offset,2);
+  return result;
+}
+// Decode representative X and W addresses independently, including crossings
+// between streams, cores, parity, 512-code chunks and output parts.
+void check(int n, int k, int slices, std::size_t expected) {
+  std::vector<std::int8_t> codes(std::size_t(n)*k);
+  std::vector<float> scales(codes.size()/32);
+  for (std::size_t i=0;i<codes.size();++i)
+    codes[i]=std::int8_t(int((i*93+i/256*7)%255)-127);
+  // All scales are representable in FP16. One very small scale per slice
+  // is deliberately lost when the positive maximum is encoded as 32767.
+  int width=k/slices;
+  for (std::size_t i=0;i<scales.size();++i) {
+    int b=int(i%(width/32));
+    scales[i]=b==0 ? 1.f : b==1 ? 1.f/131072 : float(1+i%128)/256;
+  }
+  Probe probe(expected);
+  for (int bad=0;bad<2;++bad) {
+    try {
+      if (bad==0) probe.Upload(n,k-1,codes,scales);
+      else probe.Upload(n,k,codes,std::span(scales).first(scales.size()-1));
+      assert(false);
+    } catch (const Error&) { assert(probe.arena_used==0 && probe.matrices.empty()); }
+  }
+  assert(probe.Upload(n,k,codes,scales)==0 && probe.arena_used==expected);
+  try {
+    probe.Upload(n,k,codes,scales);
+    assert(false);
+  } catch (const Error&) { assert(probe.matrices.size()==1 && probe.arena_used==expected); }
+  const auto& p=probe.matrices[0].parts[0];
+  assert(p.kp==slices && p.kc*512==width && p.Span()*p.count==n);
+  std::size_t checked=0, zeroed=0;
+  for (int j=0;j<n;++j) {
+    int part=j/p.Span(), core=(j%p.Span())/(8*p.nt), tile=(j/8)%p.nt;
+    for (int slice=0;slice<slices;++slice) {
+      auto stream=core/2+slice*16/slices;
+      for (int x=0;x<width;x+=32) {
+        auto record=(((stream*p.count+part)*p.kc + x/512)*p.nt+tile)*2+core%2;
+        auto at=std::size_t(record)*4352;
+        auto index=std::size_t(j)*k+slice*width+x;
+        auto got=word(probe.arena,at+4096+2*((x%512)/32*8+j%8));
+        assert(got==std::lround(32767.f*scales[index/32]));
+        zeroed+=got==0;
+        for (int r:{0,1,7,31}) {
+          auto value=probe.arena.at(at+8*(x%512+r)+j%8);
+          assert(value==std::uint8_t(codes[index+r]));
+          ++checked;
+        }
+      }
+    }
+  }
+  assert(zeroed==std::size_t(n)*slices);
+  std::printf("n=%d k=%d arena=%zu parts=%d slices=%d codes=%zu zeroed=%zu\n",
+              n,k,expected,p.count,slices,checked,zeroed);
+  for (int rows:{1,8,9,512,4096,8192}) {
+    Call call{0,rows};
+    auto groups=probe.Plan({&call,1});
+    std::size_t a_total=0,c_total=0;
+    int seen=0;
+    for (auto& group:groups) {
+      std::size_t ai=0,ci=0;
+      for (auto& j:group) {
+        assert(j.a_words==ai && j.c_words==ci);
+        ai+=j.AWords();
+        ci+=j.CWords();
+        assert(j.p0==0 && j.parts==p.count && seen==j.r0);
+        seen+=j.nr;
+        if (rows<=9) {
+          std::vector<float> x(rows*k);
+          for (int i=0;i<rows*k;++i)
+            x[i]=(i%k<width || slices==1) ? float((i*13+i/k)%255-127) : -32.f;
+          std::fill_n(x.data(),k,0.f);
+          probe.Pack(j,x.data());
+          for (int copy=0;copy<j.Copies();++copy)
+            for (int r=0;r<j.g*8;++r)
+              for (int t=0;t<width;++t) {
+                int slice=copy*slices/16;
+                int record=(copy*j.g+r/8)*(width/256)+t/256;
+                auto offset=4*j.a_words+4352*record+2*((t%256)/4*32+(r%8)*4+t%4);
+                float top=slice ? 32.f : 127.f;
+                int want=r>=j.nr ? 0 : int(std::lround(x[(j.r0+r)*k+slice*width+t]*(32767.f/top)));
+                assert(word(probe.a,offset)==want);
+              }
+        }
+      }
+      assert(4*ai<=kABytes && 4*ci<=kCBytes);
+      a_total+=4*ai;
+      c_total+=4*ci;
+    }
+    assert(seen==rows);
+    std::printf("  rows=%d dispatches=%zu A=%zu C=%zu\n",rows,groups.size(),a_total,c_total);
+  }
+}
+int main() {
+  check(4736,3072,2,15458304);
+  check(640,3072,2,2088960);
+  check(9216,2048,1,20054016);
+}

@@ -1,0 +1,170 @@
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#include <vector>
+using std::size_t;
+constexpr size_t MiB=1ull<<20;
+static_assert(sizeof(size_t)==8);
+@WATER@
+
+// Dummy handles only. Observe the actual requested allocation sizes.
+namespace platform { constexpr bool kBoundHostRegistration=true; }
+struct CheckpointBytes {
+  struct allocator_type {
+    static size_t reserved_bytes(){return 512*MiB;}
+    static size_t locked_bytes(){return 0;}
+  };
+};
+struct SaveSegment {size_t size;bool host;size_t bytes()const{return size;}};
+using RestoreSegment=SaveSegment;
+using Segments=std::vector<SaveSegment>;
+bool host_range_pinned(bool locked){return locked;}
+struct OnDevice {explicit OnDevice(int){}};
+constexpr int cudaSuccess=0,cudaHostAllocPortable=1,cudaErrorMemoryAllocation=2;
+int cudaGetLastError(){return 0;}
+enum Path {SyncSave, Deferred, DirectRestore, ViaSpare, Bounce};
+Path checkpoint_copy_out(const Segments&,int,int){return SyncSave;}
+Path checkpoint_copy_in(const Segments&,int,int){return DirectRestore;}
+struct Plan {
+  @LIMITS@
+  void* spare_=nullptr;
+  void* bounce_=nullptr;
+  size_t bounce_cap_=0, cap_=0,requested=0;
+  size_t pinLimit=128*MiB;
+  bool noDevice=false;
+  unsigned attempts=0;
+  int device_=0, stream=0, error=0;
+  int cudaMalloc(void** p,size_t bytes) {
+    requested=bytes;
+    if(noDevice) return 2;
+    *p=&requested;
+    return 0;
+  }
+  int cudaHostAlloc(void** p,size_t bytes,int) {
+    ++attempts;
+    if(bytes>pinLimit) return 2;
+    *p=&attempts;
+    return 0;
+  }
+  bool reserve(size_t bytes) {
+    int e=0;
+    @RESERVE@
+    if(e) {spare_=bounce_=nullptr;return false;}
+    cap_=bytes;return true;
+  }
+  Path save(const Segments& segments) {
+    @SAVE@
+    return Deferred;
+  }
+  Path restore(const Segments& segments) {
+    @RESTORE@
+    return bounce_in?Bounce:ViaSpare;
+  }
+};
+
+void decisions() {
+  constexpr size_t limit=128*MiB;
+  for(size_t n:{MiB-1,MiB,MiB+1,limit-1,limit,limit+1}) {
+    Plan p;
+    assert(p.reserve(n) && p.requested==n && p.bounce_cap_==std::clamp(n,MiB,limit));
+    assert(p.save({{n,false}})==(n<=limit?Deferred:SyncSave));
+    assert(p.restore({{n,false}})==(n<=limit?Bounce:ViaSpare));
+  }
+  Plan mixed;
+  assert(mixed.reserve(2*limit));
+  for(bool pin:{false,true}) {
+    Segments s{{limit,false},{1,pin}};
+    assert(mixed.save(s)==(pin?Deferred:SyncSave));
+    assert(mixed.restore(s)==(pin?Bounce:ViaSpare));
+  }
+  Segments overflow{{SIZE_MAX,false},{1,false}};
+  assert(mixed.save(overflow)==SyncSave && mixed.restore(overflow)==DirectRestore);
+  assert(mixed.save({{2*limit+1,true}})==SyncSave);
+  Plan retry;
+  retry.pinLimit=MiB;
+  assert(retry.reserve(75*MiB) && retry.attempts==2 && retry.bounce_cap_==MiB);
+  assert(retry.save({{MiB+1,false}})==SyncSave && retry.restore({{MiB+1,false}})==ViaSpare);
+  Plan none;
+  none.pinLimit=MiB-1;
+  assert(!none.reserve(75*MiB) && none.attempts==2 && !none.spare_ && !none.bounce_);
+  Plan oom;
+  oom.noDevice=true;
+  assert(!oom.reserve(75*MiB) && !oom.attempts && oom.restore({{1,false}})==DirectRestore);
+  // Extrapolate the Gufo payload from lab88/layout (no PLE, V=248320).
+  for(size_t n:{32714816ull,75261152ull,1457092416ull,2687117008ull}) {
+    Plan p;
+    assert(p.reserve(n) && p.requested==n);
+    assert(p.save({{n,false}})==(n<limit?Deferred:SyncSave));
+    assert(p.restore({{n,false}})==(n<limit?Bounce:ViaSpare));
+    std::printf("payload=%zu spare=%zu pinned=%zu defer=%d windows_8MiB=%zu\n",
+                n,p.requested,p.bounce_cap_,int(p.save({{n,false}})==Deferred),1+(n-1)/(8*MiB));
+  }
+}
+
+void guard() {
+  constexpr uint64_t floor=8192*MiB,lead=1024*MiB,band=floor+lead;
+  assert(!reclaim_due(0,floor,lead,0,500));
+  assert(reclaim_due(band-1,floor,lead,0,0));
+  auto peak=reclaim_after_update(band,MiB);
+  assert(peak==band && !reclaim_due(band-1,floor,lead,peak,500));
+  assert(reclaim_after_update(0,peak)==peak);
+  assert(!reclaim_due(band-256*MiB,floor,lead,peak,249));
+  assert(reclaim_due(band-256*MiB,floor,lead,peak,250));
+  assert(!reclaim_due(1,floor,lead,MiB,250));
+  assert(!reclaim_due(UINT64_MAX-8,UINT64_MAX-16,32,UINT64_MAX-4,500));
+  assert(reclaim_due(UINT64_MAX-8,UINT64_MAX-16,32,0,500));
+  auto partial=reclaim_after_update(band-64*MiB,MiB);
+  assert(reclaim_due(band-320*MiB,floor,lead,partial,250));
+  std::puts("Basalt 5398: watermark survives band recovery, 256 MiB / 250 ms");
+}
+
+// Alternative, not Basalt. One immutable source and one leased transfer
+// window. No incremental exposure of partially copied checkpoints.
+using Buffer=std::vector<uint8_t>;
+struct Snapshot {
+  Buffer data;
+  bool ready=false;
+  size_t issued=0;
+  bool copy(const Buffer& src,Buffer& window,size_t failedFence=0) {
+    ready=false; issued=0;
+    if(src.empty() || window.empty())return false;
+    data.resize(src.size());
+    size_t i=0;
+    while(i<src.size()){
+      size_t n=std::min(window.size(),src.size()-i);
+      std::memcpy(window.data(),src.data()+i,n);
+      if(++issued==failedFence) return false;
+      std::memcpy(data.data()+i,window.data(),n);
+      i+=n;
+    }
+    ready=true;
+    return true;
+  }
+  bool restore(Snapshot& dest,Buffer& w)const{return ready && dest.copy(data,w);}
+};
+void sliced() {
+  // DFlash2 includes 64 extra header bytes. A block capped at 8 MiB
+  // needs a second transfer unless the host header stays separate.
+  Buffer live(8*MiB+64), window;
+  for(size_t i=0;i<live.size();++i)live[i]=(i^i/65536)%251;
+  Snapshot s,t;
+  assert(!s.copy(live,window));
+  for(size_t cap:{MiB,4*MiB,8*MiB}){
+    window.assign(cap,0xa5);
+    assert(s.copy(live,window) && s.issued==8*MiB/cap+1);
+    auto count=s.issued;
+    assert(s.restore(t,window) && t.data==live && t.issued==count);
+    for(size_t failure=1;failure<=count;++failure){
+      assert(!s.copy(live,window,failure) && !s.ready && !s.restore(t,window));
+      assert(s.copy(live,window) && s.data==live);
+    }
+    live.resize(8*MiB);
+    assert(s.copy(live,window) && s.issued+1==count && s.data==live);
+    live.resize(8*MiB+64,0x33);
+  }
+  std::puts("Window model: 3 sizes, 14 injected failures, no partial publication");
+}
+int main(){ decisions();guard();sliced(); }

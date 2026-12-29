@@ -1,6 +1,6 @@
 # Labor 88 · Windows-Adressen im HIP-Cache
 
-**Empfehlung am 29.12.2026.** [Gufo #2690](https://github.com/gufo-org/gufo/pull/2690) ist offen. Die Korrektur ist für den Windows-Cache relevant. Vor einer Übernahme den Rückfall unter dem bestehenden HostLock erneut gegen die eigenen Grenzen prüfen. Kein Eingriff in Engine, Paket oder Systemkonfiguration. Der Shared-Stopp bei Qwen4 und das spätere Prozessende sind dadurch nicht erklärt.
+**Empfehlung am 29.12.2026.** [Gufo #2690](https://github.com/gufo-org/gufo/pull/2690) wurde nach der ersten Sichtung zusammengeführt. [Nachprüfung am Merge](../../lab89/checkpoints/README.md). Die Korrektur ist für den Windows-Cache relevant. Vor einer Übernahme den Rückfall unter dem bestehenden HostLock erneut gegen die eigenen Grenzen prüfen. Kein Eingriff in Engine, Paket oder Systemkonfiguration. Der Shared-Stopp bei Qwen4 und das spätere Prozessende sind dadurch nicht erklärt.
 
 ## Befund am Code
 
