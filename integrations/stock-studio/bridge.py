@@ -604,8 +604,9 @@ def watch_cancel(sock, upstream, done, watch=None):
             pass
 
 
-CHAT_ENDINGS = tuple(b"data:" + space + b"[DONE]" + newline * 2
-                     for space in (b" ", b"") for newline in (b"\n", b"\r\n"))
+CHAT_ENDINGS = tuple(b"data:" + space + b"[DONE]" + first + second
+                     for space in (b" ", b"")
+                     for first in (b"\n", b"\r\n") for second in (b"\n", b"\r\n"))
 
 
 # Only match.end() matters. Start on LF so the regex can skip directly

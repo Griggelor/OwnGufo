@@ -34,6 +34,19 @@ class ChunkEnd(unittest.TestCase):
                         got.extend(self.relay(frame+finish[:i], responses))
                     self.assertEqual(got, [token])
 
+    def test_all_chat_line_endings_wait_for_http_completion(self):
+        for space in (b"", b" "):
+            for first in (b"\n", b"\r\n"):
+                for second in (b"\n", b"\r\n"):
+                    end = b"data:" + space + b"[DONE]" + first + second
+                    with self.subTest(end=end):
+                        for cut in range(1, len(end)):
+                            frames = b"".join(b"%x\r\n" % len(part) + part + b"\r\n"
+                                              for part in (end[:cut], end[cut:]))
+                            with self.assertRaises(http.client.IncompleteRead):
+                                next(self.relay(frames + b"0\r\n"))
+                            self.assertEqual(list(self.relay(frames + b"0\r\n\r\n")), [end])
+
     def test_bad_boundaries_do_not_release_done(self):
         done = b"data: [DONE]\n\n"
         frame = b"%x\r\n" % len(done) + done
