@@ -2,6 +2,25 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G82R1 · 29.12.2026 · Windows x64, StrictVRAM
+
+**[Geprüftes Windows-Vollpaket bei GitHub Actions](https://github.com/Griggelor/OwnGufo/actions/runs/52600184420/artifacts/18179176985)** · [Paketquellen](https://github.com/Griggelor/OwnGufo/tree/eb91a3c223c985bf787fd6b4a648eab193d9e823/integrations/stock-studio) · [Feldbefund und Nachtest](G82R1.md) · [Prüfstatus](STATUS.md) · [Bau](BUILD.md)
+
+Das äußere GitHub-Artefakt enthält `OwnGufo-Windows-x64.zip`. Die separat bereitgestellte Datei `OwnGufo-G82R1-StrictVRAM-Windows-x64.zip` entspricht diesem inneren ZIP. 152.009.215 Bytes, 487 Einträge einschließlich Manifest. Modellgewichte werden nicht mitgeliefert.
+
+| Gegenstand | SHA-256 |
+|---|---|
+| Vollpaket für Windows x64 | `3d75306e12e14fdb020aeabb0b052033fd3da4255ae61cb4a96ae55d293a5f3e` |
+| Äußeres GitHub-Artefakt 18179176985 | `4409fe2ed31e1f3af12dae99872fbe0b02f6cf298240cebb129520e8a9cc771c` |
+| Innere Adapterdatei `OwnGufo-Adapter-G82R1.zip` | `0028496fc19fe7ecc03ec68a89833f79a23495519db1db0b3f45b17742554a59` |
+| [Native G82-Artefaktdatei](https://github.com/Griggelor/OwnGufo/actions/runs/52568490137/artifacts/18168793039) | `fb7983dca78a76dbe5ea95de3b62c3951b1caebc29cf48dbca624c6ee8564c49` |
+| `gufo/gufo.exe` | `2071dbf0253dcf6fcf12f687ff0d9b853750a69371decc6f9d2c95cf28fc7597` |
+| `gufo/amdhip64_7.dll` | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+
+**Installation.** Das innere ZIP vollständig in einen neuen, beschreibbaren Ordner entpacken. G82 getrennt behalten. In Studio den neuen Ordner `Adapter` auswählen. `gufo`, `reference` und die Laborordner daneben lassen. Die Versionsabfrage beider Starter muss `Gufo Studio G82R1` und `OwnGufo-G82-4da5cd87` enthalten.
+
+**Erster Test.** Qwen4 Q4 mit DFlash2, BF16 und unveränderter Kontextwahl starten. `event=qwen_budget82` und die native Bestätigung `ram_cache=off` prüfen. Nach einem kurzen Vorlauf den langen Bildverlauf, eine Folgefrage und das erneute Laden testen. Bei Schutzstopp abbrechen. Die N-Gramm-Tabelle kann weiterhin aus der Datei gelesen werden. Nano bleibt standardmäßig strikt. Die zusätzliche StrictVRAM-Prüfung für Qwen4 Q4 ist für 8.192 bis 131.072 Kontextpositionen vorgesehen. Flash Next bleibt gesperrt.
+
 ## G82 · 29.12.2026 · Windows x64, StrictVRAM
 
 **[Geprüftes Vollpaket bei GitHub Actions](https://github.com/Griggelor/OwnGufo/actions/runs/52579957353/artifacts/18171075272)** · [Paketquellen](https://github.com/Griggelor/OwnGufo/commit/41587873003a7d030a7d9b4801c94ed83d7364da) · [Prüfstatus](STATUS.md) · [G82](G82.md)

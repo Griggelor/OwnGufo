@@ -2,6 +2,24 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G82R1 · 29.12.2026 · Qwen4 und gemeinsame GPU-Speicherbelegung
+
+**[Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52600184420/artifacts/18179176985)** · [Evidenz und Nachtest](G82R1.md) · [Prüfsummen](PORTABLE.md) · [Bauanleitung](BUILD.md) · [Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/52600184420)
+
+**Feldbefund.** Nano lief laut Nutzer unter G82. Bei Qwen4 mit sechs Bildeinträgen und 123.644 gezählten Eingabepositionen forderte der Windows-Wächter bei 4.654 MiB Shared den Stopp an. Das native Modell lud im nächsten Versuch erneut. Warum dieser zweite Prozess nach der Modellabfrage beendet wurde, bleibt unklar.
+
+**Aktiv.** Adapter G82R1 mit unveränderter G82-Engine. Qwen4 Q4 und Q8 ohne zusätzliche RAM-Checkpoints. Die 4.096-MiB-Grenze und beide Host-Grenzen bleiben unverändert. Diagnose für native Cache-Bestätigung und N-Gramm-Platzierung, gezielte 503 vor den HTTP-Headern bei bestätigtem Wächterstopp. Keine neue CPU- oder Disk-Auslagerung. Qwen4 mit 262.112 Positionen lief im automatischen Platzierungsmodus. Die N-Gramm-Tabelle war dateibasiert. Nano behält die G82-Cacheauswahl und StrictVRAM. Flash Next bleibt gesperrt.
+
+**Geprüft an [eb91a3c2](https://github.com/Griggelor/OwnGufo/commit/eb91a3c223c985bf787fd6b4a648eab193d9e823)**
+
+- 735 Windows-Tests, fünf isolierte MCP-Szenarien, beide nativen Prüfaufträge und 38 Pakettests bestanden. Der erste Windows-Lauf scheiterte an einer fest auf G82 gesetzten Testkennung im Host-Vergleich. Die Korrektur erhält die Ablehnung gemischter Revisionen. Auf Linux 730 bestanden und fünf Windows-Tests übersprungen.
+- Echter Windows-CLI-Parser für Nano MTP, Qwen4 Q4 MTP und DFlash2 sowie Q8 DFlash2. Beide frisch entpackten Starter meldeten die korrekte Revision und verwendeten im Qwen4-Plan mit 262.112 Positionen bei automatischem und 6.144-MiB-Limit `off`. Kein Modellstart für diese Prüfungen.
+- [Replay](checks/replay82r1.py) gegen beide Originalprotokolle lokal geprüft. Der Wächter akzeptiert 4.095 MiB und fordert bei 4.096 oder 4.654 MiB einen Stopp an. Der [C++-Gegenversuch](lab87/qwen_backing.py) bestand mit ASan und UBSan. LeakSanitizer konnte im lokalen ptrace-Umfeld nicht laufen.
+- [Sechs synthetische PNGs](lab87/qwen_wire.py) mit den exakten Größen der Anfrage und der Bild-URIs in Summe über TCP und den entpackten Adapter gesendet. Je 2.862.768 Bytes hinein und 2.862.698 Bytes an den simulierten Server. Zählung und Chat in beiden Fällen bytegleich. Normalantwort 200 und injizierter Shared-Stopp 503. Die Tokenzahl wurde vorgegeben. Zwei weitere TCP-Durchläufe mit je 65 exakten Übertragungen und Wiederanlauf nach Abbruch, Bildwechsel A–B–A mit 18 Übertragungen und die Offline-Flash-Matrix bestanden.
+- 487 ZIP-Einträge einschließlich Manifest, darin 374 native Dateien, 35 Laufzeitmodule und 23 Kommando-Starter. Alle 486 Nutzdateien und das Manifest stimmen beim unabhängigen Zusammenbau aus den sieben nativen Eingabearchiven und dem Adapter überein. Das Windows-ZIP wurde mit identischer Prüfsumme reproduziert.
+
+**Noch offen.** Derselbe lange Qwen4-Bildchat mit G82R1, vollständige Antwort, Folgefrage, Entladen und erneuter Start auf der Radeon 8060S. Keine gemessene Qwen4-Speicherersparnis oder neue Leistungsfreigabe. Für Nano fehlen weiterhin Messwerte des vollständigen langen G82-Laufs.
+
 ## G82 · 29.12.2026 · Windows-Testpaket mit adaptivem Nano-Cache
 
 **[Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52579957353/artifacts/18171075272)** · [Fehler und Messungen](G82.md) · [Prüfsummen](PORTABLE.md) · [Bauanleitung](BUILD.md) · [Roadmap](ROADMAP.md)

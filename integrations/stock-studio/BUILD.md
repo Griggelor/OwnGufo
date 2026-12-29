@@ -2,6 +2,33 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G82R1 · Qwen4 und Studio-Fehlerbehandlung
+
+[Adapter-Quellen eb91a3c2](https://github.com/Griggelor/OwnGufo/tree/eb91a3c223c985bf787fd6b4a648eab193d9e823/integrations/stock-studio) · [Windows-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/52600184420) · [Prüfsummen](PORTABLE.md)
+
+Die native G82-Generation und alle Binär-Pins aus `engine67.json` bleiben erhalten. Der Adapter heißt G82R1. Das native Indexformat, die Dateinamen der Feldberichte und der Protokollpräfix bleiben bei G82. Zum Vergleich der Berichte zusätzlich `adapter_revision` beachten.
+
+Die folgenden Befehle ab `integrations/stock-studio` ausführen. `CLEAN` zeigt auf Gufo 4da5cd873eee8af0baa9ff267770fa9ea1119518 vor den Overlays. Der C++-Test verwendet nur drei per SHA-256 geprüfte Quelldateien. Für die Paketprüfung die inneren Dateien `OwnGufo-Adapter-G82R1.zip` als `adapter.zip` und `OwnGufo-Windows-x64.zip` als `BUNDLE` nutzen. Daneben die ursprünglichen äußeren Artefakte `engine.zip`, `reference.zip` und `lab82.zip` bis `lab86.zip` bereitstellen. Die unten aufgeführten Ziele müssen neu sein.
+
+```sh
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -B checks/replay82r1.py
+python3 -I -B lab87/qwen_backing.py "$CLEAN"
+REV=eb91a3c223c985bf787fd6b4a648eab193d9e823
+python3 -B checks/archive73.py "$BUNDLE" engine.zip "$REV"
+python3 -B assemble67.py adapter.zip engine.zip fresh82r1 rebuilt82r1.zip "$REV" \
+  fb7983dca78a76dbe5ea95de3b62c3951b1caebc29cf48dbca624c6ee8564c49 \
+  82:92cd0a8e05654b5895fe3a465603512beaec3908
+python3 -I -B lab83/repack.py fresh82r1
+python3 -I -B lab81/flash_fixture.py fresh82r1/Adapter/runtime | cmp - lab81/flash_fixture.csv
+python3 -I -B lab81r1/loopback.py fresh82r1/Adapter/runtime
+python3 -I -B lab84/loopback84.py fresh82r1/Adapter/runtime
+python3 -I -B lab85/loopback85.py fresh82r1/Adapter/runtime
+python3 -I -B lab87/qwen_wire.py fresh82r1/Adapter/runtime
+```
+
+`lab83/repack.py`, `lab87/qwen_wire.py` und `lab87/qwen_backing.py` stammen aus dem Dokumentationsstand nach dem Paketbau. Für die lokale Nachprüfung unter ptrace war bei `qwen_backing.py` die Umgebungsvariable `ASAN_OPTIONS=detect_leaks=0` nötig. ASan und UBSan liefen weiter. Die beiden ursprünglichen Feldprotokolle sind optional und können dem Replay in zeitlicher Reihenfolge als Pfade übergeben werden. Für G82 ohne R1 die damaligen Paketquellen verwenden.
+
 ## G82 · Windows-Engine und Studio-Adapter
 
 Der [native Workflow](../../.github/workflows/studio-g82.yml) verwendet [Gufo 4da5cd87](https://github.com/gufo-org/gufo/commit/4da5cd873eee8af0baa9ff267770fa9ea1119518) und die kumulativen Änderungen bis [native82](native82/apply.py). Im [Windows-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52568490137) von [92cd0a8e](https://github.com/Griggelor/OwnGufo/commit/92cd0a8e05654b5895fe3a465603512beaec3908) wurden die Anwendung, der CLI-/Plattformtest und das Validierungsarchiv gebaut bzw. geprüft. Der Job lief in der Variante `bundle`. Die eigenständigen nativen CPU- und Rust-Suiten dieses Workflows wurden übersprungen. Die separate Adapterprüfung enthält die Python-Tests unter Windows, Linux-Quellprüfungen, die Rust-Textstarttests und die beiden Hostversuche zur Verifikation. Kein Radeon-Modelllauf auf den CI-Runnern.

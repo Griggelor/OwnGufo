@@ -2,7 +2,15 @@
 
 **Arbeitszweig [studio](https://github.com/Griggelor/OwnGufo/tree/studio).** Dieser Fork enthält das vollständige Projekt für Windows, die Studio-Integration, die eigene Gufo-Engine, Prüfszenarien, Build-Workflows und Messhistorie. Zur Fortsetzung reicht dieses Repo. Vorherige Chats, lokale Pfade und das frühere Entwicklungsrepo sind entbehrlich. Private Gewichte, der reale Chatverlauf sowie Feldlogs bleiben außerhalb des Repos.
 
-**29.12.2026 · [G82](integrations/stock-studio/G82.md)** ist das aktuelle portable Windows-Testpaket für Nano 95B UD-Q4_K_XL. [Prüfsummen und Download](integrations/stock-studio/PORTABLE.md) · [Prüfstatus](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bau](integrations/stock-studio/BUILD.md)
+**29.12.2026 · [G82R1](integrations/stock-studio/G82R1.md)** ist das aktuelle portable Windows-Testpaket für Nano und Qwen4. [Paket](integrations/stock-studio/PORTABLE.md) · [Prüfstatus](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bau](integrations/stock-studio/BUILD.md)
+
+**Feldstand.** Nano lief laut Nutzer mit G82. Beide nachgereichten Protokolle zeigen Qwen4. Beim langen Bildchat mit 123.644 gezählten Eingabepositionen stoppte der Windows-Wächter den eigenen Prozess bei 4.654 MiB Shared. Der zweite native Ladevorgang gelang, die Ursache des späteren Prozessendes bleibt offen. G82R1 schaltet bei Qwen4 auf der gepinnten G82-Engine den optionalen RAM-Checkpoint-Pool aus. Die native Engine und die Nano-Regeln sind unverändert. Die Shared-Schwelle bleibt bei 4.096 MiB.
+
+**Nächster Nachweis.** Dieselbe Qwen4-Eingabe mit dem neuen Paket, Folgefrage und erneutes Laden prüfen. `host82.qwen_cache_confirmed_off` zeigt die tatsächlich gemeldete Cache-Konfiguration. Der dateibasierte Pfad der separaten N-Gramm-Tabelle ist offen. Qwen4 bei 262.112 Positionen lief ohne die optionale StrictVRAM-Prüfung. Flash Next bleibt gesperrt. Die Überprüfung von 130.000 frischen Eingabepositionen mit Vision und Tools auf der 8060S steht weiter aus.
+
+### Ausgangsstand G82
+
+**29.12.2026 · [G82](integrations/stock-studio/G82.md)** war das vorherige portable Windows-Testpaket für Nano 95B UD-Q4_K_XL. [Prüfsummen und Download](integrations/stock-studio/PORTABLE.md) · [Prüfstatus](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bau](integrations/stock-studio/BUILD.md)
 
 **Vorrang für Stabilität.** Sieben Studio-Protokolle aus G81R5 belegen zwei RAM-Stopps, zwei Konflikte beim Textstart, eine native Host-Ablehnung, eine RAM-Ablehnung vor Start und ein ungeklärtes Prozessende. Der lange Auftrag hatte 120.557 Eingabepositionen, kein bestätigtes Prefill-Ende. [Anonyme Ereignisfolgen](integrations/stock-studio/lab87/field82.json). Keine Belege für einen Treiberabsturz oder ein Leck. G82 reduziert zuerst die RAM-Checkpoints. Die 8-GiB-Grenzen, StrictVRAM, angeforderter Kontext und MTP bleiben erhalten. Flash Next weiterhin vor dem Laden gesperrt. Kein SSD-Streaming.
 

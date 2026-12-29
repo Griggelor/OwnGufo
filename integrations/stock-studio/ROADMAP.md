@@ -2,6 +2,15 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G82R1 · Qwen4 beim langen Bild-Prefill
+
+[Fehleranalyse und Testfolge](G82R1.md) · [Grenzwert-Replay](checks/replay82r1.py) · [Nativer Gegenversuch](lab87/qwen_backing.py)
+
+1. **Schutzstopp der 8060S.** Qwen4 Q4 mit DFlash2 und BF16 bei gleichem Kontext testen. Identische Eingabe, sechs Bildteile und derselbe kurze Vorlauf. Für die Zuteilung sind die native Bestätigung des abgeschalteten RAM-Caches und die Shared-Messwerte beim Laden sowie nach 30.720 und 61.440 Positionen entscheidend. Für die Nutzbarkeit zählen Antwort, Folgefrage und erneuter Start. Bei fortgesetztem Anstieg Host-Registrierungen von Vision, N-Gramm-Vorbereitung und Langkontext getrennt messen. Grenzen unverändert lassen.
+2. **Dateizugriffe während der Inferenz vermeiden.** Gewichte, N-Gramm-Zeilen und Checkpoint-Speicher getrennt bilanzieren. Für die 10,73 GiB große Tabelle zuerst einen vollständig auf der GPU residenten Speicherplan mit getrennter DXGI- und HIP-Prüfung sowie Referenzvergleich der ausgewählten Zeilen untersuchen. Ohne sichere Reserve keine pauschale Hostkopie. Ziel sind null logische Dateizugriffe nach dem Laden. Die N-Gramm-Tabelle ist getrennt vom spekulativen Wörterbuch zu prüfen.
+3. **Wiederverwendung und Kurzlast.** Falls der Gerätevergleich stabil ist, Mehraufwand beim Chatwechsel gegenüber der Live-Sitzung messen. Für eine spätere begrenzte Wiederzulassung sind der gesamte Lebenszyklus der registrierten Seiten, die Reserve bei `GrowAhead` und der erste wiederhergestellte Forward-Pass einschließlich Werkzeugausgabe nachzuweisen. Den seinerzeit gestoppten G82-Langlauf nicht zur Beschaffung einer Basis wiederholen.
+4. **Nano und Labor.** Positive G82-Nutzerrückmeldung festhalten. Messungen mit 130.000 frischen Eingabepositionen, Bild und Werkzeug bleiben offen. Die G82-Arbeitspakete für MTP-Verkettung, adaptive Verifikation, Wörterbuch und Prefill bleiben erhalten. Flash Next bleibt gesperrt.
+
 ## G82 · 29.12.2026 · Priorität für den Wiederanlauf
 
 [Fehleranalyse und Messwerte](G82.md) · [Quellvergleich](lab87/upstream.md) · [Textansichten](lab87/copy/README.md)
