@@ -2,6 +2,17 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G84 · 30.12.2026 · Entscheidungen nach dem nächsten Gerätelauf
+
+[Sechs Arbeitspunkte, Ausgangsmessungen und Forschung](G84.md) · [Prüfstatus](STATUS.md) · [Paket](PORTABLE.md)
+
+1. **Qwen4.** Bei erneutem Fehler den begrenzten Grund aus dem Qwen92-Bericht auswerten. Vor der ersten Modelllast die isolierte Referenz prüfen. Beide Studio-Konfigurationsfehler getrennt halten. Für Q4 den strikten 131.072er-Lauf mit deaktiviertem Pool gegen das frühere automatische Profil abgrenzen. Bei Exit 82 oder Speicherstopp keine weitere Last.
+2. **Nano.** Mit derselben Bildantwort und denselben Werkzeugbelegen gegen G83 messen. Die 100-Token-Antwort braucht für 100 Token/s 316,3 ms weniger. Selbst vollständig eingesparte Verifikation aller vollständig abgelehnten Vorschläge ließe mindestens 115 ms offen. Deshalb profitable Baumrunden, MTP-Kopf, Zeilenkosten und tatsächliche Ausgabe je Runde zusammen messen. Längere Studio-Ausgaben getrennt auswerten.
+3. **Selektive Nachberechnung.** Erhaltene Zeilen und Aufrufe der Längenabfrage mit Gesamtdauer vergleichen. Bei seltenen Überläufen bleibt die reguläre MQA-Arbeit vorrangig. Eine weitere Verkleinerung der Gruppen benötigt einen Nachweis einschließlich Synchronisation.
+4. **Kopie und MTP.** Mit `native84`, `prefix83` und `verify_costs` prüfen, wann längere Vorschläge tatsächlich angenommen werden. Direkte Stichproben, geführte Auswahl und Greedy trennen. Danach eine alternierende Gegenprobe mit einem isoliert deaktivierten Eingriff je Lauf planen.
+5. **Speicher.** Der errechnete Zusatzspielraum rechtfertigt einen isolierten Versuch mit höchstens einer Kopie des Hostbudgets. Live-Budgets vor jeder Zuteilung neu bestimmen. Synchronisation, volle Wiederherstellung einschließlich privater Zustände, Abbruch, Speicherlast und Eigentümerwechsel nachweisen. Keine produktive Verlagerung aus der Schätzung. Flash Next bleibt bis zur Klärung des Systemstillstands gesperrt.
+6. **Studio und neue Ansätze.** Häufigkeiten der neuen Fallbackgründe und gebundenen Kontrollen messen. Vor einer Wiederverwendung von Bildmerkmalen nach Crucible #677 gleiche Pixel, Projektion, Geometrie, Reihenfolge und Positionsabhängigkeit prüfen. Die Top-p-Schranken aus Gufo #2704 und Qwen4-Experten aus #2701 erst mit Referenz und Ressourcenmessung vergleichen.
+
 ## G83 · 30.12.2026 · Priorität für den nächsten Lauf
 
 [Änderungen und KI Updates 7](G83.md) · [Prüfprotokoll](STATUS.md) · [Windows-Paket](PORTABLE.md)

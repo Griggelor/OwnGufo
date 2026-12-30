@@ -2,6 +2,21 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G84 · 30.12.2026 · Windows x64, StrictVRAM
+
+[OwnGufo-G84-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016/artifacts/18255084560) · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8d95393c11adcce3bb4160d562c0e4ea872995eb) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52787647486) · [Host](https://github.com/Griggelor/OwnGufo/actions/runs/52787647368) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016)
+
+Das oben verlinkte Paket ist das **direkt entpackbare ZIP** mit 152.160.034 Bytes. Das [ursprüngliche Windows-Artefakt](https://github.com/Griggelor/OwnGufo/actions/runs/52787647486/artifacts/18256357118) enthält dieselben Bytes als inneres `OwnGufo-Windows-x64.zip`. Die GitHub-Aufbewahrung des direkten ZIP endet planmäßig am 29.01.2027. Für spätere Vergleiche lokal aufheben.
+
+| Datei | SHA-256 |
+|---|---|
+| OwnGufo-G84-StrictVRAM-Windows-x64.zip | `7eec7940febddf20a7e5f49add56043aced5625286a7e8840cc93f5abce38001` |
+| gufo/gufo.exe | `c5a1b8e3d3423cf436291e66a946847047f367760ab55d3bbd86d7d80b1afe3b` |
+| gufo/amdhip64_7.dll | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+| reference/amdhip64_7.dll | `6fba9cc7a96d778037b4e43215ee18500eef82fa78eac48ba86c097ac631358a` |
+
+ZIP in einen neuen beschreibbaren Ordner entpacken. Alle elf Unterordner und das Manifest zusammenlassen. Studio auf `Adapter` setzen. Die Modellgewichte bleiben in der vorhandenen Ablage. Beide Starter müssen `Gufo Studio G84` und `OwnGufo-G84-4da5cd87` melden. G83 separat behalten. [Abnahme auf Windows und Vergleichswerte](G84.md). Flash Next bleibt gesperrt.
+
 ## G83 · 30.12.2026 · Windows x64, StrictVRAM
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52754873276/artifacts/18242844186)** · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/a0b48b1983a25134f6a4b8839adddf9166abbe40/integrations/stock-studio) · [Technik und Feldtest](G83.md) · [Bau](BUILD.md) · [Prüfstatus](STATUS.md)

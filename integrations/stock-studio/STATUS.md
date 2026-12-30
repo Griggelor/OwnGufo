@@ -2,6 +2,23 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G84 · 30.12.2026 · Windows-Paket geprüft, Radeon-Abnahme offen
+
+[OwnGufo-G84-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016/artifacts/18255084560) · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8d95393c11adcce3bb4160d562c0e4ea872995eb) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52787647486) · [Host](https://github.com/Griggelor/OwnGufo/actions/runs/52787647368) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016)
+
+| Prüfung | Beobachtung |
+|---|---|
+| [Native Engine](https://github.com/Griggelor/OwnGufo/actions/runs/52767964348) und [Binärprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52787485138) | Anwendung und Testprogramme kompiliert. Anwendungs- und Paketprüfungen erfolgreich. Vollständige CPU- und Rust-Suiten im nativen Bundle-Profil übersprungen. Beide neuen Marker in der EXE, HIP-Referenz und Produktions-DLL geprüft. |
+| Adapter | G83-Basis lokal 850 Tests, davon sechs Windows-Prüfungen ausgelassen. G84 unter Windows 944 von 944 bestanden, fünf isolierte MCP-Szenarien bestanden. Linux lokal und auf GitHub jeweils 938 bestanden, sechs Windows-Prüfungen ausgelassen. |
+| Native Gegenproben | ASan/UBSan für Überlaufplanung und Baumverifikation. 644 synthetische Zeilen, 1.318.912 IDs, acht Prefill-Mutationen. 8.821 Baumaufrufe je Trace-Einstellung. Optimierter und neutraler Verlauf getrennt. LeakSanitizer bei den beiden neuen Hostproben aus. |
+| Feldberichte | Je zehn synthetische Serien aus G81R2 bis G84. Sieben bzw. zwei ungültige Fälle abgelehnt. Die privaten G83-Seriendaten liefen auch durch caps, screen84 und suffix85. Keine privaten Rohdaten im Repo. |
+| Windows-Installation | 38 zusätzliche Pakettests. 374 native Dateien, 39 Adaptermodule und 27 Starter im Archiv geprüft. Beide portablen Einstiege, Qwen-Vorschau, veraltete HIP-Datei, beschädigter Index, Diagnose und neun isolierte Laborprogramme einschließlich Qwen92 erfolgreich. Bei den Laboren wurden Laden und Abbruch geprüft. |
+| Linux-Reproduktion | Das vollständige ZIP aus dem Windows-Adapter und zehn Eingangsarchiven rekonstruiert. Nach Anpassung von Reihenfolge, Manifest-Zeilenenden und ZIP-Plattformkennung stimmte SHA-256 überein. Sechs Transporttests, sechs PNGs mit zwei Übertragungen, Speicherstopp 503, A-B-A mit 18 Nutzlasten und Flash-Offlinevergleich erfolgreich. Drei Durchgänge je Loopback mit gleicher Zahl von Handles und Threads nach Ende. |
+
+**Behobene Testlücken.** Die Gegenprüfung fand zwei unmögliche Aufteilungen von Überläufen. Beide wurden vor der Korrektur reproduziert. Einzelpässe und die Reihenfolge der ersten vier Abfragen werden jetzt berücksichtigt. Alte Auswertungen verwiesen noch auf die bisherige G83-Funktion. Der neue Vergleich hält G83 fest und bindet G84 an den tatsächlichen EXE-Hash. Bei der Studio-Kontrollabfrage bleiben die Frist und die exakte Antwortform Teil der Prüfung.
+
+**Offen.** Der G83-Test Qwen92 scheiterte vor Abschluss der Dateivorbereitung. Das ursprüngliche Paket ließ sich hier vollständig vorbereiten. Die konkrete Ursache auf dem Zielgerät bleibt unbekannt. Für G84 fehlen die tatsächliche HIP-Ausführung mit Gewichten, der Vergleich der Modellantworten und der Durchsatz unter Windows. [Feldwerte und Recherche](G84.md).
+
 ## G83 · 30.12.2026 · Windows-Paket geprüft, Radeon-Lauf offen
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52754873276/artifacts/18242844186)** · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/a0b48b1983a25134f6a4b8839adddf9166abbe40/integrations/stock-studio) · [Technik und Feldtest](G83.md) · [Bau](BUILD.md) · [Prüfsummen](PORTABLE.md)

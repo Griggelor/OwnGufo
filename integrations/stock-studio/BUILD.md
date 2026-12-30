@@ -2,6 +2,48 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G84 · 30.12.2026
+
+[OwnGufo-G84-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016/artifacts/18255084560) · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8d95393c11adcce3bb4160d562c0e4ea872995eb) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52787647486) · [Host](https://github.com/Griggelor/OwnGufo/actions/runs/52787647368) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016)
+
+[Windows-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/52767964348) · [Eingangsprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52787485138) · [Exakte Paketquellen](https://github.com/Griggelor/OwnGufo/tree/8d95393c11adcce3bb4160d562c0e4ea872995eb/integrations/stock-studio) · [Unabhängige Montage](../../.github/workflows/studio-g84-reproduce.yml)
+
+Der [Windows-Build](../../.github/workflows/windows-g84.yml) verwendet den nativen Commit 70cc64d2df29337842ace84b35b03f4db93e049b und Gufo 4da5cd873eee8af0baa9ff267770fa9ea1119518. Für eine unabhängige Prüfung zuerst den G83-Quellbaum aus dem folgenden historischen Abschnitt bis einschließlich des Qwen-Overlays herstellen. CLEAN bleibt unverändert. G84 ist eine neue, entbehrliche Kopie. Alle Befehle ab `integrations/stock-studio` mit Python 3.12+, GCC C++20 und Rust Edition 2024.
+
+```bash
+set -euo pipefail
+export ASAN_OPTIONS=detect_leaks=0
+python3 -IB lab93/prefill/operator84.py "$CLEAN"
+python3 -IB lab93/prefill/check.py "$G83"
+python3 -IB lab93/decode/run.py "$G83" --sanitize
+cp -a "$G83" "$G84"
+python3 -IB native84/prefill.py "$G84"
+python3 -IB native84/decode.py "$G84"
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -IB checks/mcp61.py
+python3 -IB lab84/check_screen.py
+python3 -IB lab85/check_suffix.py
+```
+
+Die [Pins](engine67.json) beziehen sich auf die äußeren Archive. Das innere Windows-Adapter-ZIP aus dem [Adapter-Artefakt](https://github.com/Griggelor/OwnGufo/actions/runs/52787647486/artifacts/18255738976) neben engine.zip, reference.zip sowie lab82.zip, lab83.zip, lab84.zip, lab85.zip, lab86.zip, lab88.zip, lab90.zip und lab92.zip legen. BUNDLE bezeichnet das vollständige direkt entpackbare Windows-ZIP. Der Paketcommit ist für Quellen und Eingänge maßgeblich. Den nachgetragenen Eintrag aus [repack.py](lab83/repack.py) für den letzten Vergleich verwenden.
+
+```bash
+REV=8d95393c11adcce3bb4160d562c0e4ea872995eb
+python3 -B checks/archive73.py "$BUNDLE" engine.zip "$REV"
+python3 -B assemble67.py OwnGufo-Adapter-G84.zip engine.zip fresh84 rebuilt84.zip "$REV" \
+  f18c7eb8328430b74dea45574e17710d8c7ebdf3acb8b6cefbebb96a0e4255d4 \
+  84:70cc64d2df29337842ace84b35b03f4db93e049b
+python3 -IB lab83/repack.py fresh84
+runtime=fresh84/Adapter/runtime
+python3 -IB lab87/qwen_wire.py "$runtime"
+python3 -IB lab89/transport/check.py --runtime "$runtime" -v
+python3 -IB lab89/transport/drain.py "$runtime"
+python3 -IB lab85/loopback85.py "$runtime"
+python3 -IB lab81/flash_fixture.py "$runtime" | cmp - lab81/flash_fixture.csv
+```
+
+Das ursprüngliche Linux-ZIP hat andere Plattformfelder und Manifest-Zeilenenden. Der Abgleich reproduziert den Windows-Container aus unabhängigen Eingängen mit denselben Regeln für diese Metadaten. Das belegt die Reproduktion aus geprüften Binäreingängen. Ein neuer Compilerlauf kann andere Binärdateien erzeugen. GitHub-Artefakte laufen ab. Neue Buildläufe erfordern aktualisierte Pins.
+
 ## G83 · 30.12.2026
 
 [Windows-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52740566807) · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/a0b48b1983a25134f6a4b8839adddf9166abbe40) · [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52754873276) · [Hostlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52754873325) · [Eingangsarchive](engine67.json)

@@ -2,7 +2,17 @@
 
 **Arbeitszweig [studio](https://github.com/Griggelor/OwnGufo/tree/studio).** Dieser Fork enthält das vollständige Projekt für Windows, die Studio-Integration, die eigene Gufo-Engine, Prüfszenarien, Build-Workflows und Messhistorie. Zur Fortsetzung reicht dieses Repo. Vorherige Chats, lokale Pfade und das frühere Entwicklungsrepo sind entbehrlich. Private Gewichte, der reale Chatverlauf sowie Feldlogs bleiben außerhalb des Repos.
 
-**30.12.2026 · [G83](integrations/stock-studio/G83.md)** ist das aktuelle portable Windows-Testpaket für Nano und Qwen4. [Paket und Prüfsummen](integrations/stock-studio/PORTABLE.md) · [Testbelege](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Reproduktion](integrations/stock-studio/BUILD.md)
+**30.12.2026 · [G84](integrations/stock-studio/G84.md)** ist das aktuelle portable Windows-Testpaket für Nano und Qwen4. [OwnGufo-G84-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016/artifacts/18255084560) · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8d95393c11adcce3bb4160d562c0e4ea872995eb) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52787647486) · [Host](https://github.com/Griggelor/OwnGufo/actions/runs/52787647368) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016)
+
+**Geprüft.** Native EXE c5a1b8e3d3423cf4, Paketcommit 8d95393c, 944 Windows-Tests, fünf MCP-Szenarien, 38 Pakettests, 497 Nutzdateien plus Manifest. Unabhängige Montage unter Linux und Rekonstruktion des Windows-ZIP bytegleich. Die GPU-Prüfung steht aus. [Paket und Prüfsummen](integrations/stock-studio/PORTABLE.md) · [Testbelege](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Reproduktion](integrations/stock-studio/BUILD.md)
+
+**Aktiv.** Nano nutzt pro Slot die letzten geeigneten Verifikationen für die Entwurfstiefe und längere exakte Kopien. Bei Filterüberlauf kann die Engine gültige Zeilen erhalten. Der Studio-Adapter unterstützt zusätzliche gemischte Bildgrößen und merkt sich die statische Ablehnung einer identischen gebundenen Steuerabfrage. Die neue VRAM-Rechnung reserviert keinen Speicher. StrictVRAM bei Nano, deaktivierte Qwen4-RAM-Checkpoints und Flash-Next-Sperre beibehalten.
+
+**Nächster Lauf.** Alle Modelle entladen. Zuerst `Adapter\Qwen4-Kernel.cmd`. Im Q4-Profil K und V auf Auto, BF16, DFlash2, ein Slot, Kontext explizit 131072 und `--strict-vram`. Kurze Textfrage, Bildchat, Folgefrage und Neuladen. Bei Speicherstopp oder Exit 82 abbrechen. Nano getrennt über `Adapter\Nano-Serie.cmd` mit G83 vergleichen. Messbasis im kalten G83-Bildlauf mit 130.000 frischen Eingabepositionen und 100 Ausgabetoken waren 2.655,2 Prefill und 76,0 Decode. Die langen Studio-Antworten ab 500 Token erreichten zusammengenommen rund 50,32 Token/s.
+
+### Ausgangsstand G83
+
+**30.12.2026 · [G83](integrations/stock-studio/G83.md)** war das vorherige portable Windows-Testpaket für Nano und Qwen4. [Paket und Prüfsummen](integrations/stock-studio/PORTABLE.md) · [Testbelege](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Reproduktion](integrations/stock-studio/BUILD.md)
 
 **Aktiv.** Native EXE fb9a05d8aae78d97, Paketcommit a0b48b19. Nano mit Cache-Hinweisen auf gfx1151, zweistufiger MTP-Vorauswahl, exakter Kopiersuche bis 262.144 Positionen und bedingter kompakter Top-k-Auswertung. Qwen4 mit einem neuen Kernel für ausgewählte dichte Q8_0-Projektionen. Qwen4-RAM-Checkpoints bleiben aus. Nano behält StrictVRAM und das adaptive Budget. Kein SSD-Streaming für Modellgewichte. Die getrennte Qwen4-N-Gramm-Datei kann weiterhin gelesen werden. Flash Next bleibt wegen G64 an beiden Adapter-Einstiegen gesperrt.
 
