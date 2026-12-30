@@ -1,6 +1,25 @@
-# OwnGufo · Stand 29.12.2026
+# OwnGufo · Stand 30.12.2026
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
+
+## G82R3 · 30.12.2026 · Windows-Paket geprüft, Radeon-Lauf offen
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52701743990/artifacts/18221046259)** · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8b54110b6a8db590b19751c3c6d5960623368d4f/integrations/stock-studio) · [Technik und Feldtest](G82R3.md) · [Bau](BUILD.md) · [Prüfsummen](PORTABLE.md)
+
+Der Zwischenstand e3774fe3 lieferte den isolierten HIP-Test. Zusätzlich lag bereits ein erfolgreicher nativer Build 22b04afa vor. Beide Archive und ausführbaren Dateien wurden einzeln verifiziert und in den [Paketindex](engine67.json) aufgenommen. G82R2 mit 764 Windows-Tests und 38 Pakettests bleibt die Vergleichsbasis.
+
+| Prüfebene | Ergebnis |
+|---|---|
+| [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52701743990/job/163102564589) | 786 von 786 in 212,574 s, fünf isolierte MCP-Szenarien einschließlich verlorener Antworten, Neustart und Rücklesen |
+| [Paket](https://github.com/Griggelor/OwnGufo/actions/runs/52701743990/job/163104438806) | 38 von 38 in 77,932 s. Frisch entpackt mit minimalem Suchpfad, eingebetteter Diagnose, beiden Startern, nativer CLI, Versionsabweisung, Abbruch der Laborstarter und Flash-Sperre. Argumentprüfung für Nano MTP, Qwen4 Q4 MTP und DFlash2 sowie Q8 DFlash2 |
+| [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/52701744000) und [Fortsetzung mit Lab 91](https://github.com/Griggelor/OwnGufo/actions/runs/52702393358) | Je 780 bestanden und sechs Windows-Fälle übersprungen. Ergänzende native Gegenproben und [NPU-Hostvergleich](lab91/npu/README.md) im zweiten Lauf |
+| [N-Gramm-Lasttest](lab90/rows/stress.inc) | Lokal je 5.000 Stapel mit 124.575 Zeilen bei 8 und 128 Lesethreads. Kollisionen, Leseausfälle und Wiederholung ohne Datenabweichung. Zusätzlich ThreadSanitizer mit 8 Threads ohne Befund |
+| [Unabhängiger Zusammenbau](lab83/repack.py) | Neun native Eingangsarchive und separates Adapter-ZIP. Alle Manifestfelder und 494 Nutzdateien identisch. Nach Angleichung von Sortierung, Zeilenenden und ZIP-Metadaten bytegleiches Windows-ZIP. Kein zweiter Compilerlauf |
+| Erneut entpacktes Vollpaket | 374 native Dateien, 38 Module und 26 Starter geprüft. Sechs PNGs mit identischen Zähl- und Chatdaten, HTTP 200 und kontrolliert 503, sechs Transporttests, TCP-Abbruch und Wiederanlauf, A–B–A-Bildwechsel, Diagnose, Flash-Plan und Ablehnung der R2-EXE bestanden |
+
+**Gefundene Testlücken.** Ein Dateisystem-Doppel für die Flash-Offlineprüfung hing von der Implementierung von `Path.is_file` ab. Der Test simuliert nun die tatsächlich genutzte Dateiprüfung. Bei der C++-Prüfung konnte der Arbeitsordner einen Header des Referenzbaums verdecken. Eine Gegenprobe mit einem unpassenden Header sichert die Pfadwahl ab. Die frühen Fehlversuche und ein Lauf mit R2-Pins zählen nicht zur Freigabe. Lokal musste LeakSanitizer unter ptrace ausbleiben. ASan und UBSan liefen weiter. Externes Linux-Python mit `-I` allein fand das benachbarte Diagnosemodul nicht. Die Wiederholung mit dem Modulsuchpfad aus `python314._pth` bestand ebenso wie das eingebettete Windows-Python.
+
+**Grenze des Nachweises.** Der [Geräteablauf](G82R3.md) bleibt offen. Die Tests messen weder die Wirkung auf den realen 96-GiB-Speicherhaushalt noch Modellqualität oder Tokenrate. Qwen4-RAM-Checkpoints bleiben aus. Keine neue SSD- oder Expertenauslagerung. Der Zugriff auf die bestehende separate Qwen4-N-Gramm-Datei kann weiterhin nötig sein. Flash Next bleibt gesperrt.
 
 ## G82R2 · 29.12.2026 · Qwen4, Checkpoints, Streaming
 

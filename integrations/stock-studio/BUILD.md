@@ -2,6 +2,48 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G82R3 · 30.12.2026
+
+[Windows-Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8b54110b6a8db590b19751c3c6d5960623368d4f) · [Eingangsarchive](engine67.json) · [Vergleich und Tests](G82R3.md) · [Hostlauf mit Lab 91](https://github.com/Griggelor/OwnGufo/actions/runs/52702393358)
+
+Für den Server frischen Gufo-Checkout 4da5cd873eee8af0baa9ff267770fa9ea1119518 verwenden. [Windows-Workflow](../../.github/workflows/windows-g82.yml) am nativen Commit 22b04afa, [Lab 90](../../.github/workflows/studio-gpu-lab90.yml) an e3774fe3 und [Zusammenbau](../../.github/workflows/studio-adapter.yml) an 8b54110b. Nach jedem Overlay auf Fehler prüfen. Ein später Hashfehler kann bereits bearbeitete Dateien zurücklassen. Bei einem Fehler den temporären Buildbaum verwerfen und neu beginnen. Keine Anwendung im Arbeitsbaum mit Nutzeränderungen.
+
+Linux ab `integrations/stock-studio` mit GCC und Python 3.12 oder neuer. `CLEAN` bleibt unverändert. `R2` ist ein neuer, entbehrlicher Pfad außerhalb des Projekts. Für die neueren Gegenproben und das Reproduktionsregister den Stand nach der Auslieferung verwenden. Die Einträge in der Paketdatei bleiben an 8b54110b gebunden.
+
+```sh
+set -euo pipefail
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -I -B checks/mcp61.py
+cp -r "$CLEAN" "$R2"
+python3 -B native82/apply.py "$R2"
+python3 -B native82/revision2.py "$R2"
+for probe in registration rows verify vision; do
+  python3 -I -B "lab90/$probe/check.py" "$R2"
+done
+for mode in --stress --large --tsan; do
+  python3 -I -B lab90/rows/check.py "$R2" "$mode"
+done
+python3 -B native82/revision3.py "$R2"
+python3 -I -B lab91/npu/check.py "$CLEAN"
+```
+
+Die neun äußeren Archive aus dem Pin als `engine.zip`, `reference.zip`, `lab82.zip` bis `lab86.zip`, `lab88.zip` und `lab90.zip` nebeneinander ablegen. `adapter.zip` ist das innere Adapter-ZIP. `BUNDLE` ist das vollständige innere Windows-ZIP. Die Linux-Reproduktion prüft zusätzlich die Windows-Sortierung, ZIP-Metadaten und Manifestzeilenenden.
+
+```sh
+REV=8b54110b6a8db590b19751c3c6d5960623368d4f
+python3 -B checks/archive73.py "$BUNDLE" engine.zip "$REV"
+python3 -B assemble67.py adapter.zip engine.zip fresh82r3 rebuilt82r3.zip "$REV" \
+  50008c9326e8cffb95c1bff94792039fa35a471bdbdd6e8a8b128c4787610682 \
+  82:22b04afae6353d2609c42741333fb81ae1bbd5d1
+python3 -I -B lab83/repack.py fresh82r3
+runtime=fresh82r3/Adapter/runtime
+python3 -I -B lab89/transport/check.py --runtime "$runtime" -v
+python3 -I -B lab89/transport/drain.py "$runtime"
+python3 -I -B lab87/qwen_wire.py "$runtime"
+python3 -I -B lab85/loopback85.py "$runtime"
+python3 -I -B lab81/flash_fixture.py "$runtime" | cmp - lab81/flash_fixture.csv
+```
+
 ## G82R2 · Windows-Build und Gegenproben
 
 [Native Quellen](https://github.com/Griggelor/OwnGufo/commit/34ac42ea67d00b620c88ee7e6a0d1dd3d5538629) · [HIP-Operator mit Verzweigung](https://github.com/Griggelor/OwnGufo/commit/e15748f3bfdb070d1795fb8c80a10546d89c157c) · [Adapter und Tests](https://github.com/Griggelor/OwnGufo/commit/43ac5a5f741bc1b706c01f8bbe3167d02489b8ce) · [Artefakte und Prüfsummen](PORTABLE.md)

@@ -2,6 +2,25 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G82R3 · 30.12.2026 · Windows x64, StrictVRAM
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52701743990/artifacts/18221046259)** · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8b54110b6a8db590b19751c3c6d5960623368d4f/integrations/stock-studio) · [Technik und Feldtest](G82R3.md) · [Bau](BUILD.md) · [Prüfstatus](STATUS.md)
+
+Das äußere GitHub-Artefakt enthält `OwnGufo-Windows-x64.zip`. Die separat bereitgestellte Datei `OwnGufo-G82R3-StrictVRAM-Windows-x64.zip` ist dieses innere ZIP mit 152.064.263 Bytes. Es enthält 494 Nutzdateien und das Manifest. Die Modellgewichte bleiben separat.
+
+| Gegenstand | SHA-256 |
+|---|---|
+| Vollpaket für Windows x64 | `8973f87146649b74793b3d83109de97949cd09672ed10492cb1ef0d154ec69d4` |
+| Äußeres GitHub-Artefakt 18221046259 | `4532a136a41d022ea81a638348372bd8404900c868af4805aa5d86985373916f` |
+| [Adapter](https://github.com/Griggelor/OwnGufo/actions/runs/52701743990/artifacts/18219534179), inneres `OwnGufo-Adapter-G82R3.zip` | `c65fe3ad91e5f89237350770681208fefd395aa8541ff5626b4e20a925e757c3` |
+| [Natives Eingangsarchiv](https://github.com/Griggelor/OwnGufo/actions/runs/52630087840/artifacts/18194888309) | `50008c9326e8cffb95c1bff94792039fa35a471bdbdd6e8a8b128c4787610682` |
+| `gufo/gufo.exe` | `08cd512090cfd205e0d6b30d611afa5040d26fac3e2dfa2008e28d2cafde9a42` |
+| `gufo/amdhip64_7.dll` | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+| [Lab 90, äußeres Archiv](https://github.com/Griggelor/OwnGufo/actions/runs/52632137079/artifacts/18191244932) | `8ca80b38de393d6f3d9d5f370a286777d8c0f167659cf3ab59a4330a8c545f57` |
+| `lab90/paths90.exe` | `f82750b93353e02d6207492fd20ca169f976a1e729227aab85ca97ac0c8ba93c` |
+
+In ein neues Verzeichnis entpacken und in Studio `Adapter` wählen. G82R2 unverändert als Rückweg behalten. Beide Starter sollen `Gufo Studio G82R3` mit dem EXE-Präfix `08cd512090cfd205` anzeigen. Die [optionale HIP-Probe](G82R3.md) über `Adapter\Pfade-Test.cmd` nur separat bei entladenen Modellen und beendeten Servern ausführen. Flash Next bleibt gesperrt. Die NPU-Studie aus Lab 91 ist nicht Teil dieses Pakets.
+
 ## G82R2 · 29.12.2026 · Windows x64, StrictVRAM
 
 **[Geprüftes Windows-Vollpaket bei GitHub Actions](https://github.com/Griggelor/OwnGufo/actions/runs/52624376914/artifacts/18187454262)** · [Paketquellen](https://github.com/Griggelor/OwnGufo/tree/43ac5a5f741bc1b706c01f8bbe3167d02489b8ce/integrations/stock-studio) · [Bau](BUILD.md) · [Prüfstatus](STATUS.md) · [Technik und Feldtest](G82R2.md)

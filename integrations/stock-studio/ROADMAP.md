@@ -2,6 +2,19 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G82R3 · 30.12.2026 · Was als Nächstes entscheidet
+
+[Änderungen und Geräteablauf](G82R3.md) · [Testergebnisse](STATUS.md) · [KI Updates 7](lab89/README.md)
+
+1. **Stabilität unter Windows.** Die 4.096-MiB-Shared-Grenze und je 8.192 MiB RAM- und Commit-Reserve beibehalten. Qwen4-Bildanfrage, Folgefrage und erneutes Laden mit Zeitbezug zu Bildgruppen, Host-Registrierung und freiem Budget prüfen. Beim ersten Stopp abbrechen. Keine Aussage über die frühere Ursache aus einer kleineren Uploadanforderung ableiten. Striktes Profil und ursprüngliches Automatikprofil getrennt halten.
+2. **Nano als Leistungsreferenz.** Vollständige Serie mit 130.000 frischen Eingabepositionen, tatsächlichem Werkzeugergebnis und gleicher Bildantwort. Kaltstart, Präfixnutzung, Prefill, Decode, Warteanteil und tatsächliche Draftarbeit getrennt vergleichen. G82R2 als Rückweg. Erst nach vergleichbaren Daten an MTP-Verkettung und selektiver Nachberechnung entscheiden.
+3. **Qwen4-Zeilen.** Aus `qwen_borrow82` nur die Untergrenze der zusätzlichen Treffer ablesen. Ein Ersatz der Dateitabelle erfordert korrekte Dekodierung aller tatsächlich verwendeten Formate, vollständige Reservierung einschließlich Wachstum, gesicherte Gerätezeiger und null logische Lesezugriffe nach dem Laden. [Lab 90](lab90/hip/gather90.hpp) deckt nur begrenzte Fenster ab. Keine Hostkopie auf Verdacht.
+4. **DFlash2.** Vollständige 64er-Fenster nach Sampling trennen. Nach Wörterbuch und Grammatik messen, wie viele Zeilen jenseits der dritten wirklich angenommen werden. Für eine Änderung der Breite den möglichen Vorteil pro korrekt ausgegebenem Token gegen die Kosten unter gleichen Bedingungen prüfen. Der [Ringversuch](lab90/hip/stage90.hpp) braucht noch eine reale Projektion, Synchronisationsnachweise und Gleichheit der endgültigen Zustände vor jeder Aktivierung. Keine Übernahme eines zweiten Vorschlags bei nicht abgedeckten History-Strafen.
+5. **NPU.** [Lab 91](lab91/npu/README.md) hat die redundanten Nano-Eingaben im Hostplan entfernt. Die vollständige Projektion bleibt durch die Ausgabe begrenzt. Als Nächstes getrennte Dispatch-Bibliothek und Hardwareprüfung auf 512 und 4.096 Zeilen. XRT-Synchronisation, Skalenverlust, Zusatzspeicher und Bandbreitenkonkurrenz mit der GPU messen. Keine ungeprüfte DLL austauschen.
+6. **Checkpoints und Flash Next.** VRAM88 und Paths90 eigenständig qualifizieren. Vor einer produktiven Checkpoint-Umstellung auch private MTP- und DFlash-Zustände, YaRN, Seitenbesitz, Rollback und Fehler im zweiten Segment prüfen. Bei fehlgeschlagenem Restore den veränderten Slot verwerfen. Flash bleibt bis zur Ursachenklärung und belegten Abhilfe gesperrt. Nur Offline-Inventur und Ereignisabgleich.
+
+Die späteren Abschnitte halten die bisherigen Hypothesen und offenen Einzelaufgaben fest. Den Stand einer Umsetzung anhand des jeweiligen Paketcommits prüfen.
+
 ## G82R2 · VRAM-Checkpoints und sichere Wiederaufnahme
 
 [Technik, Grenzen und Nachtest](G82R2.md) · [Vergleichsprojekte](lab88/updates.md) · [KI Updates 7 mit Quellprüfung](lab89/README.md) · [Feldstand G82R1](G82R1.md)
