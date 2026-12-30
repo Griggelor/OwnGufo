@@ -2,6 +2,27 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G85 · 30.12.2026
+
+[OwnGufo-G85-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52836797031/artifacts/18276278800) · [Paketcommit 8d15ecd0](https://github.com/Griggelor/OwnGufo/commit/8d15ecd0da8ab27cc0c42eee2579aabbfd79d92d) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52835410625) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52836797031)
+
+1. Für die native Engine den Stand 5e658f51749f337d750a2de4f11e1be66f244a65 verwenden. [Windows-Workflow](../../.github/workflows/windows-g85.yml) setzt auf Gufo 4da5cd873eee8af0baa9ff267770fa9ea1119518 auf. Nach den bisherigen Overlays bis einschließlich native84 folgen native85/decode.py und native85/qwen.py. Beide prüfen die Eingabe-Hashes. Keine System-DLL austauschen.
+2. [Native CI](https://github.com/Griggelor/OwnGufo/actions/runs/52823775134) und [Pin-Prüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52834153502) binden Engine, HIP und Referenz. Bei einem Neubau neue IDs und Hashes in engine67.json übernehmen. Für das Original den Paketcommit 8d15ecd0da8ab27cc0c42eee2579aabbfd79d92d verwenden. Die dort hinterlegten Eingabeartefakte müssen noch verfügbar oder lokal archiviert sein.
+3. [Adapter-Pipeline](../../.github/workflows/studio-adapter.yml) baut beide Starter, prüft Windows-Start, Ablehnungen und installierte Komponenten. Die modellspezifischen Dateien liegen in getrennten Verzeichnissen. Das ZIP enthält keine Modellgewichte.
+4. [Unabhängige Montage](../../.github/workflows/studio-g85-reproduce.yml) verwendet beide Windows-Ausgaben, die Engine, die Referenz und die acht Labore. Das Skript prüft alle Archivpfade, Inhalte und die Windows-ZIP-Hülle. Erst nach Übereinstimmung und den isolierten Laufzeitprüfungen wird die direkte ZIP-Datei veröffentlicht. SHA-256 `904c950f56940f607dda9911a383d89b41e11f1f684d7f931859c1f6ef151cc3`.
+
+Quelltests mit vollständig gepatchtem G84-Baum aus integrations/stock-studio ausführen. Den Baum vor diesen Tests noch nicht mit G85 verändern.
+
+```sh
+python3 -B -W error::ResourceWarning -m unittest discover
+python3 -IB checks/mcp61.py
+python3 -IB lab94/decode/run.py /pfad/zu/G84 --rust --sanitize
+python3 -IB lab94/decode/run.py /pfad/zu/G84 --rust --timing
+python3 -IB lab94/qwen/run.py /pfad/zu/G84
+python3 -IB lab84/check_screen.py
+python3 -IB lab85/check_suffix.py
+```
+
 ## G84 · 30.12.2026
 
 [OwnGufo-G84-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016/artifacts/18255084560) · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8d95393c11adcce3bb4160d562c0e4ea872995eb) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52787647486) · [Host](https://github.com/Griggelor/OwnGufo/actions/runs/52787647368) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016)

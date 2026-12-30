@@ -2,6 +2,16 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G85 · 30.12.2026 · Nano zuerst
+
+[Ausgangsmessung und Änderungen](G85.md) · [Projektvergleich](lab94/references/README.md) · [Testpaket](PORTABLE.md)
+
+1. **Nano im echten Studio.** G84 und G85 abwechselnd mit identischer Gewichtsrevision und identischer Last vergleichen. Lange Antworten ab 500 Tokens separat ausweisen. Zeit bis zum ersten Token, Decode-Zeit je ausgegebenem Token, Entwurfsannahme, Überlauf und Qualität messen. 2.500 bis 3.000 Token/s für frischen Prefill und 100 bis 130 Token/s Decode bei rund 130k bleiben Ziele.
+2. **Kosten je Verifikation.** Die einmaligen Prozessmarker erlauben keine Hochrechnung. In der nächsten nativen Runde Anker, MTP-Prüfung, Tabellenüberlauf und Vollzeilen nach Ursache getrennt zählen. Erst bei messbarem Anteil die Kandidatengrenze oder den Zielkopf verändern. Für die GPU zuerst Lasten und Registerbedarf am erzeugten gfx1151-Code messen.
+3. **Kontext und Bilder.** Kontrollieren, welche Ablehnungsgründe unter studio85 übrig bleiben. Keine weiteren Lockerungen ohne Gegenbeispiel. Sichere Wiederaufnahme nach einem Chatwechsel braucht einen passenden Zustand und Speicherreserve. Speicherwächter und vollständige Fallbacks beibehalten.
+4. **Qwen4.** Q8 Dynamic 3.5 in Text und Vision bei 131072 prüfen, danach 262112 nur mit Reserve. Älteres Q4 und Dynamic 3.5 mit kontrolliertem deutschen Prompt vergleichen. Sprachwechsel separat für Denktext und sichtbare Antwort messen. Keine Behauptung, dass ein Head-Wechsel das Problem bereits löst. Verlustfreie HC-Mixer und der Strix-Halo-Vorlauf bleiben separate Prüfpunkte.
+5. Flash Next bleibt nach dem früheren Systemstillstand offline. Keine Umleitung von Experten auf SSD. Keine pauschale Aktivierung zusätzlicher Checkpoints.
+
 ## G84 · 30.12.2026 · Entscheidungen nach dem nächsten Gerätelauf
 
 [Sechs Arbeitspunkte, Ausgangsmessungen und Forschung](G84.md) · [Prüfstatus](STATUS.md) · [Paket](PORTABLE.md)

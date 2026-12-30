@@ -2,7 +2,17 @@
 
 **Arbeitszweig [studio](https://github.com/Griggelor/OwnGufo/tree/studio).** Dieser Fork enthält das vollständige Projekt für Windows, die Studio-Integration, die eigene Gufo-Engine, Prüfszenarien, Build-Workflows und Messhistorie. Zur Fortsetzung reicht dieses Repo. Vorherige Chats, lokale Pfade und das frühere Entwicklungsrepo sind entbehrlich. Private Gewichte, der reale Chatverlauf sowie Feldlogs bleiben außerhalb des Repos.
 
-**30.12.2026 · [G84](integrations/stock-studio/G84.md)** ist das aktuelle portable Windows-Testpaket für Nano und Qwen4. [OwnGufo-G84-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016/artifacts/18255084560) · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8d95393c11adcce3bb4160d562c0e4ea872995eb) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52787647486) · [Host](https://github.com/Griggelor/OwnGufo/actions/runs/52787647368) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016)
+**30.12.2026 · [G85](integrations/stock-studio/G85.md)** ist das aktuelle portable Windows-Testpaket für die Radeon 8060S. [OwnGufo-G85-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52836797031/artifacts/18276278800) · [Paketcommit 8d15ecd0](https://github.com/Griggelor/OwnGufo/commit/8d15ecd0da8ab27cc0c42eee2579aabbfd79d92d) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52835410625) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52836797031)
+
+**Hauptmodell Nano.** G84 erreichte bei einer langen Antwort 48,2 Token/s, bei 118.317 frischen Eingabepositionen 2.554,6 Token/s. G85 beschleunigt die CPU-Auswahl bei Min-p plus Präsenzstrafe in der Hostprobe. Die Auswirkung auf den gesamten Decode ist offen. Zuerst Adapter/Nano-Studio.cmd, danach die Greedy-Serie und längere echte Chats prüfen. Flash Next bleibt für den Modellstart gesperrt.
+
+**Qwen4.** UD-Q4_K_XL und UD-Q8_K_XL mit DFlash2 und BF16-Bildprojektor. Der alte und der neue Gewichtsstand haben identische Namen. Adapter/Qwen4-Modellcheck.cmd unterscheidet die beiden per SHA-256. K/V Auto, eine Sitzung, --strict-vram, zuerst 131072. Die obere Grenze von 262144 ist durch die Richtlinie zugelassen, auf dem Gerät noch offen. Keine vollständige Übernahme aller BF16-Optimierungen von Gufo. Der gemeldete Sprachwechsel ist ungeklärt.
+
+**Anschluss.** [Stand](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bauanleitung](integrations/stock-studio/BUILD.md) · [Vergleiche](integrations/stock-studio/lab94/references/README.md)
+
+### Ausgangsstand G84
+
+**30.12.2026 · [G84](integrations/stock-studio/G84.md)** war das portable Windows-Testpaket für Nano und Qwen4. [OwnGufo-G84-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016/artifacts/18255084560) · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8d95393c11adcce3bb4160d562c0e4ea872995eb) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52787647486) · [Host](https://github.com/Griggelor/OwnGufo/actions/runs/52787647368) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016)
 
 **Geprüft.** Native EXE c5a1b8e3d3423cf4, Paketcommit 8d95393c, 944 Windows-Tests, fünf MCP-Szenarien, 38 Pakettests, 497 Nutzdateien plus Manifest. Unabhängige Montage unter Linux und Rekonstruktion des Windows-ZIP bytegleich. Die GPU-Prüfung steht aus. [Paket und Prüfsummen](integrations/stock-studio/PORTABLE.md) · [Testbelege](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Reproduktion](integrations/stock-studio/BUILD.md)
 

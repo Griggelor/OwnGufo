@@ -2,6 +2,16 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G85 · 30.12.2026 · Windows-Paket, GPU-Abnahme offen
+
+[OwnGufo-G85-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52836797031/artifacts/18276278800) · [Paketcommit 8d15ecd0](https://github.com/Griggelor/OwnGufo/commit/8d15ecd0da8ab27cc0c42eee2579aabbfd79d92d) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52835410625) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52836797031)
+
+- [Native Anwendung und Windows-Bundle](https://github.com/Griggelor/OwnGufo/actions/runs/52823775134) und [Archiv- und Markerprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/52834153502) bestanden. Bundle-Modus mit Anwendungsprüfung. Die separaten Komplettläufe aller nativen CPU- und Rust-Unit-Tests wurden in diesem Modus übersprungen.
+- [Host- und Rust-Vergleich](https://github.com/Griggelor/OwnGufo/actions/runs/52834244435) bestand mit 86.895 identischen Wahrscheinlichkeiten, einschließlich der Tests für Draw, Anker und Residual. Qwen-Ablehnung im G84-Ausschnitt und erfolgreicher G85-Aufbau mit isoliertem Drafterkopf reproduziert. Das sind Hostnachweise.
+- Beim [ersten Windows-Test](https://github.com/Griggelor/OwnGufo/actions/runs/52834244386) scheiterte die positive Modellprüfung. Der direkte Vergleich zwischen Dateipfad und offener Datei konnte wegen verschiedener Gerätekennungen eine unveränderte Datei abweisen. Jetzt werden beide Quellen jeweils vor und nach dem Lesen geprüft. Gegenproben mit abweichender Gerätekennung, veränderter Zeit und manipulierten Bytes. Der wiederholte Windows-Lauf bestand.
+- Windows meldet 1.011 bestandene Tests ohne Überspringen und 38 Pakettests. Lokal unter Linux bestanden 1.005 Tests, sechs Windows-Prüfungen waren ausgenommen. Fünf MCP-Szenarien, elf synthetische Generationen in beiden Analysewerkzeugen sowie die Flash-Offlinereferenz geprüft. Die unabhängige Montage unter Linux ergab dieselben ZIP-Bytes. Alle 500 Nutzdateien und das Manifest geprüft.
+- [Messbasis, Grenzen und Gerätetest](G85.md). Bisher keine G85-Durchsatzmessung und kein echter Q8-Chat auf der 8060S. Der CJK-Befund bleibt offen.
+
 ## G84 · 30.12.2026 · Windows-Paket geprüft, Radeon-Abnahme offen
 
 [OwnGufo-G84-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016/artifacts/18255084560) · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8d95393c11adcce3bb4160d562c0e4ea872995eb) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52787647486) · [Host](https://github.com/Griggelor/OwnGufo/actions/runs/52787647368) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016)

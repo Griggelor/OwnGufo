@@ -2,6 +2,21 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G85 · 30.12.2026 · Windows x64, StrictVRAM
+
+[OwnGufo-G85-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52836797031/artifacts/18276278800) · [Paketcommit 8d15ecd0](https://github.com/Griggelor/OwnGufo/commit/8d15ecd0da8ab27cc0c42eee2579aabbfd79d92d) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52835410625) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52836797031)
+
+Das ZIP enthält 152170307 Bytes und 500 Nutzdateien plus manifest.json. Es enthält keine GGUF-Dateien. Das GitHub-Artefakt ist laut Metadaten bis 2027-01-29 verfügbar. Vollständig in einen **neuen Ordner** entpacken. In Studio den Unterordner Adapter auswählen. Das Manifest bleibt im Hauptordner neben Adapter, gufo, reference und den Laborordnern.
+
+| Datei | SHA-256 |
+|---|---|
+| OwnGufo-G85-StrictVRAM-Windows-x64.zip | 904c950f56940f607dda9911a383d89b41e11f1f684d7f931859c1f6ef151cc3 |
+| gufo/gufo.exe | 33b8cd1a2b0b2393ecd555333f3dd168ff1b53182c29a9471d3d9cbbcfe267af |
+| gufo/amdhip64_7.dll | 1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16 |
+| reference/amdhip64_7.dll | 6fba9cc7a96d778037b4e43215ee18500eef82fa78eac48ba86c097ac631358a |
+
+Zuerst Nano-Studio.cmd bei entladenen Modellen. Für Qwen4 den ersten Split im Modellcheck wählen. Die Q8-Hauptgewichte heißen UD-Q8_K_XL. DFlash2 bleibt Q4_K_M. [Testfolge und offene Grenzen](G85.md) · [Profilgrößen](lab94/qwen/README.md)
+
 ## G84 · 30.12.2026 · Windows x64, StrictVRAM
 
 [OwnGufo-G84-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016/artifacts/18255084560) · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8d95393c11adcce3bb4160d562c0e4ea872995eb) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52787647486) · [Host](https://github.com/Griggelor/OwnGufo/actions/runs/52787647368) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52789167016)
