@@ -1,0 +1,118 @@
+name: Studio G83 isolated Qwen4 wave comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [studio]
+    paths:
+      - '.github/workflows/studio-qwen92.yml'
+      - 'integrations/stock-studio/lab92/hip/**'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      # TheRock 10.1.0, the ROCm release the Linux build uses.
+      SDK_TARBALL: therock-dist-windows-gfx1151-10.1.0.tar.gz
+      SDK_URL: https://stable.repo.amd.com/rocm/core/tarball/therock-dist-windows-gfx1151-10.1.0.tar.gz
+      SDK_SHA256: 42698635d66eee273fd0ef580b68494aa2363a4fa6cf733db7806438863a8136
+      SDK_ROOT: C:/TheRock/build
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: gufo-org/gufo
+          ref: 4da5cd873eee8af0baa9ff267770fa9ea1119518
+      - name: Fetch matching OwnGufo overlay
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: build/own
+          sparse-checkout: |
+            integrations/stock-studio/native68
+            integrations/stock-studio/native69
+            integrations/stock-studio/native70
+            integrations/stock-studio/native71
+            integrations/stock-studio/native72
+            integrations/stock-studio/native73
+            integrations/stock-studio/native79
+            integrations/stock-studio/native80
+            integrations/stock-studio/native81
+            integrations/stock-studio/native82
+            integrations/stock-studio/native83
+            integrations/stock-studio/lab92/codegen
+            integrations/stock-studio/lab92/hip
+      - name: Extract both isolated dense projection kernels
+        run: |
+          python -IB build/own/integrations/stock-studio/lab92/hip/prepare.py . build/kernel-lab
+          if ($LASTEXITCODE) { throw 'Qwen staging failed' }
+          Copy-Item build/own/integrations/stock-studio/lab92/hip/qwen92.hip build/kernel-lab
+      - name: Install the TheRock SDK
+        run: |
+          $archive = "$env:RUNNER_TEMP\$env:SDK_TARBALL"
+          New-Item -ItemType Directory -Force -Path $env:SDK_ROOT | Out-Null
+          curl.exe --fail --location --retry 5 --retry-all-errors --retry-delay 10 --no-progress-meter --output $archive $env:SDK_URL
+          if ($LASTEXITCODE -ne 0) { throw "cannot download $env:SDK_TARBALL" }
+          $sha = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($sha -ne $env:SDK_SHA256) { throw "$env:SDK_TARBALL has sha256 $sha, expected $env:SDK_SHA256" }
+          tar -xzf $archive -C $env:SDK_ROOT
+          if ($LASTEXITCODE -ne 0) { throw "cannot unpack $env:SDK_TARBALL" }
+          Remove-Item $archive
+          # CMake cannot find HIP by itself in TheRock's layout.
+          "HIP_PATH=$env:SDK_ROOT" >> $env:GITHUB_ENV
+          ($env:SDK_ROOT -replace '/', '\') + '\bin' >> $env:GITHUB_PATH
+      - name: Patch the HIP SDK math headers
+        run: python tools/windows/patch_sdk_math.py $env:SDK_ROOT
+
+      # vcvars64 once, exported to later steps, instead of a wrapper per command.
+      - name: Set up the MSVC x64 environment
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'no Visual Studio installation with the x64 VC toolset was found' }
+          $bat = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $before = @{}
+          foreach ($line in (cmd /s /c 'set')) {
+            if ($line -match '^([^=]+)=(.*)$') { $before[$Matches[1]] = $Matches[2] }
+          }
+          foreach ($line in (cmd /s /c "call `"$bat`" >NUL 2>&1 && set")) {
+            if ($line -notmatch '^([^=]+)=(.*)$') { continue }
+            if ($before.ContainsKey($Matches[1]) -and $before[$Matches[1]] -eq $Matches[2]) { continue }
+            "$($Matches[1])=$($Matches[2])" >> $env:GITHUB_ENV
+          }
+
+
+      - name: Compile and link the gfx1151 comparison without starting a GPU
+        run: |
+          $cc = Get-ChildItem "$env:SDK_ROOT/lib/llvm/bin" -Filter '*clang-cl.exe' | Select-Object -First 1
+          if (-not $cc) { throw 'SDK clang-cl not found' }
+          & $cc.FullName --version
+          $lib = Get-ChildItem "$env:SDK_ROOT" -File -Recurse -Filter 'ockl.bc' | Select-Object -First 1
+          if (-not $lib) { throw 'SDK device library not found' }
+          $device = $lib.DirectoryName.Replace('\','/')
+          Write-Host "ROCm bitcode in $device"
+          $common = @('/nologo', '/std:c++20', '/EHsc', '/MD', '/DGPU92', '/DNDEBUG', '/DNOMINMAX', '/I.', '/Iinclude', '/c',
+                      "/I$env:SDK_ROOT/include", "/clang:--rocm-device-lib-path=$device",
+                      '/clang:--offload-compress', '/clang:--offload-arch=gfx1151', "/clang:--rocm-path=$env:SDK_ROOT",
+                      '/clang:-Wno-unused-command-line-argument')
+          & $cc.FullName @common '/clang:-O3' '/clang:-ffast-math' '/clang:-fno-finite-math-only' '/Fobuild/kernel-lab/qwen92.obj' 'build/kernel-lab/qwen92.hip'
+          if ($LASTEXITCODE) { throw "HIP build failed" }
+          $hip = Get-ChildItem "$env:SDK_ROOT/lib" -File -Recurse -Filter 'amdhip64*.lib' | Where-Object { $_.Name -match '^amdhip64(_7)?\.lib$' } | Select-Object -First 1
+          if (-not $hip) { throw "Missing HIP import library" }
+          & link.exe /NOLOGO /MACHINE:X64 /SUBSYSTEM:CONSOLE /OUT:build/kernel-lab/qwen92.exe build/kernel-lab/qwen92.obj $hip.FullName
+          if ($LASTEXITCODE) { throw "HIP link failed" }
+          & dumpbin.exe /DEPENDENTS build/kernel-lab/qwen92.exe
+          if ($LASTEXITCODE) { throw "Cannot inspect executable" }
+          Get-FileHash -Algorithm SHA256 build/kernel-lab/qwen92.exe | Format-List
+          & ./build/kernel-lab/qwen92.exe --check-install
+          if ($LASTEXITCODE) { throw 'Qwen arithmetic control failed' }
+      - name: Keep the operator test isolated from the product
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gfx1151-qwen92
+          path: build/kernel-lab/*.exe
+          if-no-files-found: error
+          retention-days: 30
