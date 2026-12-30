@@ -121,7 +121,9 @@ class Inventory(unittest.TestCase):
         def info(path):
             return SimpleNamespace(st_size=self.files[path][1], st_mode=stat.S_IFREG)
 
+        # Python 3.14 can query file type without calling Path.stat. Model both operations.
         with patch.object(Path, "open", opening), patch.object(Path, "stat", info), \
+                patch.object(Path, "is_file", lambda path: path in self.files), \
                 patch.object(flash70.os, "fstat", lambda f:f), \
                 patch.object(budget67, "_snapshot", side_effect=AssertionError):
             return budget67.offline_fields(self.parts, context)

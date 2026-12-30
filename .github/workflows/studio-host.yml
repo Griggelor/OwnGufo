@@ -29,6 +29,28 @@ jobs:
           g++ -std=c++20 -O2 -ffp-contract=off -x c++ paths90.hip -o /tmp/paths90
           /tmp/paths90 --check-install
           if /tmp/paths90 --run-gfx1151; then exit 1; else test "$?" = 2; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: gufo-org/gufo
+          ref: 4da5cd873eee8af0baa9ff267770fa9ea1119518
+          path: base
+          persist-credentials: false
+      - name: Reproduce the R2 control for the R3 comparisons
+        run: |
+          python3 -B integrations/stock-studio/native82/apply.py base
+          python3 -B integrations/stock-studio/native82/revision2.py base
+          tar -czf control.tar.gz -C base LICENSE src/platform/os/page_pin{.hpp,_windows.cpp} src/runtime/hip/committed_backing.cpp src/families/qwen/{qwen4exp_engine/engine.cpp,qwen4exp_model/ngram.{cpp,hpp},vision/encoder.hip}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: r2-control
+          path: control.tar.gz
+          retention-days: 7
+      - name: Verify the native boundaries and apply R3 to the same tree
+        run: |
+          for probe in registration rows verify vision; do
+            python3 -I -B "integrations/stock-studio/lab90/$probe/check.py" base
+          done
+          python3 -B integrations/stock-studio/native82/revision3.py base
       - name: Run adapter tests without Windows or model files
         run: python3 -B -W error::ResourceWarning -m unittest discover -s integrations/stock-studio
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
