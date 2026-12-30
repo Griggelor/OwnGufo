@@ -111,7 +111,7 @@ class Assembly73(unittest.TestCase):
         (rt.parent / "diagnose.py").write_bytes((src / "checks/field64.py").read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
-        info = dict(adapter="G82R3", engine=None, runtime_sha256=package.PY_SHA,
+        info = dict(adapter="G83", engine=None, runtime_sha256=package.PY_SHA,
                     sha256=package.hashes(stage), source=self.source)
         with ZipFile(self.adapter, "x") as z:
             z.writestr("manifest.json", json.dumps(info))
@@ -177,6 +177,11 @@ class Assembly73(unittest.TestCase):
                 z.writestr("paths90.exe", b"paths")
             self.pin.update(paths90_exe_sha256=sha(b"paths"), lab90_source="1"*40,
                             lab90_zip_sha256=package.digest(self.paths))
+            self.dense = self.engine.with_name("lab92.zip")
+            with ZipFile(self.dense, "x") as z:
+                z.writestr("qwen92.exe", b"dense")
+            self.pin.update(qwen92_exe_sha256=sha(b"dense"), lab92_source="2"*40,
+                            lab92_zip_sha256=package.digest(self.dense))
 
     def assemble(self, archive_sha=None):
         original = Path.read_bytes
@@ -439,7 +444,7 @@ class LabAssembly:
         self.assertEqual(label, f"OwnGufo-G{self.generation}-4da5cd87")
         self.assertIn(label, cfg.CAPACITY)
         self.assertIn(label, cfg.PINNED)
-        self.assertEqual(cfg.ADAPTER_REVISION, "G82R3")
+        self.assertEqual(cfg.ADAPTER_REVISION, "G83")
         self.assertEqual(set(cfg.WAVE81), {b"OWNGUFO_BASE81", b"fast81=", b"possible81=", b"skip81=", b"probe81=", b"guided81="})
         index = rt / f"native{self.generation}.index"
         with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
@@ -643,14 +648,14 @@ from smoke71 import Stop
 assert Path(p.__file__).parent == runtime
 with redirect_stdout(StringIO()) as out:
     assert bridge.main(["--version"], p.ADAPTER.parent / "gufo") == 0
-assert "Gufo Studio G82R3," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
+assert "Gufo Studio G83," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
 p.os = SimpleNamespace(name="nt")
 with patch.object(p, "select_model") as dialog, patch.object(p, "filter_trial") as trial:
     sys.argv = ["probe70.py", "--host-trial", "--check-install"]
-    if generation == 82:
+    if generation == 83:
         with redirect_stdout(StringIO()) as out:
             assert p.main() == 0
-        assert out.getvalue().strip() == "G82 install OK"
+        assert out.getvalue().strip() == "G83 install OK"
         dialog.assert_called_once_with(check=True)
         sys.argv.pop()
         with patch("builtins.input", return_value="nein"), redirect_stdout(StringIO()) as out:
@@ -661,7 +666,7 @@ with patch.object(p, "select_model") as dialog, patch.object(p, "filter_trial") 
         try:
             p.main()
         except Stop as exc:
-            assert str(exc) == "matching_G82_required"
+            assert str(exc) == "matching_G83_required"
         else:
             raise AssertionError("an old engine reached the host trial")
         dialog.assert_not_called()
@@ -679,3 +684,39 @@ with patch.object(p, "select_model") as dialog, patch.object(p, "filter_trial") 
             self.assertIn("--host-trial", (runtime.parent / "Nano-Host.cmd").read_text(encoding="ascii"))
             subprocess.run([sys.executable, "-I", "-B", "-c", probe, runtime, str(fixture.generation)],
                            cwd=fixture.root, timeout=30, check=True)
+
+
+class Assembly83(Assembly82):
+    generation = 83
+
+    def test_require_every_g83_marker(self):
+        self.assertEqual(cfg.STRICT83, cfg.STRICT82 + cfg.WAVE83)
+        for marker in cfg.WAVE83:
+            binary = b"|".join(key for key in cfg.STRICT83 if key != marker)
+            with self.assertRaisesRegex(ValueError, "Incomplete G83"):
+                cfg.marker_offsets(binary, 83)
+        with self.assertRaisesRegex(ValueError, "Wrong generation"):
+            package.stage_engine(self.engine, self.root / "wrong", self.pin["sha256"], 82)
+
+    def test_archive_rejects_missing_dense_lab_despite_rewritten_manifest(self):
+        from checks.archive73 import audit
+        self.assemble()
+        stale = self.root / "no-lab.zip"
+        with ZipFile(self.full) as z, ZipFile(stale, "x") as new:
+            info = json.loads(z.read("manifest.json"))
+            del info["sha256"]["lab92/qwen92.exe"]
+            for name in info["sha256"]:
+                new.writestr(name, z.read(name))
+            new.writestr("manifest.json", json.dumps(info))
+        with self.assertRaisesRegex(ValueError, "lab92 drift"):
+            audit(stale, self.engine, self.source, self.pin)
+
+    def test_unbound_qwen92_archive(self):
+        self.pin["lab92_zip_sha256"] = sha(b"other")
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab92 archive"):
+            self.assemble()
+
+    def test_wrong_qwen92(self):
+        self.pin["qwen92_exe_sha256"] = self.pin["mtp83_exe_sha256"]
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab92 executable"):
+            self.assemble()

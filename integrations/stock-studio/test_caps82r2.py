@@ -11,7 +11,7 @@ import test_baseline79 as fixtures
 # Independent fixture from G82 run 52568490137. This is also the G82R1 engine.
 OLD = "2071dbf0253dcf6fcf12f687ff0d9b853750a69371decc6f9d2c95cf28fc7597"
 R2 = "37d22e485f388852c9b2fc10590d6539de376c0898897897d7927ba935cf02f6"
-NEW = "c" * 64
+NEW = "08cd512090cfd205e0d6b30d611afa5040d26fac3e2dfa2008e28d2cafde9a42"
 PIN = dict(generation=82, native=True, hip_sha256=caps.audit.RUNTIME, exe_sha256=NEW)
 
 
@@ -50,7 +50,7 @@ class EngineIdentity(unittest.TestCase):
             pin = dict(PIN, **changes)
             with self.subTest(changes=changes), patch.object(caps.audit, "read", return_value=pin):
                 with self.assertRaises(caps.audit.Invalid):
-                    caps.analyze(report("G82R3", pin["exe_sha256"]))
+                    caps.audit.engine82("G82R3", pin)
 
     def test_one_wrong_stage(self):
         clean = report("G82R3", NEW)
@@ -75,10 +75,7 @@ class EngineIdentity(unittest.TestCase):
             with self.subTest(rev=rev), patch.object(diff, "read", return_value=PIN) as read:
                 correct = report(rev, digest)
                 self.assertEqual(diff.compare(prior, correct)["image"]["status"], "paired")
-                if rev == "G82R3":
-                    read.assert_called_once_with(diff.ROOT/"engine67.json")
-                else:
-                    read.assert_not_called()
+                read.assert_not_called()
                 wrong = NEW if digest == OLD else OLD
                 with self.assertRaisesRegex(diff.Invalid, "identity"):
                     diff.compare(prior, report(rev, wrong))

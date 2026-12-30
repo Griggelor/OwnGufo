@@ -111,7 +111,7 @@ def rebuild(row):
 
 
 def required(run):
-    return run.get("generation") == 82 or (run.get("generation") == 81
+    return run.get("generation") in (82, 83) or (run.get("generation") == 81
             and run.get("adapter_revision") not in (None, "G81", "G81R1"))
 
 

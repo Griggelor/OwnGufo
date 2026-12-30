@@ -1,4 +1,4 @@
-"""Read-only cache evidence from the three serial G73–G82 long-test requests.
+"""Read-only cache evidence from the three serial G73–G83 long-test requests.
 
 The 130k prefix is a positional reference, not a byte-equality claim about
 re-rendered templates. A candidate boundary need not be decodable.
@@ -175,7 +175,7 @@ def summarize(report):
         return out
     test = report["long_test"]
     if test.get("boundary79") is True:
-        if report.get("generation") not in (79, 80, 81, 82) or test.get("multimodal") or test.get("switch_test"):
+        if report.get("generation") not in (79, 80, 81, 82, 83) or test.get("multimodal") or test.get("switch_test"):
             return out
         target = BOUNDARY_TARGET
     else:
@@ -183,7 +183,7 @@ def summarize(report):
     rows, turns = report.get("requests"), test.get("turns")
     if not all(isinstance(items, list) and len(items) == len(STEPS) for items in (rows, turns)):
         return out
-    if (type(report.get("generation")) is not int or report["generation"] not in (73, 79, 80, 81, 82)
+    if (type(report.get("generation")) is not int or report["generation"] not in (73, 79, 80, 81, 82, 83)
             or test.get("target") != target
             or test.get("answers_verified") != 3):
         return out
@@ -253,7 +253,7 @@ def summarize_switch(report):
     if ("generation" not in report or any(k not in test for k in
             ("fixture", "switch_test", "target", "answers_verified"))):
         return out
-    if (type(report["generation"]) is not int or report["generation"] not in (73, 79, 80, 81, 82)
+    if (type(report["generation"]) is not int or report["generation"] not in (73, 79, 80, 81, 82, 83)
             or test["fixture"] != 3 or test["switch_test"] is not True
             or test.get("multimodal", False) is not False or test["target"] != TARGET
             or not _count(test["answers_verified"]) or test["answers_verified"] > 3):

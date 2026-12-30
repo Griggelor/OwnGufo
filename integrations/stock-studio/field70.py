@@ -1,4 +1,4 @@
-"""Local G69–G82 Nano field check. Only bounded counters and fixed reason codes leave here."""
+"""Local G69–G83 Nano field check. Only bounded counters and fixed reason codes leave here."""
 import re
 
 import metrics79
@@ -12,7 +12,7 @@ ENGINES = {
     "OwnGufo-G71-3eeeacf6": 71, "OwnGufo-G72-9f626137": 72,
     "OwnGufo-G73-4da5cd87": 73, "OwnGufo-G79-4da5cd87": 79,
     "OwnGufo-G80-4da5cd87": 80, "OwnGufo-G81-4da5cd87": 81,
-    "OwnGufo-G82-4da5cd87": 82,
+    "OwnGufo-G82-4da5cd87": 82, "OwnGufo-G83-4da5cd87": 83,
 }
 FROM_G70, FROM_G71, FROM_G72, FROM_G73, FROM_G79, FROM_G80, FROM_G81 = (
     frozenset(g for g in ENGINES.values() if g >= first) for first in (70, 71, 72, 73, 79, 80, 81)
@@ -274,6 +274,24 @@ def _compare(counts, calibration, failed, missing):
             missing.add(key)
 
 
+# Static markers are emitted at most once per process and path. They
+# cannot be attributed to an individual request or used as hit counts.
+OBSERVATIONS83 = {
+    "event=nano_draft83 mode=single lead=512 rest=1024": "draft_single",
+    "event=nano_draft83 mode=batch lead=512 rest=1024": "draft_batch",
+    "event=nano_lookup83 window=262144 beyond16k=1": "lookup_far",
+    "event=nano_penalty83 result=compact": "penalty_compact",
+    "event=nano_penalty83 result=full": "penalty_full",
+}
+EVENTS83 = frozenset(line.split()[0][6:] for line in OBSERVATIONS83)
+
+
+def observe83(pairs, evidence):
+    if any(k == "event" and v in EVENTS83 for k, v in pairs):
+        key = " ".join(k+"="+v for k, v in pairs)
+        evidence[OBSERVATIONS83.get(key, "invalid")] = True
+
+
 NATIVE_EVENTS = ("nano_prefill", "nano_wide", "nano_drafts", "nano_wait", "nano_head", "nano_index79", "nano_cost79", "nano_filter80")
 
 
@@ -514,13 +532,14 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
     protocol = None
     budget82 = {}
     budget_events = set()
+    paths83 = {}
     retention = retention80.Retention(context)
     for line in lines:
         retention.observe(line)
         marker = re.match(r"(G[0-9]+) (?:event|engine|input_tokens)=", line)
         if marker:
             protocol = protocol or marker[1]
-            if protocol != marker[1] and "G82" in (protocol, marker[1]):
+            if protocol != marker[1] and any(g in (protocol, marker[1]) for g in ("G82", "G83")):
                 failed.add("mixed_session")
         identity = re.search(r"(?:^|\s)engine=(\S+) sha256=\S+ profile=(\S+)", line)
         if identity:
@@ -531,7 +550,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                     or not re.search(rf"\bdraft=mtp, vision=on, context={context}(?:\s|$)", line)):
                 failed.add("engine_identity")
             counts["generation"] = generation
-            if (generation == 82) != (protocol == "G82"):
+            if (generation in (82, 83) or protocol in ("G82", "G83")) and protocol != f"G{generation}":
                 failed.add("mixed_session")
         if "Windows memory guard" in line or "Missing live Windows memory counters" in line:
             failed.add("guard_unavailable")
@@ -555,6 +574,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             continue
         pairs = re.findall(r"(?:^|\s)(\w+)=([^\s]*)", line)
         f = dict(pairs)
+        observe83(pairs, paths83)
         event = f.get("event", "").rstrip(":")
         if len(pairs) != len(f):
             failed.add("duplicate_field")
@@ -587,8 +607,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             counts["cache_budget82"] = budget82
         if event == "memory_plan" and budget82:
             budget82["plan_bytes"] = 0 if f.get("checkpoint_bytes") == "off" else _number(f, "checkpoint_bytes")
-        if event in ("nano_host82", "nano_cache82") or (generation == 82 and event == "configured"):
-            if (not budget82 or generation != 82 or event in budget_events or chats or "load" in counts
+        if event in ("nano_host82", "nano_cache82") or (generation in (82, 83) and event == "configured"):
+            if (not budget82 or generation not in (82, 83) or event in budget_events or chats or "load" in counts
                     or "configured" in budget_events or (event == "nano_host82" and "capacity_plan" in counts)
                     or (event != "nano_host82" and "nano_upload" not in seen)):
                 failed.add("budget_order82")
@@ -987,9 +1007,13 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             samples = n
             memory.append((ts, phase))
 
-    if (generation == 82 or budget_events) and "load" in counts:
+    if paths83:
+        counts["native83"] = dict(scope="log", **paths83)
+        if generation != 83:
+            failed.add("mixed_session")
+    if (generation in (82, 83) or budget_events) and "load" in counts:
         import cache73
-        if generation != 82 or cache73.budget_key82(counts) is None:
+        if generation not in (82, 83) or cache73.budget_key82(counts) is None:
             failed.add("cache_budget82")
     if generation in FROM_G80:
         filter80.close(chats, failed)

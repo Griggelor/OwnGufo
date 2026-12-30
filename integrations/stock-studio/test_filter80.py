@@ -37,10 +37,10 @@ class FilterEvidence(unittest.TestCase):
     def test_archived_cache_diagnostics(self):
         import cache73
         from test_switch_cache73 import fixture
-        for generation in (73, 79, 80, 81, 82):
+        for generation in (73, 79, 80, 81, 82, 83):
             report = dict(fixture(), generation=generation)
             self.assertEqual(cache73.summarize_switch(report)["status"], "observed")
-        for generation in (81.0, "81", 82.0, "82", 83):
+        for generation in (81.0, "81", 82.0, "82", 83.0, "83", 84):
             report = dict(fixture(), generation=generation)
             self.assertEqual(cache73.summarize_switch(report)["status"], "inconsistent")
 
@@ -150,9 +150,9 @@ class FilterEvidence(unittest.TestCase):
         self.assertFalse(filter80.validate_run(report, 0))
         for mode in (0, 1):
             # A host control still has valid filter and cache diagnostics.
-            for generation in (81, 82):
+            for generation in (81, 82, 83):
                 self.assertTrue(filter80.validate_run(dict(report, generation=generation, fast81=mode), 1))
-        for bad in (79, 81.0, "81", 82.0, "82", 83):
+        for bad in (79, 81.0, "81", 82.0, "82", 83.0, "83", 84):
             self.assertFalse(filter80.validate_run(dict(report, generation=bad), 1))
         single = deepcopy(report)
         for scope in (single, *single["requests"]):

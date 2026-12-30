@@ -62,7 +62,8 @@ class Paths(unittest.TestCase):
             stage.assert_not_called()
 
     def exercise(self, data=GPU, *, code=0, seen=True, ram=8192, commit=8192, dedicated=2,
-                 shared=4095, unhealthy=False):
+                 shared=4095, unhealthy=False, number=90):
+        trial, label = {90: ("paths","Paths90"), 92: ("qwen","Qwen92")}[number]
         proc = Mock(returncode=code)
         proc.communicate.return_value = (data, None)
         watch = Mock(seen_gpu=seen, extrema=[ram, commit, None, None, dedicated, shared])
@@ -74,23 +75,23 @@ class Paths(unittest.TestCase):
             (root/"Adapter").mkdir()
             system = SimpleNamespace(name="nt", environ={"SYSTEMROOT": tmp}, pathsep=os.pathsep)
             with patch.object(lab, "ROOT", root), patch.object(lab, "os", system), \
-                    patch.object(sys, "argv", ["prefill82.py", "--lab90"]), patch("builtins.input", return_value="ja"), \
+                    patch.object(sys, "argv", ["prefill82.py", f"--lab{number}"]), patch("builtins.input", return_value="ja"), \
                     patch.object(lab, "stage", return_value={}) as stage, \
                     patch.object(lab.budget67, "_snapshot", return_value=snapshot) as budget, \
                     patch.object(lab.win_guard, "child", return_value=nullcontext(proc)) as child, \
                     patch.object(lab.memory_watch, "monitor", return_value=nullcontext(watch)) as monitor:
                 status = lab.main()
             folder = stage.call_args.args[1]
-            stage.assert_called_once_with(root, folder, "paths")
+            stage.assert_called_once_with(root, folder, trial)
             self.assertFalse(folder.exists())
             budget.assert_called_once()
-            self.assertEqual(child.call_args.args[0], [folder/"paths90.exe", "--run-gfx1151"])
+            self.assertEqual(child.call_args.args[0], [folder/(label.lower()+".exe"), "--run-gfx1151"])
             self.assertTrue(monitor.call_args.kwargs["strict"])
             proc.stdout.close.assert_called_once()
             proc.stdin.close.assert_called_once()
-            path, = (root/"Adapter").glob("OwnGufo-G82-Paths90-*.json")
+            path, = (root/"Adapter").glob(f"OwnGufo-G83-{label}-*.json")
             report = json.loads(path.read_bytes())
-            self.assertEqual((report["lab"], report["trial"]), (90, "paths"))
+            self.assertEqual((report["lab"], report["trial"]), (number, trial))
             return status, report
 
     def test_registration_is_independent(self):

@@ -420,3 +420,7 @@ def with_budget82(lines, requested=2048, selected=2048, actual=None):
 
 def run82(**options):
     return with_budget82(run81(), **options)
+
+
+def run83(*args, **kwargs):
+    return [s.replace("G82", "G83") for s in run82(*args, **kwargs)]

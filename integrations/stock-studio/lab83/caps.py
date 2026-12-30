@@ -62,6 +62,8 @@ def analyze(data):
     audit.require(type(data.get("generation")) is int, "generation")
     if revision in ("G81R2", "G81R3", "G81R4", "G81R5"):
         audit.stages(data, 81, audit.ENGINE81, set())
+    elif revision == "G83":
+        audit.stages(data, 83, audit.engine83(revision), set())
     else:
         audit.stages(data, 82, audit.engine82(revision), set())
     result = {}

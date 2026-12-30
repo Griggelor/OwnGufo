@@ -10,7 +10,7 @@ import ctypes as c
 from copy import copy
 from uuid import UUID
 
-from adapter_config import CAPACITY, NATIVE82, plan
+from adapter_config import CAPACITY, NATIVE82, NATIVE83, plan
 from flash70 import offline_flash
 from memory_watch import _Host, _local_commit, _try, _bind, _Value
 
@@ -658,7 +658,7 @@ def require67(args, parts, note):
     floor = max(HOST_RESERVE, (args.cache_reserve_mib or 0) * MIB)
     host_need = checkpoint + floor
     label = getattr(args, "engine_label", None)
-    if label == NATIVE82 and parts.profile.name == "gufo-nano":
+    if label in (NATIVE82, NATIVE83) and parts.profile.name == "gufo-nano":
         requested = args.cache_ram_mib
         args.cache_ram_mib, host_need = nano_budget82(requested, floor, ram, commit)
         reason = ("too_small" if 0 < requested < 44 else
@@ -689,6 +689,6 @@ def require67(args, parts, note):
         if any(key in failures for key in ("dedicated_low", "dxgi_local_low")) and max_ctx is not None:
             advice = (f" Estimated GPU context limit: {max_ctx} positions." if max_ctx else
                       " No context fits the conservative GPU estimate. Free GPU memory first.")
-        if label == NATIVE82 and ("ram_low" in failures or "commit_low" in failures):
+        if label in (NATIVE82, NATIVE83) and ("ram_low" in failures or "commit_low" in failures):
             advice += f" Free at least {host_need // MIB} MiB of both RAM and commit before loading."
         raise ValueError("Strict memory preflight blocked launch. Check " + ", ".join(failures) + "." + advice)

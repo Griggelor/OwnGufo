@@ -4,7 +4,7 @@ import mmap
 from pathlib import Path
 import re
 
-ADAPTER_REVISION = "G82R3"
+ADAPTER_REVISION = "G83"
 STOCK67 = "Gufo-ci-db9b741c"
 NATIVE68 = "OwnGufo-G68-db9b741c"
 NATIVE69 = "OwnGufo-G69-fbb2a8cb"
@@ -16,7 +16,8 @@ NATIVE79 = "OwnGufo-G79-4da5cd87"
 NATIVE80 = "OwnGufo-G80-4da5cd87"
 NATIVE81 = "OwnGufo-G81-4da5cd87"
 NATIVE82 = "OwnGufo-G82-4da5cd87"
-CAPACITY = (NATIVE71, NATIVE72, NATIVE73, NATIVE79, NATIVE80, NATIVE81, NATIVE82)
+NATIVE83 = "OwnGufo-G83-4da5cd87"
+CAPACITY = (NATIVE71, NATIVE72, NATIVE73, NATIVE79, NATIVE80, NATIVE81, NATIVE82, NATIVE83)
 COUNTED = (NATIVE69, NATIVE70, *CAPACITY)
 NATIVES = (NATIVE68, *COUNTED)
 PINNED = (STOCK67, *NATIVES)
@@ -43,8 +44,13 @@ WAVE82 = (b"event=nano_host82", b"OWNGUFO_NANO_CACHE82", b"Nano cache commitment
           b"event=qwen_verify82 sampled=", b"event=cache_registration82 result=fatal reason=unregister",
           b"event=cache_registration82 result=denied reason=address")
 STRICT82 = STRICT81 + WAVE82
-INDEXED = {72: STRICT72, 73: STRICT73, 79: STRICT79, 80: STRICT80, 81: STRICT81, 82: STRICT82}
-INDEX_LABELS = {72: NATIVE72, 73: NATIVE73, 79: NATIVE79, 80: NATIVE80, 81: NATIVE81, 82: NATIVE82}
+WAVE83 = (b"event=nano_lookup83 window=262144 beyond16k=1",
+          b"event=nano_draft83 mode=single lead=512 rest=1024",
+          b"event=nano_draft83 mode=batch lead=512 rest=1024",
+          b"event=nano_penalty83 result=compact", b"event=nano_penalty83 result=full")
+STRICT83 = STRICT82 + WAVE83
+INDEXED = {72: STRICT72, 73: STRICT73, 79: STRICT79, 80: STRICT80, 81: STRICT81, 82: STRICT82, 83: STRICT83}
+INDEX_LABELS = {72: NATIVE72, 73: NATIVE73, 79: NATIVE79, 80: NATIVE80, 81: NATIVE81, 82: NATIVE82, 83: NATIVE83}
 STOCK_SHA = "6043a0498399fb8598be19f737b3fa43b45bbbe6f7170c997ef44885ae0e4910"
 # Native assembly writes the verified native hash beside the adapter, never in the exchangeable engine folder.
 def native_hash():
@@ -101,10 +107,13 @@ def marker_offsets(binary, generation=72):
 def _matches(binary, digest, generation, markers):
     # The package builder already found every marker. Verify its position
     # directly after hashing the executable. No cache of trusted file data.
+    # One 12-digit offset per fixed marker and one separating space.
+    # 54 nine-digit offsets already exceed the former 512-byte ceiling.
+    limit = max(512, 13 * len(markers) - 1)
     try:
         index = Path(__file__).with_name(f"native{generation}.index")
         with index.open("r", encoding="ascii") as f:
-            raw = f.read(513)
+            raw = f.read(limit + 1)
     except FileNotFoundError:
         return False
     except (OSError, UnicodeError):
@@ -113,7 +122,7 @@ def _matches(binary, digest, generation, markers):
         # A stock engine in an exchangeable gufo folder has its own policy.
         return False
     fields = raw.split()
-    if (len(raw) > 512 or len(fields) != len(markers)
+    if (len(raw) > limit or len(fields) != len(markers)
             or any(not re.fullmatch(r"[0-9]{1,12}", value) or
                    binary[int(value):int(value) + len(key)] != key
                    for key, value in zip(markers, fields))):
@@ -133,7 +142,7 @@ def identity(home):
                         if not _matches(binary, digest, generation, markers):
                             continue
                         # Truncating an index cannot downgrade a newer engine.
-                        if any(binary.find(key) >= 0 for key in STRICT82[len(markers):]):
+                        if any(binary.find(key) >= 0 for key in STRICT83[len(markers):]):
                             raise ValueError(f"G{generation} engine index conflicts with newer engine markers")
                         if any(Path(__file__).with_name(f"native{n}.index").exists()
                                for n in INDEXED if n != generation):
@@ -141,8 +150,10 @@ def identity(home):
                         verify_hip71(home, generation)
                         return INDEX_LABELS[generation], digest
                     marker = binary.find(NATIVE_MARKERS[0]) >= 0
-                    if not marker and any(binary.find(key) >= 0 for key in NATIVE_MARKERS[1:] + WAVE73 + WAVE79 + WAVE80 + WAVE81 + WAVE82):
+                    if not marker and any(binary.find(key) >= 0 for key in NATIVE_MARKERS[1:] + WAVE73 + WAVE79 + WAVE80 + WAVE81 + WAVE82 + WAVE83):
                         raise ValueError("Incomplete strict allocator markers")
+                    if marker and any(binary.find(x) >= 0 for x in WAVE83):
+                        raise ValueError("Missing or unmatched G83 engine index. Restore the complete G83 package.")
                     if marker and any(binary.find(x) >= 0 for x in WAVE82):
                         raise ValueError("Missing or unmatched G82 engine index. Restore the complete G82 package.")
                     if marker and any(binary.find(x) >= 0 for x in WAVE81):
@@ -152,7 +163,7 @@ def identity(home):
                     if marker and any(binary.find(x) >= 0 for x in WAVE79):
                         raise ValueError("Missing or unmatched G79 engine index. Restore the complete G79 package.")
                     if marker and digest != native_hash():
-                        raise ValueError("Unmatched G68/G69/G70/G71/G72/G73/G79/G80/G81/G82 engine. Restore the matching adapter and gufo folders.")
+                        raise ValueError("Unmatched G68/G69/G70/G71/G72/G73/G79/G80/G81/G82/G83 engine. Restore the matching adapter and gufo folders.")
                     if marker:
                         if not all(binary.find(x) >= 0 for x in NATIVE_MARKERS):
                             raise ValueError("Incomplete strict allocator markers")

@@ -188,3 +188,7 @@ def run82(fast=1, **options):
 def run81(fast=1):
     from test_metrics79 import measured
     return [details81(line.replace("G80", "G81"), fast) for line in measured(run80())]
+
+
+def run83(*args, **kwargs):
+    return [s.replace("G82", "G83") for s in run82(*args, **kwargs)]

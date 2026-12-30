@@ -22,6 +22,7 @@ import labcheck85
 import labcheck86
 import labcheck88
 import labcheck90
+import labcheck92
 import memory_watch
 import pairs72
 import win_guard
@@ -89,6 +90,9 @@ def stage(root, target, trial=None):
     if trial is None:
         program, source, digest, key = PROGRAM, SOURCE, EXE_SHA, "lab82"
         source_key = "lab82_source"
+    elif trial == "qwen":
+        key, source_key = "qwen92", "lab92_source"
+        program, source, digest = "lab92/qwen92.exe", labcheck92.SOURCE, labcheck92.EXE_SHA
     elif trial == "paths":
         key, source_key = "paths90", "lab90_source"
         program, source, digest = "lab90/paths90.exe", labcheck90.SOURCE, labcheck90.EXE_SHA
@@ -129,7 +133,7 @@ def execute(target, check, trial=None):
     env["PATH"] = os.pathsep.join(str(Path(env["SYSTEMROOT"])/part) for part in ("System32", ""))
     programs = {None: "prefill82.exe", "compact": "compact83.exe", "mtp": "mtp83.exe",
                 "reuse": "reuse84.exe", "held": "held85.exe", "short": "short86.exe",
-                "vram": "vram88.exe", "paths": "paths90.exe"}
+                "vram": "vram88.exe", "paths": "paths90.exe", "qwen": "qwen92.exe"}
     require(trial in programs, "program")
     exe = programs[trial]
     test = "--host" if trial == "mtp" else "--check-install"
@@ -137,6 +141,9 @@ def execute(target, check, trial=None):
     if check:
         result = subprocess.run(args,cwd=target,env=env,capture_output=True,timeout=25)
         require(result.returncode == 0, "load")
+        if trial == "qwen":
+            require(not result.stderr, "qwen_host")
+            return labcheck92.parse(result.stdout, host=True)
         if trial == "paths":
             require(not result.stderr, "paths_host")
             return labcheck90.parse(result.stdout, host=True)
@@ -191,9 +198,9 @@ def execute(target, check, trial=None):
             if trial == "paths" and proc.returncode == 82:
                 raise Stop("paths_unregister")
             require(proc.returncode == 0, "operator")
-    if trial in ("vram", "paths"):
+    if trial in ("vram", "paths", "qwen"):
         try:
-            result = (labcheck88 if trial == "vram" else labcheck90).parse(output)
+            result = {"vram":labcheck88, "paths":labcheck90, "qwen":labcheck92}[trial].parse(output)
         except ValueError as exc:
             raise Stop(trial + "_transcript") from exc
         ram, commit, _, _, dedicated, shared = watch.extrema
@@ -227,7 +234,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--lab83", dest="trial", choices=tuple(labcheck83.PINS))
     options = {"reuse": (84, "Reuse84"), "held": (85, "Held85"), "short": (86, "Short86"),
-               "vram": (88, "VRAM88"), "paths": (90, "Paths90")}
+               "vram": (88, "VRAM88"), "paths": (90, "Paths90"), "qwen": (92, "Qwen92")}
     for name, (number, _) in options.items():
         mode.add_argument(f"--lab{number}", dest="trial", action="store_const", const=name)
     args = parser.parse_args()
@@ -240,6 +247,8 @@ def main():
         number, label = 83, {"mtp": "MTP83", "compact": "Compact83"}[trial]
     if not check:
         print("Nur fuer Radeon 8060S auf Windows. Modelle entladen und laufende Server beenden.")
+        if trial == "qwen":
+            print("Qwen4 Q8_0, Register gegen Gruppenspeicher. Sechs Testformen ohne Modell.")
         if trial == "paths":
             print("Gather, Staging und 2 MiB HIP-Hostregistrierung. Kein Modellstart.")
         if trial == "vram":
@@ -258,8 +267,8 @@ def main():
     try:
         require(os.name=="nt", "windows_required")
         if not check:
-            prefix = "OwnGufo" if trial in ("paths", "vram") else "Nano"
-            reserved = ROOT/"Adapter"/(time.strftime(f"{prefix}-G82-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
+            prefix = "OwnGufo" if trial in ("paths", "vram", "qwen") else "Nano"
+            reserved = ROOT/"Adapter"/(time.strftime(f"{prefix}-G83-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
             reserved.touch(exist_ok=False)
             path = reserved
             pairs72.replace_report(path, report)

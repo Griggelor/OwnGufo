@@ -33,7 +33,7 @@ class Generation82(unittest.TestCase):
                 ("G82 event=chat_forward", "G81 event=chat_forward", "mixed_session"),
                 ("G82 event=memory_guard", "G81 event=memory_guard", "mixed_session"),
                 ("OwnGufo-G82-", "OwnGufo-G81-", "mixed_session"),
-                ("OwnGufo-G82-", "OwnGufo-G83-", "engine_identity"),
+                ("OwnGufo-G82-", "OwnGufo-G84-", "engine_identity"),
                 (" fast81=1", "", "host81"),
                 ("input_tokens=42 context=8192", "input_tokens=42 context=131072", "count_context")):
             with self.subTest(old=old, new=new):

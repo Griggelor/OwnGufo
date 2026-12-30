@@ -17,7 +17,7 @@ import metrics79
 
 PIN80 = dict(generation=80, exe_sha256="ee612231d5820c9e642ae509024ee3f42cf4af42e4426b93e633680cab0ec2e7",
              native=True, hip_sha256=diff.RUNTIME)
-PIN82 = dict(generation=82, exe_sha256="c"*64, native=True, hip_sha256=diff.RUNTIME)
+PIN82 = dict(generation=82, exe_sha256=diff.ENGINE82R3, native=True, hip_sha256=diff.RUNTIME)
 PIN81 = dict(generation=81, exe_sha256=diff.ENGINE81, native=True, hip_sha256=diff.RUNTIME)
 
 
@@ -54,7 +54,7 @@ def series(g, cases, short=None):
         run.update(generation=g,run_info=dict(started_ms=start,ended_ms=start+180000,
                     series_id=sid,id=f"{g*100+i:024x}", unchanged=True, scheme="balanced",scheme_end="balanced",
                     model_stat="b"*64,engine={73:diff.ENGINE73,79:diff.ENGINE79,80:PIN80["exe_sha256"],
-                    81:PIN81["exe_sha256"],82:PIN82["exe_sha256"]}[g]))
+                    81:PIN81["exe_sha256"],82:PIN82["exe_sha256"],83:"d"*64}[g]))
         if g >= 80:
             run.update(adapter_revision="G80R2" if g == 80 else f"G{g}")
         else:

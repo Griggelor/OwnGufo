@@ -86,10 +86,10 @@ class Package(unittest.TestCase):
         self.adapter = self.root / "Adapter"
         self.model = Path(work.name) / "private-model.gguf"
         self.model.write_bytes(b"synthetic")
-        native = b"|".join(config.STRICT82)
+        native = b"|".join(config.STRICT83)
         files = {hip.DEFAULT: b"current", hip.REFERENCE: b"reference", hip.ENGINE: native,
                  "Adapter/runtime/native68.sha256": digest(native).encode(),
-                 "Adapter/runtime/native82.index": config.marker_offsets(native, 82).encode(),
+                 "Adapter/runtime/native83.index": config.marker_offsets(native, 83).encode(),
                  "Adapter/runtime/adapter_config.py": b"test",
                  hip.PIN: digest(b"current").encode(), "Adapter/llama-server.exe": b"adapter",
                  "Adapter/runtime/python.exe": b"test", "Adapter/runtime/probe70.py": b"test",
@@ -98,12 +98,12 @@ class Package(unittest.TestCase):
             dest = self.root / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(blob)
-        self.info = dict(adapter="G82R3", native_generation=82, sha256={k: digest(v) for k, v in files.items()},
+        self.info = dict(adapter="G83", native_generation=83, sha256={k: digest(v) for k, v in files.items()},
                          hip_runtime_sha256=digest(b"current"), hip_reference_sha256=digest(b"reference"),
                          engine_exe_sha256=digest(native))
         self.enterContext(patch.object(config, "__file__", str(self.adapter / "runtime/adapter_config.py")))
         self.manifest()
-        (self.adapter / "Nano-G82-20261111-101010-0123456789ab.json").write_text("private")
+        (self.adapter / "Nano-G83-20261111-101010-0123456789ab.json").write_text("private")
         (self.adapter / "other.dll").write_bytes(b"unbound")
         self.before = snapshot(self.root)
         self.folders = []
@@ -129,7 +129,7 @@ class Package(unittest.TestCase):
                        mtp_first_dispatch=["top"], draft_proposed=20, draft_accepted=8, draft_rounds=6,
                        draft_sources={"tree": dict(rounds=5, proposed=17, accepted=6),
                                       "lookup": dict(rounds=1, proposed=3, accepted=2)})
-        return dict(verdict="pass", reasons=[], private="private", generation=82,
+        return dict(verdict="pass", reasons=[], private="private", generation=83,
                     capacity_plan={"host_bytes":23}, cache_budget82=self.budget(23),
                     adapter_revision=config.ADAPTER_REVISION, fast81=1, filter80={"enabled":1}, copy_digest="4"*64, loaded_hip_sha256=digest(expected),
                     run_info=info, requests=[request], chats=1, plus=False, capacity_check=True,
@@ -166,7 +166,7 @@ class Package(unittest.TestCase):
             code = hip.series(self.root, self.model, "7"*64)
         self.assertNotIn("private", output.getvalue())
         self.assertFalse(any(folder.exists() for folder in self.folders))
-        report, = self.adapter.glob("Nano-G82-ROCm-*.json")
+        report, = self.adapter.glob("Nano-G83-ROCm-*.json")
         data = json.loads(report.read_bytes())
         self.assertNotIn("private", report.read_text())
         self.assertEqual(code, int(data["verdict"] != "pass"))
@@ -176,7 +176,7 @@ class Package(unittest.TestCase):
         data, count = self.simulate(self.observe)
         self.assertEqual(count, 4)
         self.assertEqual(data["verdict"], "pass")
-        self.assertEqual((data["generation"], data["adapter_revision"]), (82, config.ADAPTER_REVISION))
+        self.assertEqual((data["generation"], data["adapter_revision"]), (83, config.ADAPTER_REVISION))
         self.assertTrue(all(r["fast81"] == 1 for r in data["runs"]))
         self.assertEqual([r["variant"] for r in data["runs"]], list("ABBA"))
         self.assertEqual(data["medians"]["A"]["client_ms"], 408.5)
@@ -186,7 +186,7 @@ class Package(unittest.TestCase):
         self.assertEqual([x["client_ms"] for x in data["paired_deltas"]], [3, -7])
         self.assertEqual(data["runs"][0]["mtp_sources"], ["top"])
         self.assertEqual(data["runs"][0]["draft_sources"]["lookup"]["accepted"], 2)
-        self.assertEqual({k:v for k,v in snapshot(self.root).items() if "Nano-G82-ROCm-" not in k}, self.before)
+        self.assertEqual({k:v for k,v in snapshot(self.root).items() if "Nano-G83-ROCm-" not in k}, self.before)
 
     def test_same_length_changed_text_stops_series(self):
         def changed(folder, model):
@@ -222,11 +222,11 @@ class Package(unittest.TestCase):
     def test_native_report_contract(self):
         import copy
         import field70
-        from test_evidence73 import run82
+        from test_evidence73 import run83
 
         # Production order: bridge logs the module just after ready() has
         # emitted engine_contract. The HTTP probe then adds client timings.
-        lines = run82()
+        lines = run83()
         i = next(i for i, line in enumerate(lines) if "event=hip_module" in line)
         lines[i], lines[i+1] = lines[i+1], lines[i]
         base = field70.evaluate(lines, measure=True)
@@ -262,17 +262,17 @@ class Package(unittest.TestCase):
             extract(base)
 
     def test_wrong_package_generation_stops_before_child(self):
-        for key, value in (("adapter","G80"), ("native_generation",80), ("native_generation",82.0)):
+        for key, value in (("adapter","G80"), ("native_generation",80), ("native_generation",83.0)):
             with self.subTest(key=key), patch.dict(self.info, {key:value}):
                 self.manifest()
                 self.assertRaisesRegex(hip.Invalid, "generation", hip._manifest, self.root)
         self.manifest()
-        (self.adapter / "runtime/native82.index").unlink()
+        (self.adapter / "runtime/native83.index").unlink()
         data, count = self.simulate(self.observe)
         self.assertEqual((count, data["verdict"]), (0, "fail"))
 
     def test_reject_stale_report_and_control_modes(self):
-        for key, value in (("generation",80), ("generation",82.0), ("adapter_revision","G80R2"),
+        for key, value in (("generation",80), ("generation",83.0), ("adapter_revision","G80R2"),
                            ("fast81",0), ("fast81",True), ("fast81",None), ("cache_budget82",{}),
                            ("filter80",{"enabled":0}), ("q8_dispatch80",{"split":0})):
             with self.subTest(key=key):
@@ -282,7 +282,7 @@ class Package(unittest.TestCase):
                 data, count = self.simulate(changed)
                 self.assertEqual((count, data["runs"], data["verdict"]), (1, [], "fail"))
                 self.assertNotIn("medians", data)
-                next(self.adapter.glob("Nano-G82-ROCm-*.json")).unlink()
+                next(self.adapter.glob("Nano-G83-ROCm-*.json")).unlink()
 
     def test_tampered_copy_never_starts(self):
         (self.root / hip.REFERENCE).write_bytes(b"unbound")
@@ -335,8 +335,8 @@ class Package(unittest.TestCase):
 
     def test_early_failure_does_not_blame_hip(self):
         from field70 import evaluate
-        from test_evidence73 import run82
-        lines = run82()
+        from test_evidence73 import run83
+        lines = run83()
         pos = next(i for i,s in enumerate(lines) if "event=capacity_plan" in s)
         report = evaluate(lines[:pos]+["event=capacity_plan profile=nano result=deny reason=device"], measure=True)
         self.assertIn("loaded_hip", report["reasons"])
@@ -358,7 +358,7 @@ import json,sys,os
 assert not any(k.upper().startswith(("GUFO_", "LLAMA_", "OWNGUFO_")) for k in os.environ)
 assert "GPU_MAX_HW_QUEUES" not in os.environ
 assert sys.argv[1] == '--model'
-with open('Nano-G82-20261227-000000-0123456789ab.json', 'x') as out:
+with open('Nano-G83-20261227-000000-0123456789ab.json', 'x') as out:
     json.dump({'verdict':'pass'}, out)
 """)
         original = win_guard.child
@@ -375,13 +375,13 @@ with open('Nano-G82-20261227-000000-0123456789ab.json', 'x') as out:
         with patch.object(win_guard, "child", replaced), patch.dict(os.environ, inherited):
             with self.assertRaisesRegex(hip.Invalid, "old_report"):
                 hip._short(self.root, self.model)
-            (self.adapter / "Nano-G82-20261111-101010-0123456789ab.json").unlink()
+            (self.adapter / "Nano-G83-20261111-101010-0123456789ab.json").unlink()
             self.assertEqual(hip._short(self.root, self.model), {"verdict": "pass"})
             self.assertEqual(os.environ["OWNGUFO_BASE81"], "1")
-            (self.adapter / "Nano-G82-20261227-000000-0123456789ab.json").unlink()
+            (self.adapter / "Nano-G83-20261227-000000-0123456789ab.json").unlink()
             (runtime / "probe70.py").write_text("""
 import json
-with open('Nano-G82-20261227-000000-0123456789ab.json', 'x') as out:
+with open('Nano-G83-20261227-000000-0123456789ab.json', 'x') as out:
     json.dump({'verdict':'fail','reasons':['private', 'loaded_hip']}, out)
 raise SystemExit(1)
 """)

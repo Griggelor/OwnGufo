@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from adapter_config import NATIVE81, NATIVE82
+from adapter_config import NATIVE81, NATIVE82, NATIVE83
 import budget67 as b
 import test_g66
 
@@ -14,13 +14,17 @@ DATA = Path(__file__).with_name("lab87") / "field82.json"
 
 
 class Policy(unittest.TestCase):
+    engine = NATIVE82
+
     def setUp(self):
         suite = test_g66.Launch()
         suite.setUp()
         self.addCleanup(suite.doCleanups)
         self.case = suite
 
-    def launch(self, ram, commit=64 << 30, *, label=NATIVE82, options=(), expected=None, gpu=GPU):
+    def launch(self, ram, commit=64 << 30, *, label=None, options=(), expected=None, gpu=GPU):
+        if label is None:
+            label = self.engine
         before = len(self.case.started)
         with patch.object(b, "_snapshot", return_value=(gpu, ram, commit)) as snapshot:
             if expected:
@@ -34,7 +38,7 @@ class Policy(unittest.TestCase):
         args, env, cmd = self.case.started[-1]
         self.assertEqual(env["OWNGUFO_STRICT_VRAM"], "1")
         self.assertNotIn("owngufo_nano_cache82", env)
-        if label == NATIVE82:
+        if label in (NATIVE82, NATIVE83):
             self.assertEqual(env["OWNGUFO_NANO_CACHE82"], str(args.cache_ram_mib))
         else:
             self.assertNotIn("OWNGUFO_NANO_CACHE82", env)
@@ -112,10 +116,10 @@ class Policy(unittest.TestCase):
 
     def test_previews_and_checks_have_no_child(self):
         with patch.object(b, "_snapshot") as snapshot:
-            self.assertEqual(self.case.launch(NATIVE82, ["--memory-plan"]), 0)
+            self.assertEqual(self.case.launch(self.engine, ["--memory-plan"]), 0)
             snapshot.assert_not_called()
             snapshot.return_value = (GPU, 10500*M, 64 << 30)
-            self.assertEqual(self.case.launch(NATIVE82, ["--memory-check"]), 0)
+            self.assertEqual(self.case.launch(self.engine, ["--memory-check"]), 0)
             snapshot.assert_called_once()
         self.assertFalse(self.case.started)
         self.assertIn("checkpoint_bytes=off", self.case.logs.getvalue())
@@ -147,3 +151,7 @@ class Policy(unittest.TestCase):
             with self.assertRaisesRegex(bridge.EngineMismatch, expected):
                 bridge.wait_guarded(proc, watch)
             self.assertEqual(proc.kill.call_count, 1)
+
+
+class Policy83(Policy):
+    engine = NATIVE83
