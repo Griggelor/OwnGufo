@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/studio-host.yml'
       - 'integrations/stock-studio/lab90/**'
+      - 'integrations/stock-studio/lab92/**'
+      - 'integrations/stock-studio/native83/**'
+      - 'integrations/stock-studio/engine67.json'
       - 'integrations/stock-studio/lab91/npu/*.py'
       - 'integrations/stock-studio/lab91/npu/*.in'
 permissions:
@@ -69,5 +72,20 @@ jobs:
           python3 -I -B integrations/stock-studio/lab90/rows/check.py base --stress
           python3 -I -B integrations/stock-studio/lab90/rows/check.py base --large
           python3 -B integrations/stock-studio/native82/revision3.py base
+      - name: Check G83 target sampling with both production Rust entry points
+        run: |
+          studio=integrations/stock-studio
+          for patch in memory draft sampling lookup qwen; do
+            python3 -IB "$studio/native83/$patch.py" base
+          done
+          python3 -IB "$studio/lab92/sampling/check.py" base
+      - name: Check draft selection, masked reads, exact lookup and Qwen shapes
+        run: |
+          lab=integrations/stock-studio/lab92
+          python3 -IB "$lab/draft/check.py" base
+          python3 -IB "$lab/draft/check.py" base --mutate
+          python3 -IB "$lab/memory/check.py" control83
+          python3 -IB "$lab/lookup/run.py" control83 --sanitize
+          python3 -IB "$lab/qwen/check.py" control83 --sanitize
       - name: Run adapter tests without Windows or model files
         run: python3 -B -W error::ResourceWarning -m unittest discover -s integrations/stock-studio

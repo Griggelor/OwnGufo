@@ -1,0 +1,67 @@
+#include "nemochonk_load_once.hpp"
+
+#include <bit>
+#include <cstddef>
+#include <cstring>
+
+struct alignas(16) int4 {
+  int x, y, z, w;
+};
+
+static unsigned hits;
+template<class T>
+T LoadOnce(const T* p) {
+  ++hits;
+  return gufo::models::nemochonk::hipk::LoadOnce(p);
+}
+
+template<int kTokens, bool kExact>
+bool common(bool expected) {
+  const int4 source[2] = {{}, {-1, 0x12345678, -32768, 0x76543210}};
+  const auto* qs = reinterpret_cast<const std::int8_t*>(source);
+  int4 q[1]{};
+  const int r = 0, row = 1, ldq = 16, off = 0;
+  hits = 0;
+  @COMMON@
+  return hits == unsigned(expected) && !std::memcmp(q, source + 1, 16);
+}
+
+bool striped() {
+  const int4 source[2] = {{}, {-99, 123, 456, 789}};
+  const auto* qs = reinterpret_cast<const std::int8_t*>(source);
+  int4 q[1][1]{};
+  const int g = 0, it = 0, row = 0, ldq = 32, off = 16;
+  hits = 0;
+  @GDP@
+  return hits == 1 && !std::memcmp(q, source + 1, 16);
+}
+
+bool sparse(bool live, unsigned need) {
+  std::uint32_t source[16];
+  for (int i = 0; i < 16; ++i)
+    source[i] = 0x807fff00u + i;
+  const auto* qs = reinterpret_cast<const std::int8_t*>(source);
+  const int off = 0, n = 4, r0 = 0;
+  hits = 0;
+  do {
+    @SPARSE@
+    for (int i = 0; i < 16; ++i)
+      if (w[i] != ((need & (1u << i)) ? source[i] : 0u))
+        return false;
+  } while (false);
+  return hits == (live ? unsigned(std::popcount(need)) : 0u);
+}
+
+int main() {
+  if (!common<1, true>(true) || !common<4, false>(true) ||
+      !common<7, true>(true) || !common<8, true>(true) ||
+      !common<10, false>(true) || !common<12, false>(true))
+    return 1;
+  if (!striped())
+    return 2;
+  if (!common<8, false>(false))
+    return 3;
+  for (unsigned mask = 0; mask < 65536; ++mask)
+    if (!sparse(false, mask) || !sparse(true, mask))
+      return 4;
+}
