@@ -56,6 +56,15 @@ template<class V> void fill(V& data, uint32_t& seed) {
     else { b.ds[0]=v; b.ds[1]=half(-3.f); }
   }
 }
+// Decode only the two exact factors used by this fixture. The MSVC
+// link has no Clang runtime for a host-side half-to-float conversion.
+static int twice(const half& value) {
+  uint16_t bits=0;
+  static_assert(sizeof(half)==sizeof(bits));
+  std::memcpy(&bits,&value,sizeof(bits));
+  check(bits==0x3800 || bits==0x3c00);
+  return bits==0x3800 ? 1 : 2;
+}
 template<int K,int T>
 std::vector<float> reference(const std::vector<block_q8_0>& w,
                              const std::vector<block_q8_1>& x,int rows) {
@@ -67,7 +76,7 @@ std::vector<float> reference(const std::vector<block_q8_0>& w,
       auto& a=w[r*B+s]; auto& b=x[t*B+s];
       int dot=0;
       for(int q=0;q<32;++q) dot+=int(a.qs[q])*int(b.qs[q]);
-      total+=dot*int(2.f*float(a.d))*int(2.f*float(b.ds[0]));
+      total+=dot*twice(a.d)*twice(b.ds[0]);
     }
     out[t*rows+r]=float(total)*.25f;
   }
