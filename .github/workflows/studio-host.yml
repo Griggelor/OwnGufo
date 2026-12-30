@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/studio-host.yml'
       - 'integrations/stock-studio/lab90/**'
+      - 'integrations/stock-studio/native86/**'
+      - 'integrations/stock-studio/lab95/**'
+      - '!integrations/stock-studio/lab95/**/*.md'
       - 'integrations/stock-studio/lab94/**'
       - '!integrations/stock-studio/lab94/**/*.md'
       - 'integrations/stock-studio/native85/**'
@@ -115,6 +118,16 @@ jobs:
           python3 -IB "$studio/lab94/decode/run.py" base --rust --sanitize
           python3 -IB "$studio/lab94/qwen/run.py" base
           python3 -IB "$studio/lab94/decode/run.py" base --rust --timing
+      - name: Check G86 Nano winners, sampling, exact MTP selection and suffix search
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          studio=integrations/stock-studio
+          python3 -IB "$studio/native85/decode.py" base
+          python3 -IB "$studio/native85/qwen.py" base
+          python3 -IB "$studio/lab95/verify/run.py" base --rust --sanitize
+          python3 -IB "$studio/lab95/mtp/run.py" base
+          python3 -IB "$studio/lab95/lookup/run.py" base --sanitize
       - name: Reject mislabeled field series and recheck verification bounds
         run: |
           python3 -IB integrations/stock-studio/lab84/check_screen.py
