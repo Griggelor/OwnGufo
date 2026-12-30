@@ -4,7 +4,7 @@ import mmap
 from pathlib import Path
 import re
 
-ADAPTER_REVISION = "G82R2"
+ADAPTER_REVISION = "G82R3"
 STOCK67 = "Gufo-ci-db9b741c"
 NATIVE68 = "OwnGufo-G68-db9b741c"
 NATIVE69 = "OwnGufo-G69-fbb2a8cb"
@@ -38,7 +38,10 @@ STRICT80 = STRICT79 + WAVE80
 WAVE81 = (b"OWNGUFO_BASE81", b"fast81=", b"possible81=", b"skip81=", b"probe81=", b"guided81=")
 STRICT81 = STRICT80 + WAVE81
 WAVE82 = (b"event=nano_host82", b"OWNGUFO_NANO_CACHE82", b"Nano cache commitment exceeds host plan",
-          b"event=nano_cache82", b"event=qwen_view82 crlf=1", b"event=qwen_dflash82 state_bytes=")
+          b"event=nano_cache82", b"event=qwen_view82 crlf=1", b"event=qwen_dflash82 state_bytes=",
+          b"event=qwen_vision82 images=", b"event=qwen_rows82 slots=", b"event=qwen_borrow82 hits=",
+          b"event=qwen_verify82 sampled=", b"event=cache_registration82 result=fatal reason=unregister",
+          b"event=cache_registration82 result=denied reason=address")
 STRICT82 = STRICT81 + WAVE82
 INDEXED = {72: STRICT72, 73: STRICT73, 79: STRICT79, 80: STRICT80, 81: STRICT81, 82: STRICT82}
 INDEX_LABELS = {72: NATIVE72, 73: NATIVE73, 79: NATIVE79, 80: NATIVE80, 81: NATIVE81, 82: NATIVE82}

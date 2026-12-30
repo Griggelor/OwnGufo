@@ -29,7 +29,7 @@ def build(root, mode):
     exe = root / mode
     subprocess.run(["g++", "-std=c++20", "-pthread", "-fsanitize=undefined",
                     "-fno-sanitize-recover=all", "-I", str(root), "-x", "c++", "-",
-                    "-o", str(exe)], input=code, text=True, timeout=30, check=True)
+                    "-o", str(exe)], input=code, text=True, timeout=30, check=True, cwd=root)
     return exe
 
 
@@ -47,12 +47,21 @@ with tempfile.TemporaryDirectory() as tmp:
         dst = root / name
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes((Path(sys.argv[1]) / name).read_bytes())
-    original = build(root, "R2")
+    # A quoted include in compiler stdin can otherwise load the surrounding
+    # checkout instead of the transformed leaf. Reproduce that layout here.
+    from contextlib import chdir
+    outside = root / "outside"
+    trap = outside / WINDOWS
+    trap.parent.mkdir(parents=True)
+    trap.write_text('#error "wrong checkout"\n')
+    with chdir(outside):
+        original = build(root, "R2")
     probe(original, "release", 91)
     probe(original, "collision", 92)
     overlay = runpy.run_path(str(STUDIO / "native82/registration3.py"))
     overlay["apply"](root)
-    revised = build(root, "R3")
+    with chdir(outside):
+        revised = build(root, "R3")
     probe(revised, "release", 82, "result=fatal reason=unregister phase=release hip_status=7 exit=82")
     probe(revised, "rollback", 82, "result=fatal reason=unregister phase=rollback hip_status=7 exit=82")
     probe(revised, "collision", 0, "result=denied reason=address")

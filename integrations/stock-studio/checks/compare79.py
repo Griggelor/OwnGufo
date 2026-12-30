@@ -33,6 +33,7 @@ ENGINE80 = "ee612231d5820c9e642ae509024ee3f42cf4af42e4426b93e633680cab0ec2e7"
 ENGINE81 = "d8d839faeed94ad3557363323d74e6a8a4c79a67c46aebf7b1563ff31da80c29"
 # G82 and G82R1 share Windows run 52568490137. G82R2 has a new binary.
 ENGINE82 = "2071dbf0253dcf6fcf12f687ff0d9b853750a69371decc6f9d2c95cf28fc7597"
+ENGINE82R2 = "37d22e485f388852c9b2fc10590d6539de376c0898897897d7927ba935cf02f6"
 RUNTIME = "1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16"
 MAX = 4 << 20
 
@@ -257,19 +258,20 @@ def long_case(run, image):
 
 def engine82(revision, pin=None):
     """Pin the exact revision before accepting any of its five run hashes."""
-    archived = revision in ("G82", "G82R1")
-    require(archived or revision == "G82R2", "revision")
+    archived = revision in ("G82", "G82R1", "G82R2")
+    expected = ENGINE82R2 if revision == "G82R2" else ENGINE82
+    require(archived or revision == "G82R3", "revision")
     if pin is None:
         if archived:
-            return ENGINE82
+            return expected
         pin = read(ROOT/"engine67.json")
     require(isinstance(pin, dict) and type(pin.get("generation")) is int
             and pin["generation"] == 82 and pin.get("native") is True
             and pin.get("hip_sha256") == RUNTIME, "engine_pin")
     digest = pin.get("exe_sha256")
     require(isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest)
-            and (digest == ENGINE82 if archived else
-                 digest not in (ENGINE73, ENGINE79, ENGINE80, ENGINE81, ENGINE82)), "engine_pin")
+            and (digest == expected if archived else
+                 digest not in (ENGINE73, ENGINE79, ENGINE80, ENGINE81, ENGINE82, ENGINE82R2)), "engine_pin")
     return digest
 
 

@@ -163,7 +163,129 @@ def host_evidence82(safety, plans, summaries, ambiguous):
     return data
 
 
+# G82R3 writes untagged stderr records across sessions and threads. Never
+# associate them with individual HTTP requests or infer missing final slices.
+NATIVE82 = {"qwen_vision82", "qwen_rows82", "qwen_borrow82", "qwen_verify82", "cache_registration82"}
+
+
+def _uint82(fields, names):
+    values = {}
+    for key in names.split():
+        raw = fields.get(key, "")
+        if not re.fullmatch(r"0|[1-9][0-9]{0,19}", raw) or int(raw) >= 1 << 64:
+            return {}
+        values[key] = int(raw)
+    return values
+
+
+def _registration82(fields, report):
+    result = fields.get("result")
+    reason = fields.get("reason")
+    status = _uint82(fields, "hip_status").get("hip_status")
+    size = _uint82(fields, "bytes").get("bytes")
+    phase = fields.get("phase")
+    required = {"same": {"bytes"}, "held": {"bytes"}, "retained": {"reason"},
+                "denied": {"reason", "hip_status"}, "fatal": {"reason", "hip_status", "phase", "exit"}}
+    if fields.keys() & {"reason", "hip_status", "bytes", "phase", "exit"} != required.get(result):
+        return False
+    if result in ("same", "held") and size:
+        key = result
+    elif result == "retained" and reason == "reservation":
+        key = result
+    elif status is None or status >= 1 << 31:
+        return False
+    elif result == "denied" and (reason == "address" or reason == "register" and status):
+        key = "denied_" + reason
+    elif (result == "fatal" and reason == "unregister" and phase in ("release", "rollback")
+          and status and fields.get("exit") == "82"):
+        key = "fatal_" + phase
+    else:
+        return False
+    row = report.setdefault("registration", {}).setdefault(key, dict(count=0))
+    row["count"] += 1
+    if result in ("same", "held"):
+        row["max_bytes"] = max(size, row.get("max_bytes", 0))
+    if result in ("denied", "fatal"):
+        row["last_hip_status"] = status
+    if result == "fatal":
+        row["exit"] = 82
+    return True
+
+
+def _record82(event, fields, report):
+    if event == "cache_registration82":
+        return _registration82(fields, report)
+    if event == "qwen_borrow82":
+        # Power-of-two milestones are cumulative per process, not increments.
+        hits = _uint82(fields, "hits").get("hits")
+        if not hits or hits & (hits - 1):
+            return False
+        report["borrow_hits_lower_bound"] = max(hits, report.get("borrow_hits_lower_bound", 0))
+    elif event == "qwen_rows82":
+        v = _uint82(fields, "slots row_bytes pairing")
+        slots = v.get("slots")
+        if (not slots or slots & (slots-1) or not v["row_bytes"] or slots*v["row_bytes"] >= 1 << 64
+                or v["pairing"] != int(slots > 1)):
+            return False
+        row = report.setdefault("rows", dict(tables=0, paired_tables=0, max_slots=0, max_row_bytes=0))
+        row["tables"] += 1
+        row["paired_tables"] += v["pairing"]
+        row["max_slots"] = max(row["max_slots"], slots)
+        row["max_row_bytes"] = max(row["max_row_bytes"], v["row_bytes"])
+    elif event == "qwen_vision82":
+        v = _uint82(fields, "images patches padded scratch_bytes upload_bytes prior_upload_bytes")
+        if not v:
+            return False
+        n, patches, padded = v["images"], v["patches"], v["padded"]
+        # Each image contains 2x2 merge cells, independently padded to 64.
+        # The old offset includes a guard page. The new buffer also has to
+        # hold the entire position array, even for many tiny images.
+        pixels = patches * 768
+        limit = 16 << 20
+        prior = min(limit, ((pixels+4095)//4096 + 1)*4096)
+        upload = v["upload_bytes"]
+        if not (n and 4*n <= patches <= padded <= (65536 if n == 1 else 8192)
+                and patches % 4 == padded % 64 == 0 and 64*n <= padded <= patches + 60*n
+                and v["prior_upload_bytes"] == prior
+                and min(limit, max(4*padded, (pixels+n-1)//n)) <= upload <= min(limit, pixels)
+                and (upload == 4*padded or upload == limit or
+                     upload % 3072 == 0 and upload <= pixels - 3072*(n-1))
+                and v["scratch_bytes"] > pixels and v["scratch_bytes"] % 4096 == 0):
+            return False
+        row = report.setdefault("vision", dict(groups=0))
+        row["groups"] += 1
+        for key, value in v.items():
+            if key.endswith("_bytes"):
+                row["max_"+key] = max(row.get("max_"+key, 0), value)
+            else:
+                row[key] = row.get(key, 0) + value
+    elif event == "qwen_verify82":
+        v = _uint82(fields, "sampled rounds proposed selected neural copied forced kept accepted "
+                    "above_three accepted_above_three host_prepare_us host_forward_us host_finish_us")
+        if not v:
+            return False
+        n, wide, excess = v["neural"], v["above_three"], v["accepted_above_three"]
+        accepted, kept = v["accepted"], v["kept"]
+        # Each completed round retains an anchor. Copy and grammar suffixes
+        # can increase kept beyond the accepted neural prefix.
+        if not (v["sampled"] <= 1 and v["rounds"] == 64
+                and accepted <= n <= v["selected"] <= v["proposed"] <= 64*7
+                and max(kept, v["copied"], v["forced"]) <= 64*((1 << 32)-1)
+                and 64 + accepted <= kept <= 64 + accepted + v["copied"] + v["forced"]
+                and wide <= 64 and 4*wide <= n <= 64*3 + 4*wide
+                and excess <= min(4*wide, n - 3*wide, accepted)
+                and 3*((excess+3)//4) <= accepted - excess <= 64*3):
+            return False
+        mode = "sampled" if v.pop("sampled") else "greedy"
+        row = report.setdefault("verify", {}).setdefault(mode, dict(slices=0))
+        row["slices"] += 1
+        for key, value in v.items():
+            row[key] = row.get(key, 0) + value
+    return True
+
+
 def summarize(lines):
+    native82 = {}
     placements, chats, errors, stats = [], [], {}, []
     model_needs = []
     native, issues = {}, set()
@@ -206,6 +328,12 @@ def summarize(lines):
                 "nano_budget82", "nano_host82", "nano_cache82", "qwen_budget82", "memory_plan", "backing_prepared", "backing_grown", "configured")
                 for k,v in pairs):
             ambiguous82 = True
+        for marker in sorted({v for k, v in pairs if k == "event" and v in NATIVE82}):
+            if len(f) != len(pairs) or not _record82(marker, f, native82):
+                invalid = native82.setdefault("invalid", {})
+                invalid[marker] = invalid.get(marker, 0) + 1
+                if marker == "cache_registration82":
+                    malformed_guards += 1
         # Do not let a second event, result or status hide an earlier stop.
         # Treat ambiguous guard lines as failures without retaining raw fields.
         if (len(f) != len(pairs) and any(k == "event" and v in GUARDS for k,v in pairs)
@@ -550,7 +678,9 @@ def summarize(lines):
     for bucket in sampled.values():
         if "handles81" in bucket and bucket["handles81"]["samples"] != bucket["samples"]:
             bucket["handles_incomplete81"] = True
-    guard_failed = malformed_guards or any(row["event"] == "memory_stop" or row.get("result") in ("blocked", "deny", "failed")
+    registration = native82.get("registration", {})
+    fatal82 = "fatal_release" in registration or "fatal_rollback" in registration
+    guard_failed = malformed_guards or fatal82 or any(row["event"] == "memory_stop" or row.get("result") in ("blocked", "deny", "failed")
                        for row in safety)
     status = ("failed" if gpu_wait_gave_up or chat_failures or guard_failed or transport_errors or "wide_allocation" in issues else
               "incomplete" if incomplete or pending else "completed" if chats else "unknown")
@@ -562,6 +692,8 @@ def summarize(lines):
                   memory_plans=plans, chat_options=options,
                   actual_placement=next(iter(placement_evidence)) if len(placement_evidence) == 1 else "unknown",
                   queue_budgets=queue_budgets, queue_policies=queue_policies, engine_contracts=engine_contracts)
+    if native82:
+        result["native82"] = dict(scope="log", **native82)
     if malformed_guards:
         result["guard_anomalies81"] = malformed_guards
     evidence = host_evidence82(safety, plans, summaries, ambiguous82 or malformed_guards or len(revisions) > 1)

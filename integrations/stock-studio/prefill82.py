@@ -21,6 +21,7 @@ import labcheck84
 import labcheck85
 import labcheck86
 import labcheck88
+import labcheck90
 import memory_watch
 import pairs72
 import win_guard
@@ -88,6 +89,9 @@ def stage(root, target, trial=None):
     if trial is None:
         program, source, digest, key = PROGRAM, SOURCE, EXE_SHA, "lab82"
         source_key = "lab82_source"
+    elif trial == "paths":
+        key, source_key = "paths90", "lab90_source"
+        program, source, digest = "lab90/paths90.exe", labcheck90.SOURCE, labcheck90.EXE_SHA
     elif trial == "vram":
         key, source_key = "vram88", "lab88_source"
         program, source, digest = "lab88/vram88.exe", labcheck88.SOURCE, labcheck88.EXE_SHA
@@ -123,13 +127,19 @@ def execute(target, check, trial=None):
     # user PATH entry or SDK installation is needed for either variant.
     env = dict(os.environ)
     env["PATH"] = os.pathsep.join(str(Path(env["SYSTEMROOT"])/part) for part in ("System32", ""))
-    require(trial in (None, "reuse", "held", "short", "vram") or trial in labcheck83.PINS, "program")
-    exe = {"vram":"vram88.exe","short":"short86.exe","held":"held85.exe",None:"prefill82.exe","reuse":"reuse84.exe","compact":"compact83.exe","mtp":"mtp83.exe"}[trial]
+    programs = {None: "prefill82.exe", "compact": "compact83.exe", "mtp": "mtp83.exe",
+                "reuse": "reuse84.exe", "held": "held85.exe", "short": "short86.exe",
+                "vram": "vram88.exe", "paths": "paths90.exe"}
+    require(trial in programs, "program")
+    exe = programs[trial]
     test = "--host" if trial == "mtp" else "--check-install"
     args = [target/exe, test if check else "--run-gfx1151"]
     if check:
         result = subprocess.run(args,cwd=target,env=env,capture_output=True,timeout=25)
         require(result.returncode == 0, "load")
+        if trial == "paths":
+            require(not result.stderr, "paths_host")
+            return labcheck90.parse(result.stdout, host=True)
         if trial == "vram":
             return labcheck88.parse(result.stdout,host=True)
         if trial == "short":
@@ -178,12 +188,14 @@ def execute(target, check, trial=None):
             # Include a stop racing the last read. A short job can finish
             # before Windows exposes the GPU counters. Record that explicitly.
             guard(watch)
+            if trial == "paths" and proc.returncode == 82:
+                raise Stop("paths_unregister")
             require(proc.returncode == 0, "operator")
-    if trial == "vram":
+    if trial in ("vram", "paths"):
         try:
-            result = labcheck88.parse(output)
+            result = (labcheck88 if trial == "vram" else labcheck90).parse(output)
         except ValueError as exc:
-            raise Stop("vram_transcript") from exc
+            raise Stop(trial + "_transcript") from exc
         ram, commit, _, _, dedicated, shared = watch.extrema
         require(watch.seen_gpu is True and
                 all(type(v) is int and v >= 0 for v in (ram, commit, dedicated, shared)) and
@@ -192,10 +204,11 @@ def execute(target, check, trial=None):
                 "memory_stop")
         # Peaks are sampled, floored to whole MiB, and include runtime allocations.
         # Coverage is descriptive only. No driver residency or performance claim.
-        peak = 2 * max(case["row_bytes"] for case in result["cases"]) + 4
-        result.update(peak_buffer_bytes=peak,
-                      dedicated_peak_covers_buffers_mib=dedicated >= peak // (1 << 20),
-                      max_dedicated_mib=dedicated, max_shared_mib=shared,
+        if trial == "vram":
+            peak = 2 * max(case["row_bytes"] for case in result["cases"]) + 4
+            result.update(peak_buffer_bytes=peak,
+                          dedicated_peak_covers_buffers_mib=dedicated >= peak // (1 << 20))
+        result.update(max_dedicated_mib=dedicated, max_shared_mib=shared,
                       min_ram_free_mib=ram, min_commit_free_mib=commit)
     elif trial == "short":
         result = labcheck86.parse(output)
@@ -209,20 +222,27 @@ def execute(target, check, trial=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--check-install",action="store_true")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--lab83", choices=tuple(labcheck83.PINS))
-    mode.add_argument("--lab84", action="store_true")
-    mode.add_argument("--lab85", action="store_true")
-    mode.add_argument("--lab86", action="store_true")
-    mode.add_argument("--lab88", action="store_true")
+    mode.add_argument("--lab83", dest="trial", choices=tuple(labcheck83.PINS))
+    options = {"reuse": (84, "Reuse84"), "held": (85, "Held85"), "short": (86, "Short86"),
+               "vram": (88, "VRAM88"), "paths": (90, "Paths90")}
+    for name, (number, _) in options.items():
+        mode.add_argument(f"--lab{number}", dest="trial", action="store_const", const=name)
     args = parser.parse_args()
-    check, trial = args.check_install, "vram" if args.lab88 else "short" if args.lab86 else "held" if args.lab85 else "reuse" if args.lab84 else args.lab83
-    label = {"vram":"VRAM88","short":"Short86","held":"Held85",None:"Prefill", "mtp":"MTP83", "compact":"Compact83","reuse":"Reuse84"}[trial]
+    check, trial = args.check_install, args.trial
+    if trial in options:
+        number, label = options[trial]
+    elif trial is None:
+        number, label = 82, "Prefill"
+    else:
+        number, label = 83, {"mtp": "MTP83", "compact": "Compact83"}[trial]
     if not check:
         print("Nur fuer Radeon 8060S auf Windows. Modelle entladen und laufende Server beenden.")
-        if args.lab88:
+        if trial == "paths":
+            print("Gather, Staging und 2 MiB HIP-Hostregistrierung. Kein Modellstart.")
+        if trial == "vram":
             print("Synthetische Nano- und Qwen4-Zeilen, bis zu 5,12 GiB Testpuffer. Kein Modellstart.")
         try:
             if input(f"Separaten GPU-{label}-Test ohne Modell starten? [ja/Nein] ").strip().casefold()!="ja":
@@ -231,14 +251,14 @@ def main():
         except EOFError:
             print("Abgebrochen. Kein GPU-Test.")
             return 0
-    report = dict(verdict="incomplete", lab=88 if args.lab88 else 86 if args.lab86 else 85 if args.lab85 else 84 if args.lab84 else 83 if trial else 82, adapter_revision=adapter_config.ADAPTER_REVISION)
+    report = dict(verdict="incomplete", lab=number, adapter_revision=adapter_config.ADAPTER_REVISION)
     if trial:
         report["trial"] = trial
     path = None
     try:
         require(os.name=="nt", "windows_required")
         if not check:
-            prefix = "OwnGufo" if args.lab88 else "Nano"
+            prefix = "OwnGufo" if trial in ("paths", "vram") else "Nano"
             reserved = ROOT/"Adapter"/(time.strftime(f"{prefix}-G82-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
             reserved.touch(exist_ok=False)
             path = reserved
@@ -248,13 +268,19 @@ def main():
             folder = Path(tmp)
             report["inputs"] = stage(ROOT, folder, trial)
             report["operator"] = execute(folder, check, trial)
-        report["verdict"]="pass"
+        if trial == "paths" and not check and not report["operator"]["roundtrip_verified"]:
+            report["verdict"] = "denied"
+        else:
+            report["verdict"] = "pass"
     except Stop as exc:
         report.update(verdict="fail",reason=str(exc))
     except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError, KeyboardInterrupt):
         report.update(verdict="fail",reason="installation_or_process")
     if path:
         pairs72.replace_report(path, report)
+    if report["verdict"] == "denied":
+        print("Gather und Staging bestanden. Kein Transfernachweis:", report["operator"]["registration"])
+        return 3
     if report["verdict"]!="pass":
         print("Abbruch",report["reason"])
         return 2

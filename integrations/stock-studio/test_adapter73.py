@@ -111,7 +111,7 @@ class Assembly73(unittest.TestCase):
         (rt.parent / "diagnose.py").write_bytes((src / "checks/field64.py").read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
-        info = dict(adapter="G82R2", engine=None, runtime_sha256=package.PY_SHA,
+        info = dict(adapter="G82R3", engine=None, runtime_sha256=package.PY_SHA,
                     sha256=package.hashes(stage), source=self.source)
         with ZipFile(self.adapter, "x") as z:
             z.writestr("manifest.json", json.dumps(info))
@@ -171,6 +171,12 @@ class Assembly73(unittest.TestCase):
                 z.writestr("vram88.exe", b"vram")
             self.pin.update(vram88_exe_sha256=sha(b"vram"), lab88_source="1"*40,
                             lab88_zip_sha256=package.digest(self.vram))
+
+            self.paths = self.engine.with_name("lab90.zip")
+            with ZipFile(self.paths, "x") as z:
+                z.writestr("paths90.exe", b"paths")
+            self.pin.update(paths90_exe_sha256=sha(b"paths"), lab90_source="1"*40,
+                            lab90_zip_sha256=package.digest(self.paths))
 
     def assemble(self, archive_sha=None):
         original = Path.read_bytes
@@ -406,6 +412,23 @@ class LabAssembly:
         with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab88 contents"):
             self.assemble()
 
+    def test_unbound_paths90_archive(self):
+        self.pin["lab90_zip_sha256"] = sha(b"other")
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab90 archive"):
+            self.assemble()
+
+    def test_wrong_paths90(self):
+        self.pin["paths90_exe_sha256"] = self.pin["mtp83_exe_sha256"]
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab90 executable"):
+            self.assemble()
+
+    def test_reject_extra_lab90_members(self):
+        with ZipFile(self.paths, "a") as z:
+            z.writestr("extra.exe", b"extra")
+        self.pin["lab90_zip_sha256"] = package.digest(self.paths)
+        with self.assertRaisesRegex((PackagingError,ValueError),"Unexpected lab90 contents"):
+            self.assemble()
+
     def test_previous_generation_downgrade(self):
         previous = self.generation - 1
         self.assemble()
@@ -416,7 +439,7 @@ class LabAssembly:
         self.assertEqual(label, f"OwnGufo-G{self.generation}-4da5cd87")
         self.assertIn(label, cfg.CAPACITY)
         self.assertIn(label, cfg.PINNED)
-        self.assertEqual(cfg.ADAPTER_REVISION, "G82R2")
+        self.assertEqual(cfg.ADAPTER_REVISION, "G82R3")
         self.assertEqual(set(cfg.WAVE81), {b"OWNGUFO_BASE81", b"fast81=", b"possible81=", b"skip81=", b"probe81=", b"guided81="})
         index = rt / f"native{self.generation}.index"
         with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
@@ -547,7 +570,10 @@ class Assembly82(LabAssembly, Assembly79):
 
     def test_cache_markers_are_cumulative(self):
         self.assertEqual(cfg.WAVE82, (b"event=nano_host82", b"OWNGUFO_NANO_CACHE82",
-                                      b"Nano cache commitment exceeds host plan", b"event=nano_cache82", b"event=qwen_view82 crlf=1", b"event=qwen_dflash82 state_bytes="))
+                                      b"Nano cache commitment exceeds host plan", b"event=nano_cache82", b"event=qwen_view82 crlf=1", b"event=qwen_dflash82 state_bytes=",
+          b"event=qwen_vision82 images=", b"event=qwen_rows82 slots=", b"event=qwen_borrow82 hits=",
+          b"event=qwen_verify82 sampled=", b"event=cache_registration82 result=fatal reason=unregister",
+          b"event=cache_registration82 result=denied reason=address"))
         self.assertEqual(cfg.STRICT82, cfg.STRICT81 + cfg.WAVE82)
 
     def test_archive_rejects_missing_lab_despite_rewritten_manifest(self):
@@ -576,6 +602,26 @@ class Assembly82(LabAssembly, Assembly79):
         with self.assertRaisesRegex(ValueError, "lab88 drift"):
             audit(stale, self.engine, self.source, self.pin)
 
+    def test_archive_rejects_missing_paths_lab_despite_rewritten_manifest(self):
+        from checks.archive73 import audit
+        self.assemble()
+        stale = self.root / "no-lab.zip"
+        with ZipFile(self.full) as z, ZipFile(stale, "x") as new:
+            info = json.loads(z.read("manifest.json"))
+            del info["sha256"]["lab90/paths90.exe"]
+            for name in info["sha256"]:
+                new.writestr(name, z.read(name))
+            new.writestr("manifest.json", json.dumps(info))
+        with self.assertRaisesRegex(ValueError, "lab90 drift"):
+            audit(stale, self.engine, self.source, self.pin)
+
+    def test_r3_requires_each_path_marker(self):
+        for marker in cfg.WAVE82:
+            with self.subTest(marker=marker):
+                incomplete = b"|".join(key for key in cfg.STRICT82 if key != marker)
+                with self.assertRaisesRegex(ValueError, "Incomplete G82"):
+                    cfg.marker_offsets(incomplete, 82)
+
     def test_isolated_host_trial_gate(self):
         # Use the packaged modules and pins from a foreign working directory.
         # Substitute only Win32 availability and the dialog. No engine starts.
@@ -597,7 +643,7 @@ from smoke71 import Stop
 assert Path(p.__file__).parent == runtime
 with redirect_stdout(StringIO()) as out:
     assert bridge.main(["--version"], p.ADAPTER.parent / "gufo") == 0
-assert "Gufo Studio G82R2," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
+assert "Gufo Studio G82R3," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
 p.os = SimpleNamespace(name="nt")
 with patch.object(p, "select_model") as dialog, patch.object(p, "filter_trial") as trial:
     sys.argv = ["probe70.py", "--host-trial", "--check-install"]
