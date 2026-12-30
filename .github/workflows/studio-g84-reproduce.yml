@@ -1,0 +1,96 @@
+name: Reproduce and publish the verified G84 ZIP
+on:
+  workflow_dispatch:
+  push:
+    branches: [studio]
+    paths: ['.github/workflows/studio-g84-reproduce.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PACKAGE_COMMIT: '8d95393c11adcce3bb4160d562c0e4ea872995eb'
+      PACKAGE_RUN: '52787647486'
+      BUNDLE: OwnGufo-G84-StrictVRAM-Windows-x64.zip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PACKAGE_COMMIT }}
+          persist-credentials: false
+      - name: Retrieve both Windows outputs and the ten pinned inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -IB - <<'PY'
+          import hashlib, json, os, shutil, subprocess, zipfile
+          from pathlib import Path
+          def gh(path, *, dst=None):
+              cmd = ['gh', 'api', 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/actions/' + path]
+              if dst is None:
+                  return json.loads(subprocess.check_output(cmd))
+              with Path(dst).open('xb') as f:
+                  subprocess.run(cmd, check=True, stdout=f)
+          def fetch(aid, digest, path):
+              gh(f'artifacts/{int(aid)}/zip', dst=path)
+              with Path(path).open('rb') as f:
+                  assert hashlib.file_digest(f, 'sha256').hexdigest() == digest, path
+          run = os.environ['PACKAGE_RUN']
+          meta = gh(f'runs/{run}')
+          assert meta['head_sha'] == os.environ['PACKAGE_COMMIT'] and meta['head_branch'] == 'studio'
+          assert meta['conclusion'] == 'success' and meta['path'] == '.github/workflows/studio-adapter.yml'
+          artifacts = gh(f'runs/{run}/artifacts')['artifacts']
+          for name, inner, dest in [('OwnGufo-Adapter-G84', 'OwnGufo-Adapter-G84.zip', 'adapter.zip'),
+                                   ('OwnGufo-OwnGufo-G84-4da5cd87-Windows-x64', 'OwnGufo-Windows-x64.zip', os.environ['BUNDLE'])]:
+              a, = [a for a in artifacts if a['name'] == name and not a['expired']]
+              archive = Path(name + '-outer.zip')
+              fetch(a['id'], a['digest'].removeprefix('sha256:'), archive)
+              with zipfile.ZipFile(archive) as z:
+                  assert z.namelist() == [inner]
+                  with z.open(inner) as inp, Path(dest).open('xb') as out:
+                      shutil.copyfileobj(inp, out)
+          pin = json.loads(Path('integrations/stock-studio/engine67.json').read_bytes())
+          assert pin['generation'] == 84 and pin['native'] is True
+          fetch(pin['id'], pin['sha256'], 'engine.zip')
+          for k in ('reference', 'lab82', 'lab83', 'lab84', 'lab85', 'lab86', 'lab88', 'lab90', 'lab92'):
+              fetch(pin[k+'_id'], pin[k+'_zip_sha256'], k+'.zip')
+          PY
+      - name: Reassemble independently and compare every byte of the Windows archive
+        run: |
+          set -euo pipefail
+          studio=integrations/stock-studio
+          python3 -B "$studio/checks/archive73.py" "$BUNDLE" engine.zip "$PACKAGE_COMMIT"
+          python3 -B "$studio/assemble67.py" adapter.zip engine.zip fresh84 rebuilt84.zip "$PACKAGE_COMMIT" \
+            "$(jq -r .sha256 "$studio/engine67.json")" "84:$(jq -r .source "$studio/engine67.json")"
+          python3 -IB - <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path('integrations/stock-studio/lab83').resolve()))
+          import repack
+          with Path(os.environ['BUNDLE']).open('rb') as f:
+              digest = hashlib.file_digest(f, 'sha256').hexdigest()
+          root = Path('fresh84')
+          count = len(json.loads((root / 'manifest.json').read_bytes())['sha256'])
+          repack.RELEASES['G84'] = os.environ['PACKAGE_COMMIT'], count, digest
+          repack.reproduce(root)
+          print('VERIFIED84', count, digest)
+          PY
+      - name: Exercise packaged modules with local loopback and no model
+        working-directory: integrations/stock-studio
+        run: |
+          set -euo pipefail
+          runtime="$GITHUB_WORKSPACE/fresh84/Adapter/runtime"
+          python3 -IB lab87/qwen_wire.py "$runtime"
+          python3 -IB lab89/transport/check.py --runtime "$runtime" -v
+          python3 -IB lab89/transport/drain.py "$runtime"
+          python3 -IB lab85/loopback85.py "$runtime"
+          python3 -IB lab81/flash_fixture.py "$runtime" | cmp - lab81/flash_fixture.csv
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: ${{ env.BUNDLE }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
