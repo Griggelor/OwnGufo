@@ -2,6 +2,7 @@ from contextlib import redirect_stdout
 import hashlib
 import io
 import sys
+from types import SimpleNamespace
 import tempfile
 from pathlib import Path
 import unittest
@@ -48,6 +49,22 @@ class Integrity(unittest.TestCase):
                      patch.object(sys, "argv", ["model85", str(first)]), redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(model85.main(), 0)
                     self.assertIn(model85.REVISIONS[i], out.getvalue())
+                    actual = model85.os.fstat
+                    def different_device(fd):
+                        s = actual(fd)
+                        return SimpleNamespace(st_dev=s.st_dev+1, st_ino=s.st_ino, st_size=s.st_size,
+                                               st_mtime_ns=s.st_mtime_ns, st_ctime_ns=s.st_ctime_ns)
+                    with patch.object(model85, "os", SimpleNamespace(fstat=different_device)):
+                        self.assertEqual(model85.main(), 0)
+                    def changed(fd):
+                        s = different_device(fd)
+                        s.st_mtime_ns += len(calls)
+                        calls.append(1)
+                        return s
+                    calls = []
+                    with patch.object(model85, "os", SimpleNamespace(fstat=changed)):
+                        self.assertEqual(model85.main(), 2)
+                        self.assertEqual(len(calls), 2)
                     for file in (first, second, draft, proj):
                         original = file.read_bytes()
                         file.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))

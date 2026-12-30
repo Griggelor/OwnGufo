@@ -49,10 +49,15 @@ def verify(parts):
             raise ValueError("Groesse")
         h = sha256()
         with path.open("rb") as f:
-            if stamp(os.fstat(f.fileno())) != state:
+            # Compare handles to handles and paths to paths. Win32 CRT
+            # device IDs can differ from the filesystem volume serial.
+            opened = stamp(os.fstat(f.fileno()))
+            if opened[2] != pin[0] or stamp(path.stat()) != state:
                 raise ValueError("Geaendert")
             while chunk := f.read(4 << 20):
                 h.update(chunk)
+            if stamp(os.fstat(f.fileno())) != opened:
+                raise ValueError("Geaendert")
         if h.hexdigest() != pin[1]:
             raise ValueError("SHA256")
     if before != tuple(stamp(p.stat()) for p in paths):
