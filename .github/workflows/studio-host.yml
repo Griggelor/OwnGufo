@@ -127,6 +127,8 @@ jobs:
           python3 -IB "$studio/native85/qwen.py" base
           python3 -IB "$studio/lab95/verify/run.py" base --rust --sanitize
           python3 -IB "$studio/lab95/mtp/run.py" base
+          python3 -IB "$studio/lab95/head/run.py" base
+          python3 -IB "$studio/lab95/verify/run.py" base --rust --timing
           python3 -IB "$studio/lab95/lookup/run.py" base --sanitize
       - name: Reject mislabeled field series and recheck verification bounds
         run: |

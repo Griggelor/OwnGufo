@@ -33,9 +33,13 @@ TokenId SamplerState::Sample(std::span<const float> logits) {
 
 using sampling::TokenId;
 struct Cost {
+  int listed86{}, overflow86{};
   int reuse86{}, compact86{}, full86{}, bonus_compact86{}, bonus_full86{};
 };
 struct Engine {
+  static constexpr int kMaxVerifyRows = 16;
+  int stream() { return 0; }
+  void Verify(int, std::span<const std::int32_t>, const float*, std::optional<float>) {}
   Cost* solo79_{};
   bool fail{};
   int checks{};
@@ -43,10 +47,27 @@ struct Engine {
   void CheckedCompletion86(const char*);
 };
 struct Shared {
+  explicit Shared(Cost* cost) : e{cost} {}
+  std::vector<void*> pending_;
+  std::vector<hipk::NearRow> rows;
+  int near_calls{};
+  bool fail_copy{};
   Engine e;
+  Shared& picker() { return *this; }
+  const float* verify_logits() { return nullptr; }
+  const hipk::NearRow* Near(int, const float*, std::uint32_t, std::span<const hipk::NearRule> rules) {
+    ++near_calls;
+    if (fail_copy) throw std::runtime_error("sync");
+    assert(rows.size() == rules.size());
+    for (std::size_t i = 0; i < rules.size(); ++i)
+      assert(rules[i].row == i && rules[i].window < 0 && rules[i].inv_t == 0);
+    return rows.data();
+  }
   Engine& engine() { return e; }
 };
+using NemoChonkVerifyShared = Shared;
 namespace speculative {
+struct VerificationChunkResult { std::vector<TokenId> predictions; };
 struct SampledVerificationResult { TokenId token; bool accepted; };
 struct ISpeculativeTargetExecutor {
   std::vector<std::vector<float>> logits;
@@ -60,6 +81,22 @@ struct ISpeculativeTargetExecutor {
 }
 struct NemoChonkTargetExecutor : speculative::ISpeculativeTargetExecutor {
   Shared* shared_{};
+  bool guided_{}, coupled_{}, sampled_{true};
+  struct Pending { std::uint32_t pos0; int rows, row0, keep; bool screened; };
+  std::optional<Pending> pending_;
+  int last_row0_{}, fallbacks{};
+  std::size_t vocab{kVocabRow};
+  std::size_t VocabularySize() const { return vocab; }
+  void BeginPass(std::uint32_t, std::size_t) {}
+  int session() { return 0; }
+  std::optional<float> VerifyScreen() const { return {}; }
+  static void ListRows(Shared&, std::span<NemoChonkTargetExecutor* const>);
+  std::vector<TokenId> RowPredictions(const float*, std::span<const std::int32_t> ids, std::uint32_t) {
+    ++fallbacks;
+    return std::vector<TokenId>(ids.size(), 88);
+  }
+  speculative::VerificationChunkResult ForwardVerificationChunk(
+      std::span<const TokenId>, std::uint32_t, bool, bool);
   std::vector<ListedRow> listed_;
   std::optional<FilteredRows> filtered_;
   std::optional<ListedDraw85> ListedDistribution(std::size_t, const sampling::SamplerState&) const;
@@ -135,7 +172,7 @@ static void winners(bool disabled) {
 static void verify(const sampling::SamplingConfig& c) {
   using namespace sampling;
   Cost cost;
-  Shared shared{{&cost}};
+  Shared shared{&cost};
   NemoChonkTargetExecutor fast;
   fast.shared_ = &shared;
   fast.filtered_ = ListRule83(c);
@@ -176,6 +213,46 @@ static void verify(const sampling::SamplingConfig& c) {
   assert(!fast.ListedDistribution(0, b));
 }
 
+static void chunk(sampling::SamplingConfig c, bool disabled) {
+  Cost cost;
+  Shared shared{&cost};
+  NemoChonkTargetExecutor x;
+  x.shared_ = &shared;
+  x.filtered_ = ListRule83(c);
+  shared.rows.resize(2);
+  for (int i = 0; i < 2; ++i) {
+    auto& r = shared.rows[i];
+    r.count = 1;
+    r.ids[0] = 4 + i;
+  }
+  const TokenId input[] = {1, 2};
+  auto run = [&] { return x.ForwardVerificationChunk(input, 0, false, false).predictions; };
+  const std::vector<TokenId> fallback{88,88}, reused{4,5};
+  assert(run() == (disabled ? fallback : reused));
+  assert(x.listed_.at(0).token_order86 && cost.listed86 == 2);
+  assert(cost.reuse86 == (disabled ? 0 : 2));
+  shared.rows[1].count = hipk::kNearCap + 1;
+  assert(run() == fallback && cost.overflow86 == 1 && x.listed_[0].whole && !x.listed_[1].whole);
+  shared.rows[1].count = 1;
+  x.vocab--;
+  assert(run() == fallback);
+  x.vocab++;
+  shared.fail_copy = true;
+  try { (void)run(); assert(false); }
+  catch (const std::runtime_error& ex) { assert(std::string_view(ex.what()) == "sync"); }
+  assert(x.listed_.empty());
+  shared.fail_copy = false;
+  x.guided_ = true;
+  assert(run() == fallback && x.listed_.empty());
+  x.guided_ = false;
+  x.coupled_ = true;
+  assert(run() == fallback && x.listed_.empty());
+  x.coupled_ = false;
+  x.sampled_ = false;
+  assert(run() == fallback && x.listed_.empty());
+  assert(shared.near_calls == 4 && x.fallbacks == 5 + int(disabled));
+}
+
 int main() {
   const bool disabled = std::string_view(std::getenv("OWNGUFO_ARGMAX86")) == "1";
   winners(disabled);
@@ -183,6 +260,7 @@ int main() {
   base.presence_penalty = 1;
   base.temperature = 1;
   base.min_p = .01F;
+  chunk(base, disabled);
   verify(base);
   if (!disabled) random_rows(base);
   std::printf("G86 winner reuse=%s, sampled verifier and bonus passed\n", disabled ? "off" : "on");

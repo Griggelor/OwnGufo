@@ -56,11 +56,18 @@ def generate(root, tmp):
             section(sampler, "SamplingDistribution SamplerState::LinearDistribution(", "std::uint64_t NextRandom("))
     (tmp / "rust.hpp").write_text(rust)
     code = ("namespace hipk {\n" + section(hip, "inline constexpr int kNearCap", "/// What CollectNear") +
+            section(hip, "struct NearRule {", "struct NearRules {") +
             section(hip, "struct NearRow {", "/// out[r]") + "}\n" +
             section(hpp, "struct FilteredRows {", "// ---- guided selection") +
             section(cpp, "float Slack(", "}  // namespace") +
             section(cpp, "std::optional<FilteredRows> MakeFilteredRows(", "// ---- guided selection"))
     (tmp / "generated.hpp").write_text(code)
+    h85 = (root / MODEL / "nemochonk_coupled.hpp").read_text()
+    c85 = clean.decode()
+    original = (section(h85, "struct FilteredRows {", "// ---- guided selection") +
+                section(c85, "float Slack(", "}  // namespace") +
+                section(c85, "std::optional<FilteredRows> MakeFilteredRows(", "// ---- guided selection"))
+    (tmp / "original.hpp").write_text(original)
     # Share G85's request fixture and randomized full-distribution oracle only.
     old = (STUDIO / "lab94/decode/probe.cpp").read_text()
     preamble = old[:old.index("#ifdef HOST_TIMING")]
@@ -70,7 +77,7 @@ def generate(root, tmp):
     (tmp / "random.hpp").write_text("void random_rows(sampling::SamplingConfig base) {\n"
                                     "  using namespace sampling;\n" + random)
     winners = section(spec, "static bool Winners86(", "\n}") + "\n}\n"
-    methods = section(spec, "std::optional<ListedDraw85>\nNemoChonkTargetExecutor::ListedDistribution(",
+    methods = section(spec, "void NemoChonkTargetExecutor::ListRows(",
                       "std::size_t NemoChonkTargetExecutor::VocabularySize()")
     engine = (model / "nemochonk_engine.cpp").read_text()
     wait = section(engine, "void Engine::CheckedCompletion86(", "void Engine::Settle()")
@@ -78,13 +85,15 @@ def generate(root, tmp):
     base = section(verifier, "  [[nodiscard]] virtual sampling::TokenId SampleVerificationLogits(",
                    "  [[nodiscard]] virtual VerificationChunkResult ForwardVerificationChunk(")
     (tmp / "base.hpp").write_text(base)
-    (tmp / "methods.hpp").write_text(wait + winners + methods)
+    chunk = section(spec, "speculative::VerificationChunkResult\nNemoChonkTargetExecutor::ForwardVerificationChunk(",
+                    "speculative::TargetVerificationBatch\nNemoChonkTargetExecutor::ForwardVerificationBatch(")
+    (tmp / "methods.hpp").write_text(wait + winners + methods + chunk)
     assert "Winners86(e, listed_, rows, VocabularySize(), result.predictions)" in spec
     assert "MakeListedRow(*near++, x->filtered_->linear86)" in spec
     assert "f->linear86" in (model / "nemochonk_runner.cpp").read_text()
 
 
-def run(root, sanitize=False, rust=False):
+def run(root, sanitize=False, rust=False, timing=False):
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
         generate(root, tmp)
@@ -93,7 +102,7 @@ def run(root, sanitize=False, rust=False):
                  if sanitize else ["-O3"])
         cmd = [os.environ.get("CXX", "g++"), "-std=c++20", "-Wall", "-Wextra", "-Werror",
                "-ffp-contract=off", *flags, "-I", tmp, "-I", root, "-I", sampler / "include",
-               HERE / "probe.cpp", "-o", tmp / "test"]
+               HERE / ("order.cpp" if timing else "probe.cpp"), "-o", tmp / "test"]
         if rust:
             ffi, lib = tmp / "libgufo_ffi.rlib", tmp / "libgufo_logit_sampler.a"
             for name, kind, src, dest, extra in (
@@ -105,6 +114,9 @@ def run(root, sanitize=False, rust=False):
         else:
             subprocess.run([*cmd, "-DREAL_RUST", "-fsyntax-only"], check=True, timeout=90)
         subprocess.run(cmd, check=True, timeout=90)
+        if timing:
+            subprocess.run([tmp/"test"], check=True, timeout=90)
+            return
         for forced in ("0", "1"):
             subprocess.run([tmp / "test"], check=True, timeout=90,
                            env={**os.environ, "OWNGUFO_ARGMAX86": forced})
@@ -115,5 +127,8 @@ if __name__ == "__main__":
     cli.add_argument("g85", type=Path)
     cli.add_argument("--sanitize", action="store_true")
     cli.add_argument("--rust", action="store_true")
+    cli.add_argument("--timing", action="store_true")
     args = cli.parse_args()
-    run(args.g85.resolve(), args.sanitize, args.rust)
+    if args.sanitize and args.timing:
+        cli.error("Use an unsanitized build for timing")
+    run(args.g85.resolve(), args.sanitize, args.rust, args.timing)
