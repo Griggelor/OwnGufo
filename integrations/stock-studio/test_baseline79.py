@@ -54,7 +54,7 @@ def series(g, cases, short=None):
         run.update(generation=g,run_info=dict(started_ms=start,ended_ms=start+180000,
                     series_id=sid,id=f"{g*100+i:024x}", unchanged=True, scheme="balanced",scheme_end="balanced",
                     model_stat="b"*64,engine={73:diff.ENGINE73,79:diff.ENGINE79,80:PIN80["exe_sha256"],
-                    81:PIN81["exe_sha256"],82:PIN82["exe_sha256"],83:"d"*64}[g]))
+                    81:PIN81["exe_sha256"],82:PIN82["exe_sha256"],83:diff.ENGINE83,84:"e"*64}[g]))
         if g >= 80:
             run.update(adapter_revision="G80R2" if g == 80 else f"G{g}")
         else:
@@ -76,6 +76,10 @@ def series(g, cases, short=None):
                 row.pop("filter80", None)
         elif i < 3 and not short:
             short_evidence(run)
+        if g < 84:
+            for scope in (run, *run["requests"]):
+                for key in ("reads84", "selective84", "retained84"):
+                    scope.get("filter80", {}).pop(key, None)
         if g>=79:
             run.update(hip_module_status="verified",loaded_hip_sha256=diff.RUNTIME)
         else:

@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/studio-host.yml'
       - 'integrations/stock-studio/lab90/**'
+      - 'integrations/stock-studio/lab93/**'
+      - '!integrations/stock-studio/lab93/**/*.md'
+      - 'integrations/stock-studio/native84/**'
       - 'integrations/stock-studio/lab92/**'
       - '!integrations/stock-studio/lab92/**/*.md'
       - 'integrations/stock-studio/native83/**'
@@ -41,6 +44,8 @@ jobs:
           ref: 4da5cd873eee8af0baa9ff267770fa9ea1119518
           path: base
           persist-credentials: false
+      - name: Replay G84 dense recovery against the independent CPU oracle
+        run: python3 -IB integrations/stock-studio/lab93/prefill/operator84.py base
       - name: Prepare the portable G82R3 control for source comparisons
         run: |
           cp -a base control83
@@ -89,5 +94,16 @@ jobs:
           python3 -IB "$lab/lookup/run.py" control83 --sanitize
           python3 -IB "$lab/qwen/check.py" control83 --sanitize
           python3 -IB "$lab/codegen/lds.py" base
+      - name: Check G84 selective recovery and adaptive verification against G83
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          lab=integrations/stock-studio/lab93
+          python3 -IB "$lab/prefill/check.py" base
+          python3 -IB "$lab/decode/run.py" base --sanitize
+      - name: Reject mislabeled field series and recheck verification bounds
+        run: |
+          python3 -IB integrations/stock-studio/lab84/check_screen.py
+          python3 -IB integrations/stock-studio/lab85/check_suffix.py
       - name: Run adapter tests without Windows or model files
         run: python3 -B -W error::ResourceWarning -m unittest discover -s integrations/stock-studio

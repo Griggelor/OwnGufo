@@ -53,7 +53,7 @@ class Generation83(unittest.TestCase):
         ref, now = (series(g, H.cases, H.short) for g in (82, 83))
         for item in (ref, *ref["runs"]):
             item["adapter_revision"] = "G82R3"
-        pin = dict(generation=83, exe_sha256="d"*64, native=True, hip_sha256=compare79.RUNTIME)
+        pin = dict(generation=83, exe_sha256=compare79.ENGINE83, native=True, hip_sha256=compare79.RUNTIME)
         result = compare79.compare(ref, now, pin)
         for key in ("image", "text"):
             self.assertEqual(result[key]["status"], "paired")

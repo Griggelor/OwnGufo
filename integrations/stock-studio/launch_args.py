@@ -109,7 +109,12 @@ def scan(argv, options, errors):
             else:
                 result = kind(raw)
         except (ValueError, TypeError, RecursionError):
-            errors.append(f"{name} requires {hint}. Check --help.")
+            if dest in ("cache_type_k", "cache_type_v"):
+                errors.append(f"{name} requires {hint}.")
+                errors.append("Reset Studio KV cache K and V to auto or remove the overrides. "
+                              "Gufo manages its own cache.")
+            else:
+                errors.append(f"{name} requires {hint}. Check --help.")
             continue
         setattr(args, dest, result)
     return args, seen
@@ -192,6 +197,7 @@ def parse_launch(argv, *, thinking_defaults, host, note, require_model):
         errors.append("Set --parallel to 1.")
     if not 0 <= args.ctx_size <= 262144:
         errors.append("Set --ctx-size to an integer from 0 to 262144.")
+    args.ctx_source = "default" if "ctx_size" not in seen else ("explicit" if args.ctx_size else "auto")
     args.ctx_size = args.ctx_size or 262144
     if args.reasoning_budget is not None and not -1 <= args.reasoning_budget <= 2147483647:
         errors.append("Set --reasoning-budget to -1 or an integer from 0 to 2147483647.")

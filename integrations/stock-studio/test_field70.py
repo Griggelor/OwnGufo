@@ -424,3 +424,8 @@ def run82(**options):
 
 def run83(*args, **kwargs):
     return [s.replace("G82", "G83") for s in run82(*args, **kwargs)]
+
+
+def run84(*args, **kwargs):
+    return [s.replace("G83", "G84").replace(" stage=checked", " reads84=0 selective84=0 retained84=0 stage=checked")
+            for s in run83(*args, **kwargs)]

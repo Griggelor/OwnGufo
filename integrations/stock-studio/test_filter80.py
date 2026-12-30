@@ -37,10 +37,10 @@ class FilterEvidence(unittest.TestCase):
     def test_archived_cache_diagnostics(self):
         import cache73
         from test_switch_cache73 import fixture
-        for generation in (73, 79, 80, 81, 82, 83):
+        for generation in (73, 79, 80, 81, 82, 83, 84):
             report = dict(fixture(), generation=generation)
             self.assertEqual(cache73.summarize_switch(report)["status"], "observed")
-        for generation in (81.0, "81", 82.0, "82", 83.0, "83", 84):
+        for generation in (81.0, "81", 82.0, "82", 83.0, "83", 84.0, "84", 85):
             report = dict(fixture(), generation=generation)
             self.assertEqual(cache73.summarize_switch(report)["status"], "inconsistent")
 

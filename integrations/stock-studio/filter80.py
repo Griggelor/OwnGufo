@@ -1,4 +1,4 @@
-"""Validate G80–G83 adjacent Nano pass and filter records for the 131k field profile.
+"""Validate G80–G84 adjacent Nano pass and filter records for the 131k field profile.
 
 Keep one pending pass and an interval for its request's possible cache prefix.
 Never retain log lines, prompts, arbitrary fields or user-controlled identifiers.
@@ -10,6 +10,7 @@ WIDTH = 512  # G80 field contexts are below the 393216 switch to 256.
 FILTER_START = 49152
 LIMIT = 131072
 COUNTERS = ("groups", "submitted", "checks", "overflows", "rejected")
+RECOVERY = ("reads84", "selective84", "retained84")
 PENDING = "_filter80_pending"
 PREFIX = "_filter80_prefix"
 
@@ -21,11 +22,45 @@ def _number(fields, name):
     return int(raw)
 
 
+def _recovery(v, current, overflow, fallback, filtered, passes):
+    if not current:
+        if any(k in v for k in RECOVERY):
+            raise ValueError
+        return 0, 0, 0
+    reads, partial, retained = (_uint(v, k) for k in RECOVERY)
+    if (not partial <= reads <= min(overflow, 4 * passes)
+            or not partial <= retained <= partial * (WIDTH - 1)
+            or retained > filtered or fallback < overflow
+            or fallback + retained > WIDTH * overflow):
+        raise ValueError
+    return reads, partial, retained
+
+
+def _read_mixes(chunks, full, tails, reads):
+    """Yield full and short groups among the first eligible overflows."""
+    if not tails:
+        yield reads, 0
+        return
+    for short in range(max(0, reads-full), min(reads, tails)+1):
+        large = reads - short
+        # Earliest prefix containing enough full groups AND enough tails.
+        # Every layer ends with a tail. Both remaining counts must fit
+        # strictly after the prefix or this mix cannot occur.
+        until_full = large + (large-1)//(chunks-1) if large else 0
+        cut = max(until_full, short * chunks)
+        past_tails = cut // chunks
+        if (tails-short <= LAYERS-past_tails
+                and full-large <= LAYERS*(chunks-1) - (cut-past_tails)):
+            yield large, short
+
+
 def _bounds(pass_data, v):
     """Return possible start positions for this pass, or reject inconsistent work."""
     rows, dense, filtered, fallback, identity = pass_data
     groups, sent, checks, overflow, rejected = (v[k] for k in COUNTERS)
     enabled = v["enabled"]
+    reads, partial, retained = _recovery(v, "reads84" in v, overflow, fallback,
+                                         filtered, 1)
     # G80 IndexerTopKFiltered has 256 MiB scratch and 128 flag slots.
     # Up to 131072 positions, 512 rows need at most 16384 samples each
     # and at most 64 slots per layer. Capacity always fits. Launch errors
@@ -50,7 +85,8 @@ def _bounds(pass_data, v):
     # Every layer has chunks-1 full groups and one terminal group, whose
     # length may equal WIDTH. All fallback rows must be partitionable that way.
     gap = chunks * WIDTH - rows
-    deficit = overflow * WIDTH - fallback
+    deficit = overflow * WIDTH - fallback - retained
+    tails = 0
     if gap:
         tails, remainder = divmod(deficit, gap)
         if (remainder or not 0 <= tails <= LAYERS
@@ -58,11 +94,28 @@ def _bounds(pass_data, v):
             raise ValueError
     elif deficit:
         raise ValueError
+    if "reads84" in v:
+        # Only the last group can have fewer than WIDTH rows. A one-row
+        # tail cannot be split. Selective replays retain at least half.
+        full, tail_size = overflow - tails, WIDTH - gap
+        eligible = full + (tails if tail_size > 1 else 0)
+        if reads != min(4, eligible):
+            raise ValueError
+        # At most four groups are selective. Check exact mixtures because
+        # e.g. one split of size two or 512 cannot retain ten rows.
+        for wide, narrow in _read_mixes(chunks, full, eligible-full, reads):
+            for short in range(max(0, partial-wide), min(partial, narrow)+1):
+                large = partial - short
+                minimum = large * (WIDTH // 2) + short * ((tail_size + 1) // 2)
+                maximum = large * (WIDTH - 1) + short * (tail_size - 1)
+                if minimum <= retained <= maximum:
+                    return FILTER_START, LIMIT - rows
+        raise ValueError
     return FILTER_START, LIMIT - rows
 
 
 def record(event, f, chat, counts, failed):
-    """Call on every native event inside the active G80–G83 request."""
+    """Call on every native event inside the active G80–G84 request."""
     pending = chat.pop(PENDING, None)
     if pending is not None and event != "nano_filter80":
         failed.add("filter80_order")
@@ -83,6 +136,10 @@ def record(event, f, chat, counts, failed):
         if f.get("stage") != "checked" or rows != pending[0]:
             raise ValueError
         v = {k: _number(f, k) for k in ("enabled", *COUNTERS)}
+        if counts.get("generation") == 84:
+            v.update({k: _number(f, k) for k in RECOVERY})
+        elif any(k in f for k in RECOVERY):
+            raise ValueError
         lo, hi = _bounds(pending, v)
         offset, low, high = chat.get(PREFIX, (0, 0, LIMIT))
         low, high = max(low, lo-offset), min(high, hi-offset, LIMIT-offset-rows)
@@ -128,7 +185,7 @@ def _uint(obj, key):
     return value
 
 
-def _summary(scope, mode):
+def _summary(scope, mode, current=False):
     """Bounds still provable after individual passes have been aggregated."""
     f, widths = scope["filter80"], scope["prefill_passes"]
     if _uint(f, "enabled") != mode or not isinstance(widths, dict) or not widths:
@@ -161,6 +218,15 @@ def _summary(scope, mode):
         by_width[width] = (n, rows, filtered, fallback)
 
     n, rows, filtered, fallback = map(sum, zip(*by_width.values()))
+    recovery = _recovery(f, current, overflow, fallback, filtered, passes)
+    if current and passes == n == 1:
+        bucket = next(iter(widths.values()))
+        dense = _uint(bucket, "dense_rows") if "dense_rows" in bucket else fallback
+        identity = _uint(bucket, "identity_rows") if "identity_rows" in bucket else 0
+        if groups or "dense_rows" in bucket:
+            _bounds((rows, dense, filtered, fallback, identity), f)
+    filtered -= recovery[2]
+    fallback += recovery[2]
     if (n != passes or not overflow <= fallback <= WIDTH*overflow
             or not groups-overflow <= filtered <= WIDTH*(groups-overflow)):
         raise ValueError
@@ -173,7 +239,7 @@ def _summary(scope, mode):
     if (low > high or groups < low*LAYERS
             or WIDTH*groups-filtered-fallback > high*LAYERS*(WIDTH-1)):
         raise ValueError
-    return stats, by_width, rows, passes - high
+    return stats + recovery, by_width, rows, passes - high
 
 
 def _position(row, buckets, rows, min_unfiltered_passes):
@@ -199,14 +265,15 @@ def _position(row, buckets, rows, min_unfiltered_passes):
 
 
 def validate_run(run, mode):
-    """Validate persisted G80–G83 filter evidence, without trusting the verdict."""
+    """Validate persisted G80–G84 filter evidence, without trusting the verdict."""
     try:
-        if type(mode) is not int or mode not in (0, 1) or _uint(run, "generation") not in (80, 81, 82, 83):
+        if type(mode) is not int or mode not in (0, 1) or _uint(run, "generation") not in (80, 81, 82, 83, 84):
             return False
+        current = run["generation"] == 84
         requests = run["requests"]
         if not isinstance(requests, list) or not requests or _uint(run, "chats") != len(requests):
             return False
-        reference, widths, _, _ = _summary(run, mode)
+        reference, widths, _, _ = _summary(run, mode, current)
         sums, totals = (0,) * len(reference), {}
         for row in requests:
             cancelled = row.get("finish") == "cancelled"
@@ -214,7 +281,7 @@ def validate_run(run, mode):
                 if row.get("prefill_passes") or _uint(row, "prefill_tokens") != 0:
                     return False
                 continue
-            stats, buckets, rows, minimum = _summary(row, mode)
+            stats, buckets, rows, minimum = _summary(row, mode, current)
             if rows > LIMIT or (not cancelled and (
                     _uint(row, "prefill_tokens") != rows or not _position(row, buckets, rows, minimum))):
                 return False

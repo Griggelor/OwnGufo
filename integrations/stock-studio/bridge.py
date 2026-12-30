@@ -26,7 +26,7 @@ from adapter_config import (EFFORTS, engine_home, identity, memory_options,
                             request_settings, safe_build, queue_policy, verify_version, FIXED_LABEL, EngineMismatch)
 from memory_watch import monitor
 from policy67 import configure
-from adapter_config import ADAPTER_REVISION, PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, NATIVE80, NATIVE81, NATIVE82, NATIVE83, CAPACITY
+from adapter_config import ADAPTER_REVISION, PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, NATIVE80, NATIVE81, NATIVE82, NATIVE83, NATIVE84, CAPACITY
 from budget67 import plan67, require67
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
@@ -55,11 +55,11 @@ HELP = f"""Gufo Studio adapter {ADAPTER_REVISION} for Nano, Flash-Next and Qwen4
 --reasoning-effort LEVEL     none, minimal, low, medium, high, xhigh or max
 --reasoning-budget N         default thinking token budget, -1 unlimited
 --gufo-native-loading        explicitly delegate llama.cpp loading policies to Gufo
---nano-trace                 log Nano draft counters in G83 Studio for offline diagnosis
+--nano-trace                 log Nano draft counters in G84 Studio for offline diagnosis
 --nano-queues auto|inherit|3  default engine policy, 3 only for stock 0.45 Nano MTP diagnosis
 --memory-plan                validate local components and print estimates without starting Gufo
 --cache-ram-mib N            checkpoint cap in MiB, 0 disables RAM checkpoints
-                             pinned G83 Qwen4 always disables optional checkpoints
+                             pinned G84 Qwen4 always disables optional checkpoints
 --cache-reserve-mib N        host reserve in MiB, pair with explicit cap
 --cache-ram N                Studio MiB alias, auto uses profile default, 0 disables checkpoints
 --expert-mode MODE           auto, resident or stream for supported Nano engines
@@ -74,7 +74,7 @@ VERSION = f"version: Gufo Studio {ADAPTER_REVISION}, MTP, DFlash2 and vision"
 
 
 def note(message):
-    sys.stderr.write("G83 " + message + "\n")
+    sys.stderr.write("G84 " + message + "\n")
     sys.stderr.flush()
 
 
@@ -245,6 +245,8 @@ def translate(path, raw, defaults=None, budget=None, report=None, *, _wire=False
             return data
 
         large = utf8 and len(raw) >= 1 << 20
+        if report and wire is not None and getattr(wire, "skip84", None) and b";base64," in raw:
+            note(f"event=media_skip84 reason={wire.skip84}")
         if report and media is not None:
             note(f"event=media_read80 images={images} uri_bytes={covered} input_bytes={len(raw)}")
             if wire is not None:
@@ -747,6 +749,13 @@ def control_probe85(body):
             and _CONTROL85.fullmatch(body["content"]) is not None)
 
 
+def static_probe84(result):
+    # Only the two exact, content-independent backend error envelopes qualify.
+    error = dict(code="invalid_request", type="invalid_request_error",
+                 message="'parse_special' is supported only as true")
+    return result == {"error": error} or result == {"error": dict(error, param=None)}
+
+
 def bind85(pair, response):
     # The caller encoded a dict with a single string field. Hash the entire
     # expected HTTPX request, including both quotes, without copying the JSON.
@@ -781,7 +790,7 @@ def native_count85(server, original, client):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG83"
+    server_version = "GufoStudioG84"
     protocol_version = "HTTP/1.1"
     pair = None
     probed = False
@@ -808,12 +817,25 @@ class Handler(BaseHTTPRequestHandler):
                 time.monotonic() >= pair[2] or not control_probe85(body)):
             return None
         self.probed = True
-        status, result = request_json(self.server, "/tokenize", payload, 180, client=self.connection)
+        # Only the holder of pair_gate can reach this point. Cache one
+        # digest and one fixed backend error for this server lifetime.
+        digest = hashlib.sha256(payload).digest()
+        cached = self.server.probe84
+        hit = cached is not None and hmac.compare_digest(cached[0], digest)
+        if hit:
+            check_post(self.server)
+            status, result = 400, cached[1]
+            note("event=studio_probe84 source=cached")
+        else:
+            status, result = request_json(self.server, "/tokenize", payload, 180, client=self.connection)
+            note("event=studio_probe84 source=native")
         error = result.get("error") if isinstance(result, dict) else None
         left = pair[2] - time.monotonic()
         if (status == 400 and isinstance(error, dict) and error.get("code") == "invalid_request"
                 and error.get("type") == "invalid_request_error"
                 and error.get("message") == "'parse_special' is supported only as true" and left > 0):
+            if not hit and static_probe84(result):
+                self.server.probe84 = digest, result
             # Keep the SAME gate, socket, payload, prompt digest and deadline.
             self.close_connection = False
             self.connection.settimeout(left)
@@ -912,6 +934,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.forward(service, url, path)
 
     def forward(self, service, url, path):
+        token_kind = None
         payload = None
         if self.command == "POST":
             lengths = self.headers.get_all("Content-Length", [])
@@ -968,6 +991,10 @@ class Handler(BaseHTTPRequestHandler):
                 matched = service.rendered.take(body)
                 if matched is not None:
                     return self.reply(200, matched)
+                token_kind = ("control" if control_probe85(body) else "add_special"
+                              if isinstance(body, dict) and set(body) == {"content", "add_special"}
+                              and body["add_special"] is True else "other")
+                del body
                 note("event=studio_tokenize source=native")
             if path == CHAT:
                 start = perf_counter_ns()
@@ -999,6 +1026,9 @@ class Handler(BaseHTTPRequestHandler):
             del payload  # The synchronous send has completed. Do not retain images during decode.
             watch.phase = "before_headers"
             res = conn.getresponse()
+            if token_kind:
+                outcome = res.status if res.status in (200, 400) else "other"
+                note(f"event=studio_token84 kind={token_kind} result={outcome}")
             watch.phase = "body"
             mime = res.getheader("Content-Type", "").partition(";")[0].strip().lower()
             # Gufo chat streams end with a complete SSE event. Keep HTTP framing
@@ -1080,6 +1110,7 @@ class StudioServer(ThreadingHTTPServer):
         self.sampling = {}
         self.busy = threading.BoundedSemaphore(1)
         self.pair_gate = threading.BoundedSemaphore(1)
+        self.probe84 = None
         self.live = threading.Event()
         super().__init__((HOST, args.port), Handler)
 
@@ -1141,7 +1172,7 @@ def check_loaded_hip(proc, home, *, field):
         time.sleep(.05)
     note(f"event=hip_module status={module['status']} sha256={module['sha256']}")
     if module["status"] in ("mismatch", "multiple"):
-        raise EngineMismatch("Unexpected HIP runtime loaded. Restore the complete G83 package.")
+        raise EngineMismatch("Unexpected HIP runtime loaded. Restore the complete G84 package.")
     if field and (module["status"] != "verified" or not module["match"]):
         raise EngineMismatch("Unable to confirm the loaded HIP runtime before the field test.")
 
@@ -1168,7 +1199,7 @@ def run_studio(args, key, build, env, home):
                             if not watch.admits():
                                 raise guard_error82(watch, "Windows memory guard stopped this engine.")
                             cpu_report(proc, "load", load_start)
-                            if args.engine_label in (NATIVE79, NATIVE80, NATIVE81, NATIVE82, NATIVE83) and os.name == "nt":
+                            if args.engine_label in (NATIVE79, NATIVE80, NATIVE81, NATIVE82, NATIVE83, NATIVE84) and os.name == "nt":
                                 check_loaded_hip(proc, home, field=os.environ.get("OWNGUFO_FIELD_TEST") == "1")
                             watch.phase("ready")
                             server.live.set()
@@ -1241,10 +1272,10 @@ def main(argv, home, direct=False):
         note("event=memory_guard ram_floor_mib=8192 commit_floor_mib=8192 shared_stop_mib=4096")
     args.prepared_ids = label == "OwnGufo-G64"
     extra = configure(args, parts, label, note)
-    if args.nano_trace and (label not in (NATIVE81, NATIVE82, NATIVE83) or parts.profile.name != "gufo-nano" or
+    if args.nano_trace and (label not in (NATIVE81, NATIVE82, NATIVE83, NATIVE84) or parts.profile.name != "gufo-nano" or
                             parts.mode != "mtp" or not args.strict_vram):
-        raise ValueError("--nano-trace requires G83 Studio Nano MTP with StrictVRAM")
-    if label in (NATIVE82, NATIVE83) and args.strict_vram and parts.profile.name == "gufo-nano":
+        raise ValueError("--nano-trace requires G84 Studio Nano MTP with StrictVRAM")
+    if label in (NATIVE82, NATIVE83, NATIVE84) and args.strict_vram and parts.profile.name == "gufo-nano":
         # A blocked preflight must still print the effective plan for Studio
         # and --memory-check. Keep the historical event order elsewhere.
         try:
@@ -1267,16 +1298,16 @@ def main(argv, home, direct=False):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("LLAMA_", "GUFO_", "OWNGUFO_"))}
     if args.strict_vram:
         env["OWNGUFO_STRICT_VRAM"] = "1"
-        if label in (NATIVE82, NATIVE83) and parts.profile.name == "gufo-nano":
+        if label in (NATIVE82, NATIVE83, NATIVE84) and parts.profile.name == "gufo-nano":
             env["OWNGUFO_NANO_CACHE82"] = str(args.cache_ram_mib)
         if args.nano_trace:
             env["OWNGUFO_TRACE73"] = "1"
             note("event=nano_trace81 scope=log counters=1")
-        elif label in (NATIVE80, NATIVE81, NATIVE82, NATIVE83) and not args.direct and os.environ.get("OWNGUFO_FIELD_TEST") == "1":
+        elif label in (NATIVE80, NATIVE81, NATIVE82, NATIVE83, NATIVE84) and not args.direct and os.environ.get("OWNGUFO_FIELD_TEST") == "1":
             env["OWNGUFO_TRACE73"] = "1"
             # The field launcher sanitizes the environment. The normal
             # Studio path never inherits a reference mode from the shell.
-            host_base = label in (NATIVE81, NATIVE82, NATIVE83) and os.environ.get("OWNGUFO_HOST_CONTROL81") == "original"
+            host_base = label in (NATIVE81, NATIVE82, NATIVE83, NATIVE84) and os.environ.get("OWNGUFO_HOST_CONTROL81") == "original"
             if host_base and (os.environ.get("OWNGUFO_FILTER_CONTROL80") == "single" or
                               os.environ.get("OWNGUFO_Q8_CONTROL80") == "original"):
                 raise ValueError("Host trial cannot change the filter or Q8 path")
@@ -1288,7 +1319,7 @@ def main(argv, home, direct=False):
                 env["OWNGUFO_Q8_BASE80"] = "1"
     note(queue_policy(label, parts.profile.name, parts.mode, args.nano_queues, env))
     if label == "Gufo-v0.45.0" and parts.profile.name == "gufo-nano" and args.nano_queues == "auto":
-        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G83 engine or 0.44.0.")
+        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G84 engine or 0.44.0.")
     def build(port):
         cmd = command(exe, parts, port, args.alias, args.ctx_size)
         if label in ("Gufo-v0.45.0", FIXED_LABEL, *PINNED):

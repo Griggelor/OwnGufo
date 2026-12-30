@@ -10,7 +10,7 @@ import ctypes as c
 from copy import copy
 from uuid import UUID
 
-from adapter_config import CAPACITY, NATIVE82, NATIVE83, plan
+from adapter_config import CAPACITY, NATIVE82, NATIVE83, NATIVE84, plan
 from flash70 import offline_flash
 from memory_watch import _Host, _local_commit, _try, _bind, _Value
 
@@ -658,7 +658,7 @@ def require67(args, parts, note):
     floor = max(HOST_RESERVE, (args.cache_reserve_mib or 0) * MIB)
     host_need = checkpoint + floor
     label = getattr(args, "engine_label", None)
-    if label in (NATIVE82, NATIVE83) and parts.profile.name == "gufo-nano":
+    if label in (NATIVE82, NATIVE83, NATIVE84) and parts.profile.name == "gufo-nano":
         requested = args.cache_ram_mib
         args.cache_ram_mib, host_need = nano_budget82(requested, floor, ram, commit)
         reason = ("too_small" if 0 < requested < 44 else
@@ -689,6 +689,130 @@ def require67(args, parts, note):
         if any(key in failures for key in ("dedicated_low", "dxgi_local_low")) and max_ctx is not None:
             advice = (f" Estimated GPU context limit: {max_ctx} positions." if max_ctx else
                       " No context fits the conservative GPU estimate. Free GPU memory first.")
-        if label in (NATIVE82, NATIVE83) and ("ram_low" in failures or "commit_low" in failures):
+        if label in (NATIVE82, NATIVE83, NATIVE84) and ("ram_low" in failures or "commit_low" in failures):
             advice += f" Free at least {host_need // MIB} MiB of both RAM and commit before loading."
         raise ValueError("Strict memory preflight blocked launch. Check " + ", ".join(failures) + "." + advice)
+
+
+def vram_checkpoint84(result):
+    """Estimate a *hypothetical* Nano device pool from one completed field64 log.
+
+    Diagnostic only. Neither admission nor allocation may depend on this result.
+    WDDM process counters measure pressure, never adapter-wide free capacity.
+    """
+    if not isinstance(result, dict) or not isinstance(result.get("safety"), list):
+        return None
+    rows = result["safety"]
+    if not any(isinstance(r, dict) and (r.get("event") == "nano_plan" or
+               (r.get("event") == "capacity_plan" and r.get("profile") == "nano"))
+               for r in rows):
+        return None
+
+    def stop(reason, status="unknown"):
+        return dict(status=status, reason=reason, allocation_enabled=False)
+
+    def one(name, phase=None):
+        hits = [r for r in rows if r.get("event") == name and
+                (phase is None or r.get("phase") == phase)]
+        if len(hits) != 1:
+            raise ValueError(name)
+        return hits[0]
+
+    def count(row, key):
+        value = row[key]
+        limit = 2**44 - 1 if key.endswith("_mib") else 2**64
+        if type(value) is not int or not 0 <= value < limit:
+            raise ValueError(key)
+        return value
+
+    def total(row, names):
+        return sum(count(row, k) for k in names.split())
+
+    try:
+        if result.get("chat_run_status") == "failed" or any(
+                r.get("event") == "memory_stop" or r.get("result") in ("deny", "blocked", "failed")
+                for r in rows):
+            return stop("failed_run", "blocked")
+        if (result.get("guard_anomalies81") or result.get("actual_placement") != "resident"
+                or result.get("chat_run_status") != "completed"):
+            return stop("incomplete_run")
+        host = result["host82"]
+        if host.get("budget_consistent") is not True or len(result["memory_plans"]) != 1:
+            return stop("ambiguous_budget")
+        plan = result["memory_plans"][0]
+        pre, guard = one("memory_preflight"), one("memory_guard")
+        cap, gate = one("capacity_plan"), one("strict_vram", "capacity_plan")
+        load, upload, nano = one("load_completed"), one("nano_upload"), one("nano_plan")
+        ctx = count(plan, "context")
+        if not (cap.get("profile") == "nano" and upload.get("allocator") == "device"
+                and count(upload, "stream") == 0 and plan.get("draft") == load.get("speculative") == "mtp"
+                and count(plan, "slots") == count(load, "sessions") == 1
+                and 0 < ctx == count(load, "context_tokens") <= 262144
+                and pre.get("result") == "pass"
+                and all(r.get("result") == "allow" for r in (cap, gate, nano))):
+            return stop("profile_mismatch")
+        native = count(cap, "gpu_bytes")
+        estimate = count(plan, "gpu_est_bytes")
+        files = count(plan, "files_bytes")
+        stage = count(nano, "total_bytes")
+        if not (native == count(gate, "bytes") == total(cap,
+                "weight_bytes buffer_bytes state_bytes growth_bytes later_bytes error_bytes")
+                and count(cap, "error_bytes") == 1024*MIB
+                and count(cap, "buffer_bytes") and total(cap, "state_bytes growth_bytes")
+                and stage == total(nano, "trunk_bytes mtp_bytes other_bytes staging_bytes")
+                and all(0 < count(nano, k) == count(upload, k) for k in ("trunk_bytes", "mtp_bytes"))
+                and count(cap, "weight_bytes") >= total(upload, "trunk_bytes mtp_bytes")
+                and files == total(plan, "weights_bytes draft_bytes vision_bytes")
+                and count(plan, "kv_state_est_bytes") == 1024*MIB + ctx*12288
+                and count(plan, "workspace_est_bytes") == 16384*MIB
+                and estimate == max(77746*MIB, files + total(plan, "kv_state_est_bytes workspace_est_bytes"))
+                and count(plan, "gpu_reserve_bytes") == GPU_RESERVE
+                and count(pre, "gpu_required_bytes") == estimate + GPU_RESERVE):
+            return stop("plan_mismatch")
+        before = min(count(pre, "dedicated_free_bytes"), count(pre, "dxgi_local_free_bytes"))
+        usable = count(gate, "usable")
+        if not (before >= estimate + GPU_RESERVE and usable >= native
+                and usable <= count(gate, "local_free")
+                and usable <= count(gate, "hip_dedicated_free") <= count(gate, "hip_free")):
+            return stop("inconsistent_free")
+        pool = count(host, "selected_bytes")
+        backing = 0 if not pool and "prepared_host_bytes" not in host else count(host, "prepared_host_bytes")
+        if not ((pool == 0 or 44*MIB <= pool <= 2048*MIB) and pool % MIB == 0
+                and pool == count(host, "backing_limit_bytes") ==
+                (0 if plan.get("checkpoint_bytes") == "off" else count(plan, "checkpoint_bytes"))
+                and (0 < backing <= pool or backing == pool == 0)):
+            return stop("backing_mismatch")
+        windows = result["memory_sampled"]
+        if not isinstance(windows, dict) or not all(name in windows for name in ("ready", "chat")):
+            return stop("missing_windows")
+        peak = 0
+        if any(not count(guard, k) for k in ("ram_floor_mib", "commit_floor_mib", "shared_stop_mib")):
+            return stop("invalid_guard")
+        ram = max(8192, count(guard, "ram_floor_mib"))
+        commit = max(8192, count(guard, "commit_floor_mib"))
+        shared = min(4096, count(guard, "shared_stop_mib"))
+        for phase, w in windows.items():
+            n, pairs = count(w, "samples"), count(w, "gpu_pairs")
+            low, high = count(w, "min_gpu_dedicated_mib"), count(w, "max_gpu_dedicated_mib")
+            # At startup the first poll can precede the child's PDH instance.
+            if not (0 < pairs <= n and n - pairs <= int(phase == "load") and 0 < low <= high):
+                return stop("incomplete_counters")
+            if (count(w, "min_ram_free_mib") < ram or count(w, "min_commit_free_mib") < commit
+                    or count(w, "max_gpu_shared_mib") >= shared):
+                return stop("pressure", "blocked")
+            peak = max(peak, high)
+        # PDH readings are floored to whole MiB. Keep another observed
+        # ready-to-peak excursion in reserve, never below the launch floor.
+        swing = (peak + 1 - count(windows["ready"], "min_gpu_dedicated_mib")) * MIB
+        reserve = max(GPU_RESERVE, swing)
+        bound = min(before, usable)
+        charge = max(estimate, native, stage, (peak + 1)*MIB)
+        room = max(0, bound - charge - reserve) // MIB * MIB
+        return dict(status="estimate", reason="observed_run", allocation_enabled=False,
+                    free_bound_bytes=bound, model_charge_bytes=charge, peak_process_mib=peak,
+                    swing_bytes=swing, reserve_bytes=reserve, additional_pool_bytes=room,
+                    host_budget_bytes=pool, prepared_host_bytes=backing,
+                    full_mirrors=room // pool if pool else None,
+                    remaining_after_one_mirror_bytes=room - pool if pool and room >= pool else None)
+    except (KeyError, ValueError, TypeError, AttributeError, IndexError):
+        return stop("missing_or_invalid")

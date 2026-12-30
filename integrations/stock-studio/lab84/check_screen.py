@@ -65,17 +65,17 @@ def replay():
             return result
         current=screen84.audit.read(HERE.parent/"engine67.json")["exe_sha256"]
         archived=screen84.audit.ENGINE82
-        revisions=("G83","G82R3","G82R2","G81R2","G81R3","G81R4","G81R5","G82","G82R1")
+        revisions=("G84","G83","G82R3","G82R2","G81R2","G81R3","G81R4","G81R5","G82","G82R1")
         passed=0
         for revision in revisions:
-            g=83 if revision=="G83" else 82 if revision.startswith("G82") else 81
+            g=84 if revision=="G84" else 83 if revision=="G83" else 82 if revision.startswith("G82") else 81
             data=series(g,HistoricalComparison.cases,HistoricalComparison.short)
             data["adapter_revision"]=revision
-            digest=current if revision=="G83" else screen84.audit.ENGINE82R3 if revision=="G82R3" else screen84.audit.ENGINE82R2 if revision=="G82R2" else archived if g==82 else screen84.audit.ENGINE81
+            digest=current if revision=="G84" else screen84.audit.ENGINE83 if revision=="G83" else screen84.audit.ENGINE82R3 if revision=="G82R3" else screen84.audit.ENGINE82R2 if revision=="G82R2" else archived if g==82 else screen84.audit.ENGINE81
             for run in data["runs"]:
                 run["adapter_revision"]=revision
                 run["run_info"]["engine"]=digest
-            if revision=="G83" and current in (archived, screen84.audit.ENGINE82R3):
+            if revision=="G84" and current in (archived, screen84.audit.ENGINE83, screen84.audit.ENGINE82R3):
                 # A pre-build checkout must reject a relabelled archive.
                 execute(json.dumps(data),False)
                 continue
@@ -92,9 +92,19 @@ def replay():
                 check(not any("guided" in key for key in report["eligible_fixed_prefix_cuts"]))
                 upper=sum(x["verify_us"]+x["rounds"] for x in report["routes"].values())
                 check(report["verification_upper_us"]==upper)
+                # Independent check from the source histograms. A route may
+                # combine zero-accept and accepted proposals.
+                histogram=data["runs"][3+(stage=="image")]["requests"][0]["prefix83"]
+                zero=sum(v["verify_us"] for k,v in histogram.items()
+                         if k.endswith("_a0") and not k.endswith("_p0_a0"))
+                check(report["zero_accept_verify_us"]==zero)
+                margin=sum(v["rounds"] for v in histogram.values())+.501
                 for rate in (100,130):
                     row=data["runs"][3+(stage=="image")]["requests"][0]
                     target=report["targets"][str(rate)]
+                    remaining=row["decode_ms"]*1000-row["generated_tokens"]*1000000/rate-zero-margin
+                    check(target["exceeds_zero_accept_verify_only"]==(remaining>0))
+                    check(abs(target["gap_after_zero_accept_verify_us_min"]-max(0,remaining))<=.00051)
                     check(target["exceeds_verification_only"]==(
                         (row["decode_ms"]*1000-upper-.501)*rate>row["generated_tokens"]*1000000))
         execute('{"stage":"private",'+json.dumps(data)[1:],False)

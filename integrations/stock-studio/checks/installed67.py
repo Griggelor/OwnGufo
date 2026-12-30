@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gufo_model as g
-from adapter_config import NATIVE83, memory_options
+from adapter_config import NATIVE84, memory_options
 from vision_fixture import write_projector
 
 
@@ -33,7 +33,7 @@ def parse_real_arguments(exe, base, profile, mode):
             raise ValueError("Implicit projector in text-only mode")
         variants.append((text_only, 0))
     for selected, cap in variants:
-        cmd = g.command(exe, selected, 5010, "-G83 alias", 8192)
+        cmd = g.command(exe, selected, 5010, "-G84 alias", 8192)
         cmd.insert(2, "--no-download")
         if profile.name == "gufo-nano":
             cmd += ["--stream-experts=false"]
@@ -47,7 +47,7 @@ def parse_real_arguments(exe, base, profile, mode):
             if ((bad and (not result.returncode or b"invalid_integer" not in output))
                     or (not bad and (result.returncode or b"--speculative" not in output))):
                 raise ValueError(f"Native CLI parsing failed {mode} {bad} {cap} {output[:600]!r}")
-    print("G83 parser PASS", profile.name, mode)
+    print("G84 parser PASS", profile.name, mode)
 
 
 def hip_copies(folder, base):
@@ -55,7 +55,7 @@ def hip_copies(folder, base):
     rt = folder / "Adapter/runtime"
     verify = """
 import driver79, hip79, os, re, subprocess, sys
-from adapter_config import identity, NATIVE83
+from adapter_config import identity, NATIVE84
 from pathlib import Path
 from tempfile import TemporaryDirectory
 root = Path(sys.argv[1])
@@ -72,13 +72,13 @@ for variant in 'AB':
         assert not (target / 'manifest.json').exists()
         # The installed host must resolve its own pin and CLI from a foreign cwd.
         cli = [runtime / 'python.exe', '-I', '-B', runtime / 'probe70.py', '--check-install']
-        assert subprocess.check_output(cli,timeout=25).strip() == b'G83 install OK'
+        assert subprocess.check_output(cli,timeout=25).strip() == b'G84 install OK'
         result = subprocess.run([target / hip79.ENGINE, 'serve', '--no-download', 'llm', '--help'],
                                 capture_output=True, timeout=30, cwd=target / 'gufo')
         assert result.returncode == 0 and b'--speculative' in result.stdout+result.stderr
     assert not target.exists()
-    assert identity(root / 'gufo') == (NATIVE83, files[hip79.ENGINE])
-    print("G83 isolated HIP copy PASS", variant)
+    assert identity(root / 'gufo') == (NATIVE84, files[hip79.ENGINE])
+    print("G84 isolated HIP copy PASS", variant)
 """
     subprocess.run([rt/"python.exe", "-I", "-B", "-c", verify, folder], cwd=base,
                    check=True, timeout=180)
@@ -86,8 +86,8 @@ for variant in 'AB':
 
 def exercise(folder):
     info = json.loads((folder / "manifest.json").read_bytes())
-    if info["adapter"] != "G83":
-        raise ValueError("Expected G83 adapter manifest")
+    if info["adapter"] != "G84":
+        raise ValueError("Expected G84 adapter manifest")
     native = bool(info["native_overlay"])
     rt = folder / "Adapter/runtime"
     probe = [rt / "python.exe", "-I", "-B", "-u", rt / "probe70.py"]
@@ -110,23 +110,23 @@ def exercise(folder):
                                    capture_output=True,input=b"nein\r\nx\r\n",timeout=30)
         if cancelled.returncode or b"Abgebrochen. Kein GPU-Test." not in cancelled.stdout:
             raise ValueError(f"{name} cancellation failed {cancelled!r}")
-        print(f"G83 optional {name} operator load + cancel PASS")
+        print(f"G84 optional {name} operator load + cancel PASS")
     decline = subprocess.run(["cmd.exe", "/d", "/c", str(folder/"Adapter/Flash-Ereignisse.cmd")],
                              input=b"nein\r\nx\r\n", capture_output=True, timeout=30)
     if decline.returncode or b"Abgebrochen." not in decline.stdout or list((folder/"Adapter").glob("Flash-G64-Ereignisse-*.json")):
         raise ValueError("Unexpected event report without consent")
-    print("G83 local event summary cancellation PASS")
-    valid = type(info.get("native_generation")) is int and info["native_generation"] == 83
+    print("G84 local event summary cancellation PASS")
+    valid = type(info.get("native_generation")) is int and info["native_generation"] == 84
     for host in ("llama-server.exe", "Gufo-Direct.exe"):
         banner = subprocess.check_output([folder / "Adapter" / host, "--version"], timeout=20)
-        if b"Gufo Studio G83," not in banner or (valid and NATIVE83.encode() not in banner):
+        if b"Gufo Studio G84," not in banner or (valid and NATIVE84.encode() not in banner):
             raise ValueError(f"Wrong adapter version in {host}")
     check = subprocess.run(probe+["--flash-plan", "--check-install"], capture_output=True, timeout=20)
     if check.returncode or check.stdout.strip() != b"Flash dialog OK":
         raise ValueError(f"Missing file dialog {check!r}")
     check = subprocess.run(probe+["--check-install"], capture_output=True, timeout=20)
-    if (check.returncode, check.stdout.strip()) != ((0, b"G83 install OK") if valid else
-                                                   (2, b"Abbruch matching_G83_required")):
+    if (check.returncode, check.stdout.strip()) != ((0, b"G84 install OK") if valid else
+                                                   (2, b"Abbruch matching_G84_required")):
         raise ValueError(f"Incorrect test launcher generation {check!r}")
     for flags in (["--qwen-budget"], ["--host-trial"], ["--filter-trial"], ["--q8-trial"], ["--boundary"], ["--prefill-cancel"], ["--plus"], ["--long-test"], ["--long-agent"], ["--switch-test"], ["--series"], ["--compare-6001"], ["--compare-6001", "--long-context"]):
         extra = subprocess.run(probe+flags+["--check-install"], capture_output=True, timeout=20, input=b"")
@@ -140,11 +140,17 @@ def exercise(folder):
         trace.write_text("event=nano_wait final_us=73 path=PRIVATE\n"
                          "event=nano_penalty83 result=compact\n"
                          "event=nano_penalty83 result=full result=PRIVATE\n"
+                         "event=nano_decode84 action=copy proposed=4 accepted=2\n"
+                         "event=studio_probe84 source=cached\n"
+                         "event=media_skip84 reason=coverage\n"
                          "event=nano_head mode=PRIVATE\n", encoding="utf-8")
         raw = subprocess.check_output([rt/"python.exe", "-I", "-B", folder/"Adapter/diagnose.py", trace],
                                       timeout=20, cwd=base)
-        if json.loads(raw)["native83"] != dict(scope="log", penalty_compact=True, invalid=True):
-            raise ValueError("Broken G83 observations")
+        diag = json.loads(raw)
+        if (diag["native83"] != dict(scope="log", penalty_compact=True, invalid=True)
+                or diag["native84"] != dict(scope="log", copy=dict(rounds=1, proposed=4, accepted=2))
+                or diag["studio84"] != dict(scope="log", probe_cached=1, media_coverage=1)):
+            raise ValueError("Broken G84 observations")
         detail = json.loads(raw)["nano_native"]
         if b"PRIVATE" in raw or detail["issues"] != ["head_marker"] or detail["prefill_finish"]["total_us"] != 73:
             raise ValueError("Broken packaged diagnostics")
@@ -164,8 +170,8 @@ def exercise(folder):
                 or diag["memory_sampled"]["idle"]["handles81"]["last"] != 133
                 or diag["memory_summary"][0]["pal_override81"] != "one"
                 or diag["chat_run_status"] != "failed" or diag["guard_anomalies81"] != 1):
-            raise ValueError("G83 diagnostic coverage")
-        print("G83 isolated diagnostics PASS")
+            raise ValueError("G84 diagnostic coverage")
+        print("G84 isolated diagnostics PASS")
         if valid:
             hip_copies(folder, base)
             # Run the unchanged launcher in the final tree, from another
@@ -188,8 +194,8 @@ def exercise(folder):
                             b"event=qwen_budget82 requested_mib=" + cap.encode() + b" selected_mib=0",
                             b"profile=gufo-qwen4-q4 context=262112 slots=1 draft=dflash2",
                             b"checkpoint_bytes=off reserve_bytes=8589934592"))):
-                        raise ValueError(f"G83 Qwen4 preview failed {name} {cap} {output[:800]!r}")
-                print("G83 Qwen4 preview PASS", name)
+                        raise ValueError(f"G84 Qwen4 preview failed {name} {cap} {output[:800]!r}")
+                print("G84 Qwen4 preview PASS", name)
         # Execute all exact batch files from a different cwd, including
         # spaces and non-ASCII in the path. Only the model picker is replaced.
         shell = base / "Gufo Ü Test"
@@ -233,15 +239,15 @@ def exercise(folder):
             for flag in ("--version", "--list-devices"):
                 res = subprocess.run([shell/"llama-server.exe", flag], cwd=base,
                                      capture_output=True, timeout=20)
-                if res.returncode != 2 or b"Unmatched G83 HIP runtime" not in res.stderr:
+                if res.returncode != 2 or b"Unmatched G84 HIP runtime" not in res.stderr:
                     raise ValueError(f"Stale runtime not rejected {res!r}")
-            print("G83 stale runtime PASS")
-            (shell/"runtime/native83.index").write_text("0", encoding="ascii")
+            print("G84 stale runtime PASS")
+            (shell/"runtime/native84.index").write_text("0", encoding="ascii")
             res = subprocess.run([shell/"llama-server.exe", "--list-devices"], cwd=base,
                                  capture_output=True, timeout=20)
-            if res.returncode != 2 or b"Invalid G83 engine index" not in res.stderr:
+            if res.returncode != 2 or b"Invalid G84 engine index" not in res.stderr:
                 raise ValueError(f"Bad native index not rejected {res!r}")
-            print("G83 index PASS")
+            print("G84 index PASS")
         for profile in g.PROFILES[:2]:
             nano = profile.name == "gufo-nano"
             for i in range(1,3 if nano else 5):
@@ -251,22 +257,22 @@ def exercise(folder):
             if not nano:
                 offline = subprocess.run(probe+["--flash-plan", "--model", base/profile.first],
                                          capture_output=True, timeout=20)
-                out = list((folder/"Adapter").glob("Flash-G83-*.json"))
+                out = list((folder/"Adapter").glob("Flash-G84-*.json"))
                 if offline.returncode or len(out) != 1:
                     raise ValueError("Offline runner broke")
                 data = json.loads(out[0].read_bytes())
-                if (data.get("adapter_revision") != "G83" or data.get("launch_allowed") is not False
+                if (data.get("adapter_revision") != "G84" or data.get("launch_allowed") is not False
                         or len(data["context_scenarios"][data["draft"]]) != 5):
-                    raise ValueError("Missing G83 offline Flash matrix")
+                    raise ValueError("Missing G84 offline Flash matrix")
                 if not data["flash_hold"] or data["verdict"] != "unknown" or data["gpu_est_bytes"] is not None:
                     raise ValueError("Invalid metadata became a known Flash estimate")
                 out[0].unlink()
-                print("G83 offline runner PASS")
+                print("G84 offline runner PASS")
             if valid and not nano:
                 bad = subprocess.run(probe+["--model", base/profile.first], capture_output=True, timeout=20)
                 if bad.returncode != 2 or bad.stdout.strip() != b"Abbruch nano_only":
                     raise ValueError("Field test did not block Flash")
-                print("G83 installed runner PASS")
+                print("G84 installed runner PASS")
             for name in ("llama-server.exe", "Gufo-Direct.exe"):
                 cmd = [folder / "Adapter" / name, "-m", base / profile.first, "--port", "5010", "-c", "131072"]
                 def invoke(*extra):
@@ -286,13 +292,13 @@ def exercise(folder):
                     code, output = invoke("--memory-check")
                     if valid and not all(s in output for s in (b"event=nano_budget82", b"selected_mib=",
                                                                 b"working_mib=3072", b"startup_mib=512")):
-                        raise ValueError("Installed adapter missed the G83 cache budget")
+                        raise ValueError("Installed adapter missed the G84 cache budget")
                     if code not in (0,2) or b"event=memory_preflight" not in output:
                         raise ValueError("No Windows preflight in installed adapter")
                     if b"strict_allocator=" + str(int(native)).encode() not in output:
                         raise ValueError("Wrong strict allocator capability")
-                    wave69 = info.get("native_generation") in (69,70,71,72,73,79,80,81,82,83)
-                    if b"joint_nano_plan=" + str(int(info.get("native_generation") in (70, 71, 72, 73, 79, 80, 81, 82, 83))).encode() not in output:
+                    wave69 = info.get("native_generation") in (69,70,71,72,73,79,80,81,82,83,84)
+                    if b"joint_nano_plan=" + str(int(info.get("native_generation") in (70, 71, 72, 73, 79, 80, 81, 82, 83, 84))).encode() not in output:
                         raise ValueError("Wrong joint Nano generation")
                     for feature in (b"nano_wait_check=", b"qwen_need="):
                         if feature + str(int(wave69)).encode() not in output:

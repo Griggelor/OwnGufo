@@ -73,17 +73,17 @@ def full():
             return answer
         current=suffix85.audit.read(suffix85.HERE.parent/"engine67.json")["exe_sha256"]
         archived=suffix85.audit.ENGINE82
-        revisions=("G83","G82R3","G82R2","G81R2","G81R3","G81R4","G81R5","G82","G82R1")
+        revisions=("G84","G83","G82R3","G82R2","G81R2","G81R3","G81R4","G81R5","G82","G82R1")
         passed=0
         for rev in revisions:
-            g=83 if rev=="G83" else 82 if rev.startswith("G82") else 81
+            g=84 if rev=="G84" else 83 if rev=="G83" else 82 if rev.startswith("G82") else 81
             data=series(g,HistoricalComparison.cases,HistoricalComparison.short)
             data["adapter_revision"]=rev
-            digest=current if rev=="G83" else suffix85.audit.ENGINE82R3 if rev=="G82R3" else suffix85.audit.ENGINE82R2 if rev=="G82R2" else archived if g==82 else suffix85.audit.ENGINE81
+            digest=current if rev=="G84" else suffix85.audit.ENGINE83 if rev=="G83" else suffix85.audit.ENGINE82R3 if rev=="G82R3" else suffix85.audit.ENGINE82R2 if rev=="G82R2" else archived if g==82 else suffix85.audit.ENGINE81
             for run in data["runs"]:
                 run["adapter_revision"]=rev
                 run["run_info"]["engine"]=digest
-            if rev=="G83" and current in (archived, suffix85.audit.ENGINE82R3):
+            if rev=="G84" and current in (archived, suffix85.audit.ENGINE83, suffix85.audit.ENGINE82R3):
                 # A pre-build checkout must reject a relabelled archive.
                 execute(json.dumps(data),False)
                 continue

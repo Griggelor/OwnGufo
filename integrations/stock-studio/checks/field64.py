@@ -8,8 +8,8 @@ import sys
 # interpreter already points at Adapter/runtime. Never use a log's directory.
 if __name__ == "__main__" and Path(__file__).name == "field64.py":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from field70 import NATIVE_EVENTS, record_native, q8_marker, observe83
-from filter80 import COUNTERS, LAYERS, WIDTH
+from field70 import NATIVE_EVENTS, record_native, q8_marker, observe83, observe84
+from filter80 import COUNTERS, LAYERS, WIDTH, RECOVERY
 from retention80 import Retention
 from metrics79 import HOST81
 from memory_watch import handles81, PAL_LABELS81
@@ -63,7 +63,8 @@ def model_need(fields):
 def _filter_record(fields, native, issues):
     """Validate a standalone marker, without joining passes across log sessions."""
     values = {}
-    for key in ("rows", "enabled", *COUNTERS):
+    recovery = RECOVERY if any(key in fields for key in RECOVERY) else ()
+    for key in ("rows", "enabled", *COUNTERS, *recovery):
         raw = fields.get(key, "")
         if not re.fullmatch(r"0|[1-9][0-9]{0,8}", raw):
             issues.add("filter80_marker")
@@ -81,6 +82,12 @@ def _filter_record(fields, native, issues):
             or (mode and (checks > LAYERS or sent > checks * chunks))):
         issues.add("filter80_marker")
         return
+    if recovery:
+        reads, selective, retained = (values[k] for k in recovery)
+        if not (selective <= reads <= min(4, overflow)
+                and selective <= retained <= (WIDTH - 1) * selective):
+            issues.add("filter80_marker")
+            return
     bucket = native.setdefault("filter80", {}).setdefault("grouped" if mode else "single", {})
     for key, value in dict(values, passes=1, saved_checks=sent-checks).items():
         bucket[key] = bucket.get(key, 0) + value
@@ -287,6 +294,7 @@ def _record82(event, fields, report):
 def summarize(lines):
     native82 = {}
     native83 = {}
+    native84, studio84 = {}, {}
     placements, chats, errors, stats = [], [], {}, []
     model_needs = []
     native, issues = {}, set()
@@ -310,7 +318,7 @@ def summarize(lines):
     extrema = [("min_" if i < 2 else "max_") + k for i,k in enumerate(memory_fields)]
     phases = ("load","ready","prepare","chat","idle","direct")
     for line in lines:
-        if line.startswith(("G81 engine=", "G82 engine=", "G83 engine=")):
+        if line.startswith(("G81 engine=", "G82 engine=", "G83 engine=", "G84 engine=")):
             revisions.add(int(line[1:3]))
         if "streaming routed experts" in line:
             placement_evidence.add("stream")
@@ -330,6 +338,18 @@ def summarize(lines):
                 for k,v in pairs):
             ambiguous82 = True
         observe83(pairs, native83)
+        observe84(pairs, native84)
+        if any(key == "event" and name in ("studio_probe84", "studio_token84", "media_skip84")
+               for key, name in pairs):
+            marker = " ".join(k+"="+v for k, v in pairs)
+            match = re.fullmatch("event=(?:studio_probe84 source=(native|cached)|"
+                                 "studio_token84 kind=(control|add_special|other) result=(200|400|other)|"
+                                 "media_skip84 reason=(missing|coverage|limit|unsafe|placement))", marker)
+            label = "invalid"
+            if match:
+                label = ("probe_" + match[1] if match[1] else "media_" + match[4]
+                         if match[4] else "token_" + match[2] + "_" + match[3])
+            studio84[label] = studio84.get(label, 0) + 1
         for marker in sorted({v for k, v in pairs if k == "event" and v in NATIVE82}):
             if len(f) != len(pairs) or not _record82(marker, f, native82):
                 invalid = native82.setdefault("invalid", {})
@@ -414,7 +434,7 @@ def summarize(lines):
                         issues.add("verify_cost_marker")
                         continue
                     if present:
-                        native["generation"] = 83 if revisions == {83} else 82 if revisions == {82} else 81
+                        native["generation"] = 84 if revisions == {84} else 83 if revisions == {83} else 82 if revisions == {82} else 81
                 record_native(event, f, {}, native, issues)
         elif event in ("adapter_incomplete", "adapter_drain_timeout"):
             transport_errors += 1
@@ -694,6 +714,10 @@ def summarize(lines):
                   memory_plans=plans, chat_options=options,
                   actual_placement=next(iter(placement_evidence)) if len(placement_evidence) == 1 else "unknown",
                   queue_budgets=queue_budgets, queue_policies=queue_policies, engine_contracts=engine_contracts)
+    if studio84:
+        result["studio84"] = dict(scope="log", **studio84)
+    if native84:
+        result["native84"] = dict(scope="log", **native84)
     if native83:
         result["native83"] = dict(scope="log", **native83)
     if native82:
@@ -721,7 +745,7 @@ def summarize(lines):
         for row in native.get("draft_sources", {}).values():
             row["acceptance_pct"] = round(100 * row["accepted"] / row["proposed"], 2)
             row["mean_round_us"] = round(row["us"] / row["rounds"], 2)
-        if not issues and native.get("generation") in (81, 82, 83) and native.get("verify_costs"):
+        if not issues and native.get("generation") in (81, 82, 83, 84) and native.get("verify_costs"):
             # Scope is the observed lines of this whole file, not a paired
             # request. Never infer a matched HTTP response from log order.
             groups = native["verify_costs"]
@@ -743,6 +767,10 @@ def summarize(lines):
     result["high_route_wait_full_cache"] = (
         small["route_ms"] >= 10 and small["min_hit_pct"] == 100
         if small else None)
+    from budget67 import vram_checkpoint84
+    estimate = vram_checkpoint84(result)
+    if estimate is not None:
+        result["vram_checkpoint84"] = estimate
     return result
 
 

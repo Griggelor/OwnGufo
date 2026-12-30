@@ -35,6 +35,7 @@ def _eligible(payload):
 
 class WireInfo:
     """Per request. Publish only after all borrowed ranges are validated."""
+    skip84 = None
     active = False
     escaped = True
     simd84 = False
@@ -284,50 +285,75 @@ def read_media(raw, unique, finite_number, *, literals=None, wire=None):
     wire path only, validated message images can remain views until send.
     None requests ordinary decoding. No cache survives this call.
     """
+    if wire is not None:
+        wire.skip84 = None if type(raw) is bytes else "unsafe"
     if type(raw) is not bytes:
         wire = None
-    # In the middle range a group of 128–256 KiB images can dominate the
-    # body. Bound the total search and keep at least half the body borrowed.
-    # This implies >= 1.25 MiB borrowed on the extended path. Leave small
-    # bodies, large uploads and public (string) translation unchanged.
+
+    def skip(reason):
+        if wire is not None:
+            wire.skip84 = reason
+        return None
+
     medium = wire is not None and (5 << 19) <= len(raw) <= (4 << 20)
     side = len(raw)//2 if medium else _SIDE
     minimum = (2 if medium else 4) * _CHUNK
     if (len(raw) < _SIDE or raw.find(b';', 0, side + 80) < 0
             or raw.find(b'"data:image/', 0, side + 16) < 0
             or raw.find(b'url"', 0, side) < 0):
-        return None
-    parts, spans = [], {}
-    view = memoryview(raw)
-    offset = pos = covered = seen = 0
+        return skip("missing")
+    # Keep offsets only until the group qualifies. Small candidates expand
+    # the search window but cannot displace any previously eligible ranges.
+    ranges = []
+    pos = covered = seen = extra = 0
     while match := _URL.search(raw, pos, covered + side + 80):
-        # A suffix of a longer escaped object key is not a literal URL key.
         if match.start() and raw[match.start() - 1] == 92:
-            return None
+            return skip("unsafe")
         seen += 1
         a = match.start(1)
-        if seen > 64 or a - covered > side:
-            return None
+        if seen > 64:
+            return skip("limit")
+        if a - covered > side:
+            return skip("coverage")
         b = raw.find(b'"', match.end())
         if b < 0:
-            return None
+            return skip("unsafe")
         pos = b + 1
         if b - a < minimum:
-            continue
-        if len(spans) >= 32 or not _span84(raw, a, b, wire):
-            return None
+            if not medium or b - a < _CHUNK:
+                continue
+            extra += b - a
+        ranges.append((a, b))
+        covered += b - a
+    if not seen:
+        return skip("missing")
+    if extra and len(raw) - (covered - extra) <= side:
+        # Legacy range set already sufficient. In particular a small URL in
+        # a tool, or a small escaped value, must not disable segmentation.
+        ranges = [(a, b) for a, b in ranges if b - a >= minimum]
+        covered -= extra
+    if len(ranges) > 32:
+        return skip("limit")
+    if (not ranges or len(raw) - covered > min(side, len(raw)//2)
+            or covered < minimum * len(ranges)):
+        return skip("coverage")
+
+    parts, spans = [], {}
+    view = memoryview(raw)
+    offset = 0
+    for a, b in ranges:
+        if not _span84(raw, a, b, wire):
+            return skip("unsafe")
         # A literal NUL is invalid JSON. Its only valid spelling is \u0000.
         # Exclude it from every original fragment before inserting any marker.
         if raw.find(b'\\u0000', offset, a) >= 0:
-            return None
+            return skip("unsafe")
         slot = str(len(spans))
         spans['\0' + slot] = view[a:b]
         parts.extend((view[offset:a], b'\\u0000' + slot.encode("ascii")))
-        covered += b - a
         offset = b
-    if (not spans or len(raw) - covered > min(side, len(raw)//2)
-            or raw.find(b'\\u0000', offset) >= 0):
-        return None
+    if raw.find(b'\\u0000', offset) >= 0:
+        return skip("unsafe")
     parts.append(view[offset:])
     images = len(spans)
     validated, placements = {}, []
@@ -372,6 +398,7 @@ def read_media(raw, unique, finite_number, *, literals=None, wire=None):
         if wire.history86 and medium and len(raw) - covered >= 8 * _CHUNK:
             wire.history86 = "structural"
     if wire and not (opaque or wire.history86):
+        wire.skip84 = "placement"
         # The input is already validated. Restore at most 32 strings in
         # place. Re-parsing would retain two copies of a long text history.
         for obj, key, span in placements:

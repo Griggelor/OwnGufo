@@ -1,12 +1,12 @@
 """Isolated optional gfx1151 check. Never load a model or change the serving binaries."""
 import argparse
-import json
 import os
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import re
 import secrets
 import shutil
+import stat
 import statistics
 import subprocess
 import sys
@@ -84,9 +84,55 @@ def capacity(gpu_bytes=1 << 30):
     require(min(ram, commit) >= budget67.HOST_RESERVE + (1 << 30), "host_low")
 
 
+def _io_reason(phase, exc):
+    if isinstance(exc, FileNotFoundError):
+        return phase + "_missing"
+    if isinstance(exc, PermissionError):
+        return phase + "_denied"
+    return phase + "_io"
+
+
+@contextmanager
+def _input_step(step):
+    """Report only adapter-owned step names, never paths or OS exception text."""
+    try:
+        yield
+    except Stop:
+        raise
+    except hip79.Invalid as exc:
+        # Keep an explicit allowlist even though hip79 currently uses fixed codes.
+        code = str(exc)
+        if code not in ("duplicate_field", "generation", "binding", "incomplete_package",
+                        "package_path", "digest", "engine_identity"):
+            code = "invalid"
+        raise Stop(step + "_" + code) from None
+    except OSError as exc:
+        raise Stop(_io_reason(step, exc)) from None
+    except KeyError:
+        raise Stop(step + "_field_missing") from None
+    except (ValueError, TypeError, RecursionError):
+        raise Stop(step + "_invalid") from None
+
+
+def _copy_input(root, name, dest, digest, label):
+    with _input_step(label):
+        path = root / name
+        for item in (path.parent, path):
+            entry = item.lstat()
+            require(not stat.S_ISLNK(entry.st_mode) and not
+                    getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+                    label + "_link")
+        require(stat.S_ISREG(entry.st_mode) and 0 < entry.st_size <= 128 << 20, label + "_size")
+        with path.open("rb") as src, _input_step(label + "_copy"):
+            with dest.open("xb") as dst:
+                shutil.copyfileobj(src, dst)
+            require(hip79._digest(dest) == digest, label + "_binding")
+
+
 def stage(root, target, trial=None):
-    files = hip79._manifest(root)
-    info = json.loads((root / "manifest.json").read_bytes(), object_pairs_hook=hip79._unique)
+    with _input_step("manifest"):
+        info = hip79._manifest(root, include_info=True)
+        files = info["sha256"]
     if trial is None:
         program, source, digest, key = PROGRAM, SOURCE, EXE_SHA, "lab82"
         source_key = "lab82_source"
@@ -112,17 +158,20 @@ def stage(root, target, trial=None):
         key = trial + "83"
         program, source, digest = f"lab83/{key}.exe", labcheck83.SOURCE, labcheck83.PINS[trial]
         source_key = "lab83_source"
-    require(info[source_key] == source and info[key+"_exe_sha256"] == digest, "version")
-    expected = {program:digest, hip79.DEFAULT:info["hip_runtime_sha256"]}
-    expected.update({"gufo/"+lib:files["gufo/"+lib] for lib in LIBS})
-    for name, value in expected.items():
-        path = root / name
-        require(not path.is_symlink() and 0 < path.stat().st_size <= 128 << 20, "input")
-        dest = target / path.name
-        with path.open("rb") as src, dest.open("xb") as dst:
-            shutil.copyfileobj(src,dst)
-        require(hip79._digest(dest) == files[name] == value, "binding")
-    require(files[hip79.DEFAULT] == (root / hip79.PIN).read_text("ascii").strip(), "hip_pin")
+    require(info.get(source_key) == source and info.get(key+"_exe_sha256") == digest, "program_version")
+    require(program in files, "program_unlisted")
+    require(files[program] == digest, "program_binding")
+    require(files[hip79.DEFAULT] == info.get("hip_runtime_sha256"), "hip_binding")
+    with _input_step("hip_pin"):
+        require(files[hip79.DEFAULT] == (root / hip79.PIN).read_text("ascii").strip(), "hip_pin")
+    _copy_input(root, program, target / Path(program).name, digest, "program")
+    _copy_input(root, hip79.DEFAULT, target / hip79.DLL, files[hip79.DEFAULT], "hip")
+    # Keep the exact package names even on a case-insensitive filesystem.
+    for lib in LIBS:
+        label = Path(lib).stem
+        name = "gufo/" + lib
+        require(name in files, label + "_unlisted")
+        _copy_input(root, name, target / lib, files[name], label)
     return dict(exe=files[program], hip=files[hip79.DEFAULT], source=source)
 
 
@@ -264,34 +313,52 @@ def main():
     if trial:
         report["trial"] = trial
     path = None
+    phase = "report"
     try:
         require(os.name=="nt", "windows_required")
         if not check:
             prefix = "OwnGufo" if trial in ("paths", "vram", "qwen") else "Nano"
-            reserved = ROOT/"Adapter"/(time.strftime(f"{prefix}-G83-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
+            reserved = ROOT/"Adapter"/(time.strftime(f"{prefix}-G84-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
             reserved.touch(exist_ok=False)
             path = reserved
             pairs72.replace_report(path, report)
             print("Bericht", path.name,flush=True)
+        phase = "temp_create"
         with tempfile.TemporaryDirectory(prefix="OwnGufo Operator ") as tmp:
             folder = Path(tmp)
+            phase = "stage"
             report["inputs"] = stage(ROOT, folder, trial)
+            phase = "execute"
             report["operator"] = execute(folder, check, trial)
+            phase = "temp_cleanup"
         if trial == "paths" and not check and not report["operator"]["roundtrip_verified"]:
             report["verdict"] = "denied"
         else:
             report["verdict"] = "pass"
     except Stop as exc:
         report.update(verdict="fail",reason=str(exc))
-    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError, KeyboardInterrupt):
-        report.update(verdict="fail",reason="installation_or_process")
+    except OSError as exc:
+        report.update(verdict="fail", reason=_io_reason(phase, exc))
+    except KeyboardInterrupt:
+        report.update(verdict="fail", reason=phase + "_cancelled")
+    except (KeyError, TypeError, ValueError, subprocess.SubprocessError):
+        report.update(verdict="fail", reason=phase + "_failed")
     if path:
-        pairs72.replace_report(path, report)
+        try:
+            pairs72.replace_report(path, report)
+        except OSError as exc:
+            print("Abbruch", _io_reason("report_write", exc), report.get("reason", ""))
+            return 2
     if report["verdict"] == "denied":
         print("Gather und Staging bestanden. Kein Transfernachweis:", report["operator"]["registration"])
         return 3
     if report["verdict"]!="pass":
         print("Abbruch",report["reason"])
+        if phase == "temp_create" or "_copy_" in report["reason"]:
+            print("Schreibrechte und freien Speicher im Windows-Temp-Ordner pruefen.")
+        elif phase == "stage":
+            print("Vollstaendiges Paket frisch entpacken. manifest.json, Adapter, gufo und "
+                  f"lab{number} im selben Hauptordner belassen. Keine DLLs einzeln ersetzen.")
         return 2
     print((label.upper()+" READY" if trial else "PREFILL82 READY") if check else "Operator bestanden. Modellleistung weiterhin separat messen.")
     return 0

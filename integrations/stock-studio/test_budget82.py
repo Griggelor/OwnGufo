@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from adapter_config import NATIVE81, NATIVE82, NATIVE83
+from adapter_config import NATIVE81, NATIVE82, NATIVE83, NATIVE84
 import budget67 as b
 import test_g66
 
@@ -38,7 +38,7 @@ class Policy(unittest.TestCase):
         args, env, cmd = self.case.started[-1]
         self.assertEqual(env["OWNGUFO_STRICT_VRAM"], "1")
         self.assertNotIn("owngufo_nano_cache82", env)
-        if label in (NATIVE82, NATIVE83):
+        if label in (NATIVE82, NATIVE83, NATIVE84):
             self.assertEqual(env["OWNGUFO_NANO_CACHE82"], str(args.cache_ram_mib))
         else:
             self.assertNotIn("OWNGUFO_NANO_CACHE82", env)
@@ -155,3 +155,7 @@ class Policy(unittest.TestCase):
 
 class Policy83(Policy):
     engine = NATIVE83
+
+
+class Policy84(Policy):
+    engine = NATIVE84

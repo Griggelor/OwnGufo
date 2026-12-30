@@ -46,9 +46,11 @@ class Pair(unittest.TestCase):
                                    (200, good, -1), (400, dict(good, code="other"), -1)):
             h = b.Handler.__new__(b.Handler)
             h.previous, h.can_pair, h.connection, h.server = pair, lambda: True, Mock(), Mock()
+            h.server.probe84 = None
             h.close_connection = True
             with patch.object(b,"request_json",return_value=(status,dict(error=error))), \
                     patch.object(time,"monotonic",side_effect=[pair[2]-1,pair[2]+lag]):
                 self.assertEqual(h.control_probe(PROBE,b"probe")[0],status)
+                self.assertIsNone(h.server.probe84)
                 self.assertTrue(h.close_connection)
                 h.connection.settimeout.assert_not_called()

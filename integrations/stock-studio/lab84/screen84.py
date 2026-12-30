@@ -1,4 +1,4 @@
-"""Read one complete G81R2/R3 field series. No model, no automatic policy edits."""
+"""Read one complete field series from G81R2 through G84. No model, no automatic policy edits."""
 import json
 from pathlib import Path
 import sys
@@ -68,11 +68,19 @@ def screen(data):
         # Compare *every* recorded verification microsecond, not just
         # rejected rounds. Allow one truncation per round plus HTTP rounding.
         upper=sum(d["verify_us"]+d["rounds"] for d in routes.values())
+        # Only rounds with a nonempty proposal and zero accepted drafts.
+        # An intentionally optimistic bound: the first target still has to
+        # run. Do not extrapolate it to a different token sequence or model.
+        denied=sum(d["rejected_all_verify_us"] for d in routes.values())
+        denied_bound=denied+sum(d["rounds"] for d in routes.values())
         targets={}
         for rate in (100,130):
             gap=max(0,row["decode_ms"]*1000-row["generated_tokens"]*1_000_000/rate)
-            targets[str(rate)]=dict(gap_us=round(gap,3),exceeds_verification_only=gap>upper+.501)
+            targets[str(rate)]=dict(gap_us=round(gap,3),exceeds_verification_only=gap>upper+.501,
+                                    exceeds_zero_accept_verify_only=gap>denied_bound+.501,
+                                    gap_after_zero_accept_verify_us_min=round(max(0, gap-denied_bound-.501),3))
         result[stage]=dict(prefill=prefill(row),routes=routes,verification_upper_us=upper,
+                           zero_accept_verify_us=denied,
                            targets=targets,eligible_fixed_prefix_cuts=widths[stage])
     return result
 
