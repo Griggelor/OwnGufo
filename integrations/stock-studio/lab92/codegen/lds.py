@@ -32,7 +32,7 @@ STAGE = """  // One owner per group of 8 bytes. 3 planes make neighboring
 """
 
 
-def variant(text):
+def variant(text, rolled=False):
     if hashlib.sha256(text.encode()).hexdigest() != PIN:
         raise ValueError("unexpected G83 input")
     start = text.index("  int input[T][S][2];", text.index("// G83:"))
@@ -45,11 +45,33 @@ def variant(text):
         if result.count(before) != 1:
             raise ValueError("drift " + before)
         result = result.replace(before, after)
+    if rolled:
+        # Keep a single set of accumulators live and issue the next
+        # row's reads only after the last token has consumed this row.
+        begin = result.index("    float sums[R][T]")
+        dot = result.index("#pragma unroll\n      for (int s", begin)
+        fetch = result.index("    if (row + step", dot)
+        end_row = result.index("  }\n}", fetch)
+        result = (result[:begin] + """#pragma unroll 1
+    for (int t = 0; t < T; ++t) {
+      float sums[R] = {};
+""" + result[dot:fetch].replace("sums[r][t]", "sums[r]") + """
+      if (t + 1 == T && row + step < rows)
+        load(row + step);
+#pragma unroll
+      for (int r = 0; r < R; ++r) {
+        const float reduced = warp_reduce_sum<32>(sums[r]);
+        if (lane == 0)
+          y[t * rows + row + r] = reduced;
+      }
+    }
+""" + result[end_row:])
     return text[:start] + STAGE + result + text[end+len(tail):]
 
 
-def host(root):
-    code = variant((root/SOURCE).read_text())
+def host(root, rolled):
+    print("LDS rolled", rolled)
+    code = variant((root/SOURCE).read_text(), rolled)
     start = code.index("template<int K, int T>\n__launch_bounds__(256) static", code.index("// G83:"))
     kernel = code[start:code.index("template<int K, int T = 1>", start)]
     dispatch = runpy.run_path(str(HERE.parents[1]/"native83/qwen.py"))["DISPATCH"]
@@ -86,4 +108,5 @@ def host(root):
 
 
 if __name__ == "__main__":
-    host(Path(sys.argv[1]))
+    for rolled in (True, False):
+        host(Path(sys.argv[1]), rolled)

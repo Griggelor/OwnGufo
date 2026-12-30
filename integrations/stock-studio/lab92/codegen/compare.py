@@ -82,7 +82,9 @@ compare("G83")
 original = qwen.read_bytes()
 try:
     stage = runpy.run_path(str(Path(__file__).with_name("lds.py")))["variant"]
-    qwen.write_text(stage(qwen.read_text(encoding="utf-8")), encoding="utf-8")
-    compare("G83-LDS", [qwen])
+    base = qwen.read_text(encoding="utf-8")
+    for rolled, label in ((False, "G83-LDS"), (True, "G83-Rolled")):
+        qwen.write_text(stage(base, rolled), encoding="utf-8")
+        compare(label, [qwen])
 finally:
     qwen.write_bytes(original)
