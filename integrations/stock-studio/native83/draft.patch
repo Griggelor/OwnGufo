@@ -1,0 +1,514 @@
+--- a/hip/nemochonk_mega_batch.hip
++++ b/hip/nemochonk_mega_batch.hip
+@@ -9,0 +10 @@
++#include "src/models/nemochonk_nano/hip/nemochonk_sign_keep.hpp"
+@@ -353 +354 @@
+-constexpr int kSThreads = 1024;
++constexpr int kSThreads = kSignChunk / 2;
+@@ -384,2 +385,3 @@
+-    const std::int32_t* __restrict__ dims, int n, const float* __restrict__ x,
+-    int ldx, int rows, int k, std::int32_t* __restrict__ ids, int ld_ids) {
++    const std::int32_t* __restrict__ dims, const float* __restrict__ spread,
++    int n, const float* __restrict__ x, int ldx, int rows, int k,
++    std::int32_t* __restrict__ ids, int ld_ids) {
+@@ -392,0 +395 @@
++  __shared__ float s_sums[2][kSignChunk / 64];
+@@ -409,2 +412,20 @@
+-    for (int w0 = 0; w0 < kSWords; w0 += kSlice) {
+-      const int nw = min(kSlice, kSWords - w0);
++    float scale0 = 0.0f, scale1 = 0.0f;
++    bool keep0[kR], keep1[kR], any0 = false, any1 = false;
++    for (int w0 = 0, nw; w0 < kSWords; w0 += nw) {
++      // The lead's words, then the rest's.
++      const bool lead = w0 < kSignLeadWords;
++      nw = min(kSlice, (lead ? kSignLeadWords : kSWords) - w0);
++      if (w0 == kSignLeadWords) {
++        scale0 = valid0 ? scale[r0] : 0.0f;
++        scale1 = valid1 ? scale[r1] : 0.0f;
++#pragma unroll
++        for (int r = 0; r < kR; ++r) {
++          const float a = scale0 * acc0[r], b = scale1 * acc1[r];
++          __syncthreads();  // the previous row's readers
++          const float least = SignThreshold(a, b, s_sums);
++          keep0[r] = valid0 && a >= least;
++          keep1[r] = valid1 && b >= least;
++          any0 = any0 || keep0[r];
++          any1 = any1 || keep1[r];
++        }
++      }
+@@ -420,6 +441,3 @@
+-        const int4 c = reinterpret_cast<const int4*>(dims)[w0 * 8 + g];
+-        float t = (v & 1) ? xp[c.x] : -xp[c.x];
+-        t += (v & 2) ? xp[c.y] : -xp[c.y];
+-        t += (v & 4) ? xp[c.z] : -xp[c.z];
+-        t += (v & 8) ? xp[c.w] : -xp[c.w];
+-        lut[e] = t;
++        lut[e] = SignEntry(
++            xp, reinterpret_cast<const int4*>(dims)[w0 * 8 + g],
++            reinterpret_cast<const float4*>(spread)[w0 * 8 + g], v);
+@@ -427,0 +446,20 @@
++      if (!lead) {
++        const auto rest = [&](int slot, float (&acc)[kR]) {
++          const std::uint32_t* p =
++              bits + static_cast<std::size_t>(kSignLeadWords) * n +
++              static_cast<std::size_t>(slot) * kSignRestWords + w0 -
++              kSignLeadWords;
++          for (int w = 0; w < nw; ++w) {
++            const std::uint32_t word = p[w];
++#pragma unroll
++            for (int j = 0; j < 8; ++j)
++              SignLookup<kR>(lut, plane,
++                             w * 128 + j * 16 + ((word >> (4 * j)) & 15u), acc);
++          }
++        };
++        if (any0)
++          rest(r0, acc0);
++        if (any1)
++          rest(r1, acc1);
++        continue;
++      }
+@@ -449,2 +487,2 @@
+-      v0[r] = valid0 ? scale[r0] * acc0[r] : -INFINITY;
+-      v1[r] = valid1 ? scale[r1] * acc1[r] : -INFINITY;
++      v0[r] = keep0[r] ? scale0 * acc0[r] : -INFINITY;
++      v1[r] = keep1[r] ? scale1 * acc1[r] : -INFINITY;
+@@ -497 +535 @@
+-              pick;
++              SignRow(pick, n);
+@@ -532 +570 @@
+-        w.bits, w.scale, w.dims, w.n, x, ldx, lanes, k, ids, ld_ids);
++        w.bits, w.scale, w.dims, w.spread, w.n, x, ldx, lanes, k, ids, ld_ids);
+--- a/hip/nemochonk_draft_head.hip
++++ b/hip/nemochonk_draft_head.hip
+@@ -9,0 +10,2 @@
++#include "src/models/nemochonk_nano/hip/nemochonk_sign_keep.hpp"
++
+@@ -26 +28 @@
+-    int k, int ldq, float* __restrict__ energy) {
++    int k, int ldq, float* __restrict__ energy, float* __restrict__ sum) {
+@@ -30 +32 @@
+-  float e = 0.0f;
++  float e = 0.0f, m = 0.0f;
+@@ -35,0 +38 @@
++    m += v;
+@@ -38,3 +41,5 @@
+-}
+-
+-/// One wave per row: lane l takes the row's words l, l + 32, ...
++  if (sum != nullptr)
++    sum[i] = m;
++}
++
++/// One wave per slot: lane l takes the row's words l, l + 32, ...
+@@ -44 +49,2 @@
+-    std::uint32_t* __restrict__ bits, float* __restrict__ scale) {
++    const float* __restrict__ spread, std::uint32_t* __restrict__ bits,
++    float* __restrict__ scale) {
+@@ -46,2 +52,2 @@
+-  const int row = blockIdx.x * (blockDim.x / kWave) + threadIdx.x / kWave;
+-  if (row >= n)
++  const int slot = blockIdx.x * (blockDim.x / kWave) + threadIdx.x / kWave;
++  if (slot >= n)
+@@ -48,0 +55 @@
++  const int row = SignRow(slot, n);
+@@ -59,3 +66,7 @@
+-      a += fabsf(v);
+-    }
+-    bits[static_cast<std::size_t>(w) * n + row] = word;
++      a += fabsf(v) / spread[w * 32 + i];
++    }
++    const auto rest = static_cast<std::size_t>(kSignLeadWords) * n;
++    bits[w < kSignLeadWords
++             ? static_cast<std::size_t>(w) * n + slot
++             : rest + static_cast<std::size_t>(slot) * kSignRestWords + w -
++                   kSignLeadWords] = word;
+@@ -66,4 +77,4 @@
+-    scale[row] = sum / static_cast<float>(kSignDims);
+-}
+-
+-constexpr int kSignThreads = 1024;
++    scale[slot] = sum / static_cast<float>(kSignDims);
++}
++
++constexpr int kSignThreads = kSignChunk / 2;
+@@ -75 +86,2 @@
+-/// in group order, kept in registers.
++/// in group order, kept in registers: the lead's groups of every row, the
++/// rest's of the rows SignThreshold keeps.
+@@ -77,3 +89,2 @@
+-/// 8-byte load a word (else rows t and t + 1024). The picks are the same:
+-/// each round takes the chunk's largest (value, lowest row) wherever its
+-/// rows sit.
++/// 8-byte load a word (else rows t and t + 1024). The picks are the same: the
++/// chunk's largest by (value, lowest row), wherever its rows sit.
+@@ -83,2 +94,2 @@
+-    const std::int32_t* __restrict__ dims, int n, const float* __restrict__ x,
+-    int k, std::int32_t* __restrict__ ids) {
++    const std::int32_t* __restrict__ dims, const float* __restrict__ spread,
++    int n, const float* __restrict__ x, int k, std::int32_t* __restrict__ ids) {
+@@ -86,3 +97,7 @@
+-  __shared__ float s_v[kSignThreads / kWave];
+-  __shared__ int s_i[kSignThreads / kWave];
+-  __shared__ int s_pick;
++  // Each wave's best kept rows in order (see below).
++  constexpr int kListed = 4;
++  __shared__ float s_v[kListed][kWave];
++  __shared__ int s_i[kListed][kWave];
++  __shared__ int s_used[kWave];
++  __shared__ int s_taken;
++  __shared__ float s_sums[2][kSignChunk / 64];
+@@ -92,5 +107 @@
+-    float t = (v & 1) ? x[c.x] : -x[c.x];
+-    t += (v & 2) ? x[c.y] : -x[c.y];
+-    t += (v & 4) ? x[c.z] : -x[c.z];
+-    t += (v & 8) ? x[c.w] : -x[c.w];
+-    lut[e] = t;
++    lut[e] = SignEntry(x, c, reinterpret_cast<const float4*>(spread)[g], v);
+@@ -111 +122 @@
+-    for (int w = 0; w < kSignGroups / 8; ++w) {
++    for (int w = 0; w < kSignLeadWords; ++w) {
+@@ -132,2 +143,31 @@
+-    float v0 = valid0 ? scale[r0] * acc0 : -INFINITY;
+-    float v1 = valid1 ? scale[r1] * acc1 : -INFINITY;
++    const float scale0 = valid0 ? scale[r0] : 0.0f;
++    const float scale1 = valid1 ? scale[r1] : 0.0f;
++    float v0 = scale0 * acc0, v1 = scale1 * acc1;
++    const float least = SignThreshold(v0, v1, s_sums);
++    const bool keep0 = valid0 && v0 >= least, keep1 = valid1 && v1 >= least;
++    // The thread's kept row, then its second one where both are.
++#pragma unroll 1
++    for (int pass = 0; pass < 2; ++pass) {
++      if (!(pass == 0 ? keep0 || keep1 : keep0 && keep1))
++        break;
++      const bool first = pass == 0 && keep0;
++      const uint4* p = reinterpret_cast<const uint4*>(
++          bits + static_cast<std::size_t>(kSignLeadWords) * n +
++          static_cast<std::size_t>(first ? r0 : r1) * kSignRestWords);
++      uint4 q[kSignRestWords / 4];
++#pragma unroll
++      for (int i = 0; i < kSignRestWords / 4; ++i)
++        q[i] = p[i];
++      const float* l = lut + kSignLeadWords * 8 * 16;
++      float acc = first ? acc0 : acc1;
++#pragma unroll
++      for (int i = 0; i < kSignRestWords / 4; ++i) {
++        const std::uint32_t word[4] = {q[i].x, q[i].y, q[i].z, q[i].w};
++#pragma unroll
++        for (int j = 0; j < 32; ++j)
++          acc += l[(i * 32 + j) * 16 + ((word[j / 8] >> (4 * (j % 8))) & 15u)];
++      }
++      (first ? acc0 : acc1) = acc;
++    }
++    v0 = keep0 ? scale0 * acc0 : -INFINITY;
++    v1 = keep1 ? scale1 * acc1 : -INFINITY;
+@@ -138,7 +178,5 @@
+-    for (int r = 0; r < k; ++r) {
+-      float bv = v0;
+-      int bi = r0;
+-      if (v1 > bv || (v1 == bv && r1 < bi)) {
+-        bv = v1;
+-        bi = r1;
+-      }
++    // Every wave lists its best kListed rows, then wave 0 merges the lists: k
++    // times the largest head by (value, lowest row). Two barriers in all, not
++    // two a pick. When a list runs dry before that (rare), its rest may hold
++    // the next pick: the waves take back what was not picked and list again.
++    const auto best = [](float& v, int& i) __attribute__((always_inline)) {
+@@ -147,5 +185,5 @@
+-        const float ov = __shfl_xor(bv, off, kWave);
+-        const int oi = __shfl_xor(bi, off, kWave);
+-        if (ov > bv || (ov == bv && oi < bi)) {
+-          bv = ov;
+-          bi = oi;
++        const float ov = __shfl_xor(v, off, kWave);
++        const int oi = __shfl_xor(i, off, kWave);
++        if (ov > v || (ov == v && oi < i)) {
++          v = ov;
++          i = oi;
+@@ -154,3 +192,19 @@
+-      if (lane == 0) {
+-        s_v[wave] = bv;
+-        s_i[wave] = bi;
++    };
++    for (int taken = 0;;) {
++#pragma unroll 1
++      for (int j = 0; j < kListed; ++j) {
++        float bv = v0;
++        int bi = r0;
++        if (v1 > bv) {
++          bv = v1;
++          bi = r1;
++        }
++        best(bv, bi);
++        if (lane == 0) {
++          s_v[j][wave] = bv;
++          s_i[j][wave] = bi;
++        }
++        if (r0 == bi)
++          v0 = -INFINITY;
++        if (r1 == bi)
++          v1 = -INFINITY;
+@@ -159,10 +213,13 @@
+-      if (wave == 0) {
+-        bv = s_v[lane];
+-        bi = s_i[lane];
+-#pragma unroll
+-        for (int off = kWave / 2; off > 0; off /= 2) {
+-          const float ov = __shfl_xor(bv, off, kWave);
+-          const int oi = __shfl_xor(bi, off, kWave);
+-          if (ov > bv || (ov == bv && oi < bi)) {
+-            bv = ov;
+-            bi = oi;
++      if (wave == 0) {  // lane w holds the head of wave w's list
++        int used = 0;
++        float hv = s_v[0][lane];
++        int hi = s_i[0][lane];
++        for (bool dry = false; taken < k && !dry; ++taken) {
++          float bv = hv;
++          int bi = hi;
++          best(bv, bi);
++          if (lane == 0)
++            ids[chunk * k + taken] = SignRow(bi < n ? bi : base, n);
++          if (hi == bi && ++used < kListed) {
++            hv = s_v[used][lane];
++            hi = s_i[used][lane];
+@@ -169,0 +227 @@
++          dry = __ballot(used == kListed) != 0;
+@@ -171,5 +229,3 @@
+-        if (lane == 0) {
+-          const int pick = bi < n ? bi : base;
+-          ids[chunk * k + r] = pick;
+-          s_pick = pick;
+-        }
++        s_used[lane] = used;
++        if (lane == 0)
++          s_taken = taken;
+@@ -178,5 +234,12 @@
+-      const int pick = s_pick;
+-      if (r0 == pick)
+-        v0 = -INFINITY;
+-      if (r1 == pick)
+-        v1 = -INFINITY;
++      taken = s_taken;
++      if (taken >= k)
++        break;
++      for (int j = s_used[wave]; j < kListed; ++j) {
++        const float v = s_v[j][wave];
++        const int i = s_i[j][wave];
++        if (v > -INFINITY && i == r0)
++          v0 = v;
++        if (v > -INFINITY && i == r1)
++          v1 = v;
++      }
++      __syncthreads();
+@@ -306 +369,2 @@
+-void ColumnEnergy(hipStream_t s, const Q8Matrix& src, float* energy) {
++void ColumnEnergy(hipStream_t s, const Q8Matrix& src, float* energy,
++                  float* sum) {
+@@ -308 +372 @@
+-      src.qs, src.d, src.n, src.k, src.ldq, energy);
++      src.qs, src.d, src.n, src.k, src.ldq, energy, sum);
+@@ -312,2 +376,2 @@
+-                     const std::int32_t* dims, std::uint32_t* bits,
+-                     float* scale) {
++                     const std::int32_t* dims, const float* spread,
++                     std::uint32_t* bits, float* scale) {
+@@ -315 +379 @@
+-      src.qs, src.d, src.n, src.k, src.ldq, dims, bits, scale);
++      src.qs, src.d, src.n, src.k, src.ldq, dims, spread, bits, scale);
+@@ -336 +400 @@
+-        w.bits, w.scale, w.dims, w.n, x, k, ids);
++        w.bits, w.scale, w.dims, w.spread, w.n, x, k, ids);
+@@ -339 +403 @@
+-        w.bits, w.scale, w.dims, w.n, x, k, ids);
++        w.bits, w.scale, w.dims, w.spread, w.n, x, k, ids);
+--- a/hip/nemochonk_draft_head.hpp
++++ b/hip/nemochonk_draft_head.hpp
+@@ -18,2 +18,3 @@
+-/// the most energy. Half of them rank the head's argmax in the shortlist as
+-/// all 3,072 do (99.8% of the inputs at 12 of 2,048 rows, 99.9% at 16).
++/// the most energy. With 16 rows a chunk the shortlist holds the head's argmax
++/// for 99.7% of 1,520 drafts of chat replies (1,280 columns: 98.5%, 1,024:
++/// 97.3%).
+@@ -20,0 +22,8 @@
++/// The strongest of them, which rank every row first. Only rows whose score
++/// from these is kSignKeep standard deviations above their chunk's mean (19%
++/// of them) read the rest: 23 MB a draft instead of 50. The shortlist misses
++/// the head's argmax in 0.4% of 1,400 drafts, all rows read in full in 0.3%.
++inline constexpr int kSignLead = 512;
++inline constexpr float kSignKeep = 0.75f;
++inline constexpr int kSignLeadWords = kSignLead / 32;
++inline constexpr int kSignRestWords = (kSignDims - kSignLead) / 32;
+@@ -22,3 +31,18 @@
+-/// Signs of the kept columns of a Q8 matrix, word-major (bits[w][n]: bit i
+-/// of word w of row r is weight dims[32 w + i] of r, set when it is >= 0),
+-/// and each row's mean absolute kept weight.
++/// Rows of a chunk of SignScoresChunkTop.
++inline constexpr int kSignChunk = 2048;
++
++/// The matrix row in slot `slot` of the sign copy of n rows. A chunk's slots
++/// hold rows a chunk count apart, so the best k of every chunk are close to
++/// the best of all rows. Likely tokens have neighbouring ids: chunks of
++/// consecutive rows lost the argmax of 2.1% of those drafts, not 0.3%.
++__host__ __device__ constexpr int SignRow(int slot, int n) {
++  const int chunks = n / kSignChunk;
++  return n % kSignChunk != 0 ? slot
++                             : slot % kSignChunk * chunks + slot / kSignChunk;
++}
++
++/// Signs of the kept columns of a Q8 matrix (bit i of word w of slot s is
++/// weight dims[32 w + i] of row SignRow(s, n), set when it is >= 0), and each
++/// slot's mean absolute kept weight in units of its columns' spreads. The
++/// lead's words lie word by word, the rest slot by slot: 128 bytes that only a
++/// kept slot reads.
+@@ -26,3 +50,8 @@
+-  const std::uint32_t* bits{nullptr};  // [kSignDims / 32][n]
+-  const float* scale{nullptr};         // [n]
+-  const std::int32_t* dims{nullptr};   // [kSignDims], ascending
++  // [kSignLeadWords][n slots], then [n slots][kSignRestWords]
++  const std::uint32_t* bits{nullptr};
++  const float* scale{nullptr};        // [n slots]
++  const std::int32_t* dims{nullptr};  // [kSignDims], the lead's first
++  // [kSignDims]: the standard deviation of each kept column's weights. A
++  // column whose weights share a sign says little about the rows, however
++  // large they are.
++  const float* spread{nullptr};
+@@ -32,2 +61,4 @@
+-/// The energy of each of `src`'s k columns, over every 16th row.
+-void ColumnEnergy(hipStream_t s, const Q8Matrix& src, float* energy);
++/// The energy of each of `src`'s k columns, over every 16th row, and the sum
++/// of its values there (unless null).
++void ColumnEnergy(hipStream_t s, const Q8Matrix& src, float* energy,
++                  float* sum = nullptr);
+@@ -35 +66,2 @@
+-/// The sign copy of `src`'s columns `dims` into bits and scale.
++/// The sign copy of `src`'s columns `dims` of spreads `spread` into bits and
++/// scale.
+@@ -37,2 +69,2 @@
+-                     const std::int32_t* dims, std::uint32_t* bits,
+-                     float* scale);
++                     const std::int32_t* dims, const float* spread,
++                     std::uint32_t* bits, float* scale);
+@@ -40 +72 @@
+-/// Chunks of SignScoresChunkTop over n rows (2048 each).
++/// Chunks of SignScoresChunkTop over n rows (kSignChunk each).
+@@ -43,3 +75,5 @@
+-/// score[r] = scale[r] * sum_i (bit i of r ? x[dims[i]] : -x[dims[i]]), and
+-/// the `k` best rows of each chunk (larger score, then lower row), best
+-/// first: ids[chunk][k], ChunkCount(n) * k in all. x is one full input row.
++/// score[s] = scale[s] * sum_i (bit i of s ? y[i] : -y[i]) with y[i] =
++/// x[dims[i]] * spread[i], and
++/// the rows of the `k` best kept slots of each chunk (SignThreshold; larger
++/// score, then lower slot), best first: ids[chunk][k], ChunkCount(n) * k in
++/// all. x is one full input row.
+--- a/hip/nemochonk_sign_keep.hpp
++++ b/hip/nemochonk_sign_keep.hpp
+@@ -0,0 +1,54 @@
++// Which rows of the drafts' sign copy read their second part: device code
++// shared by the kernels of one row (nemochonk_draft_head.hip) and of several
++// (nemochonk_mega_batch.hip), which must keep the same ones.
++#pragma once
++
++#include <hip/hip_runtime.h>
++
++#include "src/models/nemochonk_nano/hip/nemochonk_draft_head.hpp"
++
++namespace gufo::models::nemochonk::hipk {
++
++/// Entry v of the table of input group `c`: the sum of its four inputs times
++/// their columns' spreads, those of clear bits subtracted.
++__device__ __forceinline__ float SignEntry(const float* __restrict__ x, int4 c,
++                                           float4 spread, int v) {
++  const float a = x[c.x] * spread.x, b = x[c.y] * spread.y;
++  const float d = x[c.z] * spread.z, e = x[c.w] * spread.w;
++  float t = (v & 1) ? a : -a;
++  t += (v & 2) ? b : -b;
++  t += (v & 4) ? d : -d;
++  t += (v & 8) ? e : -e;
++  return t;
++}
++
++/// The score a slot of the chunk needs to be kept, from the lead's scores v0
++/// and v1 of the thread's two slots (0 for a slot past the matrix). Called by
++/// a whole block of kSignChunk / 2 threads; `sums` is LDS, free again after
++/// the block's next barrier.
++__device__ __forceinline__ float SignThreshold(
++    float v0, float v1, float (&sums)[2][kSignChunk / 64]) {
++  static_assert(kSignChunk / 64 == 32);
++  const int lane = threadIdx.x % 32, wave = threadIdx.x / 32;
++  const auto wave_sum = [](float v) {
++#pragma unroll
++    for (int off = 16; off > 0; off /= 2)
++      v += __shfl_xor(v, off, 32);
++    return v;
++  };
++  const float a = wave_sum(v0 + v1), b = wave_sum(v0 * v0 + v1 * v1);
++  if (lane == 0) {
++    sums[0][wave] = a;
++    sums[1][wave] = b;
++  }
++  __syncthreads();
++  const float mean = wave_sum(sums[0][lane]) / kSignChunk;
++  const float square = wave_sum(sums[1][lane]) / kSignChunk;
++  const float cut = mean + kSignKeep * sqrtf(fmaxf(square - mean * mean, 0.0f));
++  // An outlier may leave fewer survivors than shortlist slots. Retain all
++  // rows if fewer than 16 distinct threads have a candidate. All waves
++  // agree on the result. No synchronization between workgroups.
++  return __syncthreads_count(v0 >= cut || v1 >= cut) >= 16 ? cut : -INFINITY;
++}
++
++}  // namespace gufo::models::nemochonk::hipk
+--- a/nemochonk_engine.hpp
++++ b/nemochonk_engine.hpp
+@@ -904,0 +905 @@
++  float* sign_spread_{};
+--- a/nemochonk_engine.cpp
++++ b/nemochonk_engine.cpp
+@@ -967 +967,2 @@
+-        static_cast<void*>(sign_dims_), static_cast<void*>(sl_ids_),
++        static_cast<void*>(sign_dims_), static_cast<void*>(sign_spread_),
++        static_cast<void*>(sl_ids_),
+@@ -1254,0 +1256,2 @@
++    sign_spread_ = Take<float>(sink, hipk::kSignDims, "sign head");
++    mtp_bytes_ += hipk::kSignDims * sizeof(float);
+@@ -1452,0 +1456,3 @@
++  static_assert(kMaxVerifyRows >= 2);
++  static_assert(Config::kVocab == 262144 && hipk::kSignChunk == 2048);
++  static_assert(kShortlist == 16 * (Config::kVocab / hipk::kSignChunk));
+@@ -1457,2 +1463,3 @@
+-  std::vector<float> energy(C::kEmbd);
+-  hipk::ColumnEnergy(stream_, output_, mtp_hidden_);
++  // Each column's energy and then its sum, over every 16th row.
++  std::vector<float> energy(std::size_t{2} * C::kEmbd);
++  hipk::ColumnEnergy(stream_, output_, mtp_hidden_, mtp_hidden_ + C::kEmbd);
+@@ -1469 +1476,2 @@
+-  std::sort(dims.begin(), dims.end());
++  std::sort(dims.begin(), dims.begin() + hipk::kSignLead);
++  std::sort(dims.begin() + hipk::kSignLead, dims.end());
+@@ -1475,2 +1483,18 @@
+-  hipk::BuildSignMatrix(stream_, output_, sign_dims_, sign_bits_, sign_scale_);
+-  sign_head_ = {sign_bits_, sign_scale_, sign_dims_,
++  std::vector<float> spread;
++  for (const std::int32_t c : dims) {
++    constexpr float kSampled = static_cast<float>(C::kVocab) / 16.0F;
++    const float square = energy[static_cast<std::size_t>(c)] / kSampled;
++    const float mean =
++        energy[static_cast<std::size_t>(c) + C::kEmbd] / kSampled;
++    // Not zero for a constant column.
++    const float var = std::max(square - mean * mean, square / 1024.0F);
++    spread.push_back(var > 0.0F ? std::sqrt(var) : 1.0F);
++  }
++  Check(
++      hipMemcpyAsync(sign_spread_, spread.data(), spread.size() * sizeof(float),
++                     hipMemcpyHostToDevice, stream_),
++      "sign head");
++  Check(hipStreamSynchronize(stream_), "sign head");
++  hipk::BuildSignMatrix(stream_, output_, sign_dims_, sign_spread_, sign_bits_,
++                        sign_scale_);
++  sign_head_ = {sign_bits_, sign_scale_, sign_dims_, sign_spread_,
+@@ -3853,0 +3878,2 @@
++  [[maybe_unused]] static const int first83 =
++      std::fprintf(stderr, "event=nano_draft83 mode=single lead=512 rest=1024\n");
+@@ -4009,0 +4036,2 @@
++  [[maybe_unused]] static const int first83 =
++      std::fprintf(stderr, "event=nano_draft83 mode=batch lead=512 rest=1024\n");

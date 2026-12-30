@@ -1,0 +1,17 @@
+name: OwnGufo G83 native
+on:
+  push:
+    branches: [studio]
+    paths:
+      - '.github/workflows/studio-g83.yml'
+      - '.github/workflows/windows-g83.yml'
+      - 'integrations/stock-studio/native83/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    uses: ./.github/workflows/windows-g83.yml
+    with:
+      part: bundle
