@@ -1,0 +1,17 @@
+name: OwnGufo G86 native
+on:
+  push:
+    branches: [studio]
+    paths:
+      - '.github/workflows/studio-g86.yml'
+      - '.github/workflows/windows-g86.yml'
+      - 'integrations/stock-studio/native86/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    uses: ./.github/workflows/windows-g86.yml
+    with:
+      part: bundle
