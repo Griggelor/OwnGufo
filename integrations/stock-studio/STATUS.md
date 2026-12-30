@@ -2,6 +2,28 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G83 · 30.12.2026 · Windows-Paket geprüft, Radeon-Lauf offen
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52754873276/artifacts/18242844186)** · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/a0b48b1983a25134f6a4b8839adddf9166abbe40/integrations/stock-studio) · [Technik und Feldtest](G83.md) · [Bau](BUILD.md) · [Prüfsummen](PORTABLE.md)
+
+G82R3 bleibt als vollständige Vergleichsversion mit 786 Windows- und 38 Pakettests erhalten. Der isolierte Pfadtest aus e3774fe3 und die früheren Laborprogramme sind bytegleich übernommen. Die neuen Auswahlregeln für Nano und der dichte Qwen4-Kernel sind in der Engine aktiv, wenn ihre Voraussetzungen erfüllt sind. [Qwen92](lab92/hip/README.md) startet nur auf Wunsch. Der Server übernimmt keine Messwerte dieses Tests.
+
+| Prüfebene | Ergebnis |
+|---|---|
+| [Native Windows-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/52740566807/job/163232474841) | Anwendung und Testprogramme gebaut, Anwendungs- und Paketprüfung erfolgreich. Die getrennten CPU- und Rust-Schritte sind im Bundle-Modus übersprungen. 47.499.776 Byte für gufo.exe, alle 54 erwarteten Kennungen und der Name des Qwen4-Kernels vorhanden |
+| [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52754873276/job/163280786616) | 850 von 850 in 206,209 s. Zusätzlich fünf isolierte MCP-Szenarien mit zwei verlorenen Antworten, Neustart und Rücklesen |
+| [Windows-Paket](https://github.com/Griggelor/OwnGufo/actions/runs/52754873276/job/163283179939) | 38 von 38 in 77,796 s. Frisch entpackt mit minimalem Suchpfad, Versionsabweisung, beiden Startern, CLI, Diagnosen, Flash-Sperre und Abbruch der Laborstarter |
+| [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/52754873325/job/163280786048) | 844 bestanden, sechs übersprungen. Lokal dasselbe Ergebnis. Die plattformübergreifenden Tests überschneiden sich mit der Windows-Suite |
+| [Sampling](lab92/sampling/README.md) | 12.000 synthetische Zeilen. Beide Rust-Einstiegspunkte liefern bei 6.715 kompakten Verteilungen mit Strafen und 1.299 ohne Strafen dieselben IDs, dieselbe Reihenfolge und bitgleiche Wahrscheinlichkeiten. Bei 3.986 Fällen wurde die Abkürzung abgelehnt. Kein Durchlauf des vollen Servers in diesen Ablehnungsfällen |
+| [Suche](lab92/lookup/README.md) und [Qwen4](lab92/qwen/README.md) | Je 25.569 skalare und SSE2-Fälle mit 327 Treffern außerhalb der bisherigen Reichweite. 2.160 Auswahlfälle und 416.768 exakt verglichene FP32-Werte auf dem Host. [169 statische Compilereinträge](lab92/codegen/README.md) und [isolierter Windows-Test](https://github.com/Griggelor/OwnGufo/actions/runs/52749508181) mit CPU-Selbstprüfung |
+| [Bestandsschutz](https://github.com/Griggelor/OwnGufo/actions/runs/52754873276/job/163280786409) | [Nano-Rollback](https://github.com/Griggelor/OwnGufo/actions/runs/52754873276/job/163280786036), Allokator, Speichergrenzen und ältere Operatoren bestanden. Lokal zusätzlich Grenzen, Auswertungen für neun synthetische Paketstände und sieben bzw. zwei Ablehnungen |
+| [Paketvergleich](lab83/repack.py) | Aus zehn gebundenen Archiven und dem separaten Adapter neu zusammengesetzt. Alle Manifestfelder und 497 Nutzdateien identisch. Nach Angleichung von Sortierung, Zeilenenden und ZIP-Metadaten bytegleich. Kein zweiter Compilerlauf |
+| Erneut entpacktes Vollpaket | 374 native Dateien, 39 Module und 27 Starter. Versionsmischung mit G82R3 abgewiesen. Alle neun Laborprogramme mit zugehörigen Bibliotheken in temporären Ordnern bereitgestellt, ohne GPU-Start. Sechs PNGs mit identischen Zähl- und Chatdaten, HTTP 200 und kontrolliert 503, sechs Transporttests, TCP-Abbruch und Wiederanlauf, A–B–A-Bildwechsel, lokale Diagnose und Flash-Plan bestanden |
+
+**Früh erkannte Fehler.** Der neue Markerindex konnte mit langen Offsets über die frühere Längengrenze wachsen. Eine synthetische Gegenprobe prüft diesen Fall, der echte Index verwendet 485 Zeichen. Der [erste Qwen92-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52749104859) scheiterte beim Linken der Half-Konvertierung auf dem Host. Die ganzzahlige Referenz prüft jetzt die zwei zulässigen Skalencodes und lehnt andere ab. Die endgültige Prüfung verwendet den korrigierten Build und den zugehörigen Paketeintrag.
+
+**Offen.** Weder ein Modelllauf auf der Radeon 8060S noch die Stabilität des langen Bildchats, die Wirkung auf 96 GiB Grafikspeicher oder ein Geschwindigkeitsgewinn sind belegt. Bei einer langen Suche ohne Treffer können die CPU-Kosten steigen. Die bestehende Qwen4-N-Gramm-Datei kann gelesen werden. Keine neue SSD-Auslagerung. Flash Next bleibt nach G64 über beide Adapterstarter gesperrt.
+
 ## G82R3 · 30.12.2026 · Windows-Paket geprüft, Radeon-Lauf offen
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52701743990/artifacts/18221046259)** · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8b54110b6a8db590b19751c3c6d5960623368d4f/integrations/stock-studio) · [Technik und Feldtest](G82R3.md) · [Bau](BUILD.md) · [Prüfsummen](PORTABLE.md)

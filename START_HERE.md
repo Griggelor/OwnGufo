@@ -2,7 +2,15 @@
 
 **Arbeitszweig [studio](https://github.com/Griggelor/OwnGufo/tree/studio).** Dieser Fork enthält das vollständige Projekt für Windows, die Studio-Integration, die eigene Gufo-Engine, Prüfszenarien, Build-Workflows und Messhistorie. Zur Fortsetzung reicht dieses Repo. Vorherige Chats, lokale Pfade und das frühere Entwicklungsrepo sind entbehrlich. Private Gewichte, der reale Chatverlauf sowie Feldlogs bleiben außerhalb des Repos.
 
-**30.12.2026 · [G82R3](integrations/stock-studio/G82R3.md)** ist das aktuelle portable Windows-Testpaket für Nano und Qwen4. [Paket und Prüfsummen](integrations/stock-studio/PORTABLE.md) · [Testbelege](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Reproduktion](integrations/stock-studio/BUILD.md)
+**30.12.2026 · [G83](integrations/stock-studio/G83.md)** ist das aktuelle portable Windows-Testpaket für Nano und Qwen4. [Paket und Prüfsummen](integrations/stock-studio/PORTABLE.md) · [Testbelege](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Reproduktion](integrations/stock-studio/BUILD.md)
+
+**Aktiv.** Native EXE fb9a05d8aae78d97, Paketcommit a0b48b19. Nano mit Cache-Hinweisen auf gfx1151, zweistufiger MTP-Vorauswahl, exakter Kopiersuche bis 262.144 Positionen und bedingter kompakter Top-k-Auswertung. Qwen4 mit einem neuen Kernel für ausgewählte dichte Q8_0-Projektionen. Qwen4-RAM-Checkpoints bleiben aus. Nano behält StrictVRAM und das adaptive Budget. Kein SSD-Streaming für Modellgewichte. Die getrennte Qwen4-N-Gramm-Datei kann weiterhin gelesen werden. Flash Next bleibt wegen G64 an beiden Adapter-Einstiegen gesperrt.
+
+**Geprüft.** 850 Windows-Tests, fünf MCP-Szenarien und 38 Pakettests bestanden. 497 Nutzdateien und Manifest, ZIP unabhängig bytegleich reproduziert. Das ist noch kein Radeon-Nachweis. Zuerst Qwen4 Q4 mit BF16, DFlash2 und `--strict-vram` bei 131.072 Plätzen mit langem Bildchat und Neuladen prüfen. Bei Speicherauffälligkeit oder Exit 82 stoppen. Nano separat über `Adapter\Nano-Serie.cmd` gegen G82R3 messen. Die neue Sampling-Auswahl benötigt einen eigenen Textlauf mit Temperatur 0,6. Der optionale Vergleich `Adapter\Qwen4-Kernel.cmd` läuft nur bei entladenen Modellen. [Entscheidungen zu KI Updates 7](integrations/stock-studio/G83.md).
+
+### Ausgangsstand G82R3
+
+**30.12.2026 · [G82R3](integrations/stock-studio/G82R3.md)** war das vorherige portable Windows-Testpaket für Nano und Qwen4. [Paket und Prüfsummen](integrations/stock-studio/PORTABLE.md) · [Testbelege](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Reproduktion](integrations/stock-studio/BUILD.md)
 
 **Aktiv.** Native EXE 08cd512090cfd205, Generation G82. Windows schützt den virtuellen Adressbereich von HIP-Registrierungen. Qwen nutzt den größten benötigten Bildtransfer pro Gruppe und kann bei kleinen Anfragen freie N-Gramm-Plätze mitbenutzen. Die lokale Diagnose fasst die neuen Marker unter `native82` zusammen. Qwen4-RAM-Checkpoints bleiben aus. Nano behält StrictVRAM und das adaptive Budget. Kein zusätzliches SSD-Streaming. Qwen4 kann auf die separate N-Gramm-Datei zugreifen. Flash Next bleibt nach dem G64-Systemstillstand über beide Adapterstarter gesperrt.
 

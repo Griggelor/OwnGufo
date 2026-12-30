@@ -2,6 +2,23 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G83 · 30.12.2026 · Windows x64, StrictVRAM
+
+**[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52754873276/artifacts/18242844186)** · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/a0b48b1983a25134f6a4b8839adddf9166abbe40/integrations/stock-studio) · [Technik und Feldtest](G83.md) · [Bau](BUILD.md) · [Prüfstatus](STATUS.md)
+
+Das GitHub-Artefakt enthält `OwnGufo-Windows-x64.zip`. Die separat bereitgestellte Datei `OwnGufo-G83-StrictVRAM-Windows-x64.zip` ist dieses innere ZIP mit 152.151.552 Bytes. Es umfasst 497 Nutzdateien und das Manifest. Modellgewichte und Studio bleiben separat. Die zehn gebundenen Eingangsarchive einschließlich Lab 92 stehen im [Paketindex](engine67.json).
+
+| Gegenstand | SHA-256 |
+|---|---|
+| Vollpaket, inneres ZIP | `cfe0fa4a00bfb0fe849f693fceab89a97384992db631a2a1da4e29171989df83` |
+| GitHub-Artefakt, äußeres ZIP | `494122726cd062c6d1715169f7aa4620580c7c328c399fae06b72a34dce421f0` |
+| Windows-Engine, Eingangsarchiv | `f020aac07f3b42df5b4cfde8d71bfe7bb7e9764738b58b1c696b27b950edae15` |
+| gufo.exe | `fb9a05d8aae78d972e9112d1e61330f71459e5bd5513f9e750077369b7199aa6` |
+| amdhip64_7.dll | `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16` |
+| qwen92.exe | `b8fb358fd13518dcc5e18e9ed99cc2207f418e6cd8e5b1576ab8a001173013e2` |
+
+G82R3 separat aufbewahren. G83 vollständig in einen leeren Ordner entpacken und in Studio den Unterordner `Adapter` wählen. Beide Starter müssen `Gufo Studio G83` und `OwnGufo-G83-4da5cd87` melden. Nano verwendet StrictVRAM automatisch. Das strikte Qwen4-Profil mit `--strict-vram` getrennt vom automatischen Profil testen. `Adapter\Qwen4-Kernel.cmd` ist ein optionaler Vergleich bei entladenen Modellen. Flash Next bleibt gesperrt. [Prüfreihenfolge und Abbruchkriterien](G83.md).
+
 ## G82R3 · 30.12.2026 · Windows x64, StrictVRAM
 
 **[Windows-Vollpaket](https://github.com/Griggelor/OwnGufo/actions/runs/52701743990/artifacts/18221046259)** · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8b54110b6a8db590b19751c3c6d5960623368d4f/integrations/stock-studio) · [Technik und Feldtest](G82R3.md) · [Bau](BUILD.md) · [Prüfstatus](STATUS.md)

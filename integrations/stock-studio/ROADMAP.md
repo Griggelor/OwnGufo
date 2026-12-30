@@ -2,6 +2,16 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G83 · 30.12.2026 · Priorität für den nächsten Lauf
+
+[Änderungen und KI Updates 7](G83.md) · [Prüfprotokoll](STATUS.md) · [Windows-Paket](PORTABLE.md)
+
+1. **Zuerst Speicher und Stabilität.** Qwen4 Q4 mit einer Sitzung, BF16, DFlash2 und `--strict-vram` bei 131.072 Plätzen. Kurze Anfrage, langer Bildchat, Folgefrage und Neuladen. Abschaltung der RAM-Checkpoints mit beiden Logebenen bestätigen. Shared, freies RAM und Commit zeitlich mit Bildgruppen und Registrierung abgleichen. Bei Exit 82, auffälligem Anstieg oder Qualitätsverlust abbrechen. 4.096 MiB Shared und je 8.192 MiB RAM- und Commit-Reserve beibehalten. Das frühere automatische Profil mit 262.112 Plätzen bleibt ein anderer Versuch.
+2. **Nano im Paarvergleich mit G82R3.** Gleiche GGUF, Treiber und Stromversorgung. Kaltstart mit 130.000 frischen Eingabepositionen, Präfixrückkehr, Bilder, Werkzeuge, Abbruch, Antwortdigests, Warteanteil und akzeptierte Tokens pro Sekunde auswerten. Separater Textlauf mit Temperatur 0,6, Top-k 20, Top-p 0,95 und Presence Penalty 1,5. Vor Ausweitung des kompakten Samplings Kosten einschließlich Rückfall, tatsächliche Trefferquote und Qualitätsvergleich erfassen. Einmalige Ereignisse belegen nur die Pfadwahl.
+3. **Kosten trennen.** Erst bei vergleichbaren Läufen Cache-Hinweise, MTP-Vorauswahl und Kopiersuche einzeln deaktivieren und nachmessen. Reihenfolge wechseln, Aufwärmen und thermische Lage dokumentieren. Besonders auf lange Eingaben ohne Kopiertreffer und die Akzeptanz nach Bild- und Werkzeugwechsel achten. Die [verdoppelte Qwen-Ansicht](lab92/views/README.md) bleibt wegen Verdrängung und Speicheraufwand draußen.
+4. **Qwen4-Kernel.** [Isolierten Vergleich](lab92/hip/README.md) bei entladenen Modellen ausführen. Erst nach exakter CPU-Übereinstimmung und wiederholbarem Vorteil pro Form im ganzen Modell eine andere Auswahl erwägen. Der Registerbedarf allein entscheidet das nicht. Die vollständig entrollte Variante ist verworfen. Für Fusion mit wartenden Blöcken fehlen Fortschritts- und Abbruchnachweise.
+5. **Weitere Forschung.** Vor Tokenizer-Wiederverwendung exakte Tokenfolgen an Werkzeug-, Bild- und Leerraumgrenzen nachweisen. Für DFlash2 die vollständigen 64er-Fenster nach Sampling trennen und Zeilen jenseits der dritten nach Wörterbuch und Grammatik bewerten. VRAM88 und Paths90 bleiben isoliert. NPU-Übergaben erfordern Synchronisation und Kostenmessung mit echtem Modellzustand. Keine spekulative Auslagerung von Experten auf SSD. Flash Next bleibt nach G64 gesperrt. Frühere offene Punkte gelten weiter, soweit hier nicht abgelöst.
+
 ## G82R3 · 30.12.2026 · Was als Nächstes entscheidet
 
 [Änderungen und Geräteablauf](G82R3.md) · [Testergebnisse](STATUS.md) · [KI Updates 7](lab89/README.md)

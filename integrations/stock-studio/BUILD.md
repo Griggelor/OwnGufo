@@ -2,6 +2,54 @@
 
 [Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
 
+## G83 · 30.12.2026
+
+[Windows-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52740566807) · [Paketcommit](https://github.com/Griggelor/OwnGufo/tree/a0b48b1983a25134f6a4b8839adddf9166abbe40) · [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52754873276) · [Hostlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52754873325) · [Eingangsarchive](engine67.json)
+
+Die [Windows-Pipeline](../../.github/workflows/windows-g83.yml) verwendet den nativen Commit 1c105b4a und Gufo 4da5cd873eee8af0baa9ff267770fa9ea1119518. [Qwen92](../../.github/workflows/studio-qwen92.yml) stammt aus 73738165. Für die unabhängige Prüfung die folgenden Befehle ab `integrations/stock-studio` auf Linux mit Python 3.12+, GCC C++20 und Rust Edition 2024 ausführen. CLEAN ist der unveränderte Gufo-Checkout. R3 und G83 sind zwei neue, entbehrliche Verzeichnisse außerhalb des Projekts. Die Skripte prüfen Quellstände, können aber bei Fehlern bereits Teile geändert haben. Fehlerhafte Arbeitskopien verwerfen.
+
+```sh
+set -euo pipefail
+cp -a "$CLEAN" "$R3"
+for part in apply revision2 revision3; do
+  python3 -B "native82/$part.py" "$R3"
+done
+cp -a "$R3" "$G83"
+for part in memory draft sampling lookup qwen; do
+  python3 -IB "native83/$part.py" "$G83"
+done
+python3 -IB lab92/memory/check.py "$R3"
+python3 -IB lab92/lookup/run.py "$R3" --sanitize
+python3 -IB lab92/qwen/check.py "$R3" --sanitize
+python3 -IB lab92/draft/check.py "$G83"
+python3 -IB lab92/draft/check.py "$G83" --mutate
+python3 -IB lab92/sampling/check.py "$G83"
+python3 -IB lab92/codegen/lds.py "$G83"
+python3 -B -W error::ResourceWarning -m unittest discover -v
+python3 -IB checks/mcp61.py
+python3 -IB lab84/check_screen.py
+python3 -IB lab85/check_suffix.py
+```
+
+Die zehn in engine67.json gebundenen äußeren Archive als `engine.zip`, `reference.zip`, `lab82.zip` bis `lab86.zip`, `lab88.zip`, `lab90.zip` und `lab92.zip` ins Arbeitsverzeichnis legen. Dazu das innere Adapter-ZIP aus dem [Paketlauf](https://github.com/Griggelor/OwnGufo/actions/runs/52754873276). BUNDLE bezeichnet das innere vollständige Windows-ZIP. Für den binären Vergleich das nach Veröffentlichung ergänzte [Reproduktionsregister](lab83/repack.py) verwenden. Der Eingangsstand bleibt der Paketcommit. GitHub-Artefakte laufen ab. Neue Builds erfordern eigene Prüfsummen.
+
+```sh
+REV=a0b48b1983a25134f6a4b8839adddf9166abbe40
+python3 -B checks/archive73.py "$BUNDLE" engine.zip "$REV"
+python3 -B assemble67.py OwnGufo-Adapter-G83.zip engine.zip fresh83 rebuilt83.zip "$REV" \
+  f020aac07f3b42df5b4cfde8d71bfe7bb7e9764738b58b1c696b27b950edae15 \
+  83:1c105b4add670fcb79f24bf8dd4656eb8c3e19cb
+python3 -IB lab83/repack.py fresh83
+runtime=fresh83/Adapter/runtime
+python3 -IB lab87/qwen_wire.py "$runtime"
+python3 -IB lab89/transport/check.py --runtime "$runtime" -v
+python3 -IB lab89/transport/drain.py "$runtime"
+python3 -IB lab85/loopback85.py "$runtime"
+python3 -IB lab81/flash_fixture.py "$runtime" | cmp - lab81/flash_fixture.csv
+```
+
+Siehe [Windows-Compilervergleich](lab92/codegen/README.md), [HIP-Test](lab92/hip/README.md) und [Geräteablauf](G83.md) für die Grenzen des Nachweises.
+
 ## G82R3 · 30.12.2026
 
 [Windows-Paketcommit](https://github.com/Griggelor/OwnGufo/tree/8b54110b6a8db590b19751c3c6d5960623368d4f) · [Eingangsarchive](engine67.json) · [Vergleich und Tests](G82R3.md) · [Hostlauf mit Lab 91](https://github.com/Griggelor/OwnGufo/actions/runs/52702393358)
