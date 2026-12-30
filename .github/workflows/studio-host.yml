@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/studio-host.yml'
       - 'integrations/stock-studio/lab90/**'
+      - 'integrations/stock-studio/lab94/**'
+      - '!integrations/stock-studio/lab94/**/*.md'
+      - 'integrations/stock-studio/native85/**'
       - 'integrations/stock-studio/lab93/**'
       - '!integrations/stock-studio/lab93/**/*.md'
       - 'integrations/stock-studio/native84/**'
@@ -20,7 +23,7 @@ permissions:
 jobs:
   host:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -101,6 +104,16 @@ jobs:
           lab=integrations/stock-studio/lab93
           python3 -IB "$lab/prefill/check.py" base
           python3 -IB "$lab/decode/run.py" base --sanitize
+      - name: Compare Nano probabilities and RNG with the production Rust sampler and reproduce Qwen BF16 attachment
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          studio=integrations/stock-studio
+          for patch in prefill decode; do
+            python3 -IB "$studio/native84/$patch.py" base
+          done
+          python3 -IB "$studio/lab94/decode/run.py" base --rust --sanitize
+          python3 -IB "$studio/lab94/qwen/run.py" base
       - name: Reject mislabeled field series and recheck verification bounds
         run: |
           python3 -IB integrations/stock-studio/lab84/check_screen.py
