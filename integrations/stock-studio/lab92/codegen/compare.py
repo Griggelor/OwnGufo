@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -16,7 +17,7 @@ qwen = Path("src/families/qwen/qwen4exp_mmq/mmvq.hip.cpp")
 sources = [nano/("nemochonk_"+suffix+".hip") for suffix in (
     "draft_head", "mega_batch", "sparse_gemv", "mega_gdp", "kernels")] + [qwen]
 wanted = ("SignScoresChunkTopKernel", "SignChunkTopLanesKernel", "ColGemvPartialKernel",
-          "OutGemv", "GemvQ8", "mul_mat_vec_q8_g83", "BuildSignKernel")
+          "GdpMegaKernel", "GdpBatchKernel", "GemvQ8", "mul_mat_vec_q8_g83", "BuildSignKernel")
 
 
 def resources(assembly):
@@ -32,10 +33,10 @@ def resources(assembly):
     return result
 
 
-def compare(revision):
+def compare(revision, items=sources):
     result=[]
     with tempfile.TemporaryDirectory() as work:
-        for path in sources:
+        for path in items:
             assembly = Path(work)/"device.s"
             flags = (["-std=c++17", "-DGGML_HIP_NO_VMM", "-ffast-math", "-fno-finite-math-only"]
                      if path==qwen else ["-std=c++20"])
@@ -59,9 +60,9 @@ def compare(revision):
             print(revision, key, len(matches), "vgpr/scratch/lds",
                   sorted(set((d["vgpr"], d["scratch"], d["lds"]) for d in matches)))
     required = {wanted[0], wanted[1], wanted[2], wanted[-1]}
-    if not required <= {d["kernel"] for d in result}:
+    if nano/"nemochonk_draft_head.hip" in items and not required <= {d["kernel"] for d in result}:
         raise ValueError("missing Nano entry")
-    if sum(d["kernel"]=="mul_mat_vec_q8_g83" for d in result) != (11 if revision=="G83" else 0):
+    if sum(d["kernel"]=="mul_mat_vec_q8_g83" for d in result) != (11 if revision!="G82R3" else 0):
         raise ValueError("unexpected Qwen instances")
     Path("build",revision+".json").write_text(json.dumps(result, indent=2))
 
@@ -76,3 +77,12 @@ apply("native82",("apply","revision2","revision3"))
 compare("G82R3")
 apply("native83",("memory","draft","sampling","lookup","qwen"))
 compare("G83")
+
+# This experimental body never enters the native build or distribution.
+original = qwen.read_bytes()
+try:
+    stage = runpy.run_path(str(Path(__file__).with_name("lds.py")))["variant"]
+    qwen.write_text(stage(qwen.read_text(encoding="utf-8")), encoding="utf-8")
+    compare("G83-LDS", [qwen])
+finally:
+    qwen.write_bytes(original)

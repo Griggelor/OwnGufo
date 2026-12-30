@@ -7,6 +7,7 @@ on:
       - '.github/workflows/studio-host.yml'
       - 'integrations/stock-studio/lab90/**'
       - 'integrations/stock-studio/lab92/**'
+      - '!integrations/stock-studio/lab92/**/*.md'
       - 'integrations/stock-studio/native83/**'
       - 'integrations/stock-studio/engine67.json'
       - 'integrations/stock-studio/lab91/npu/*.py'
@@ -87,5 +88,6 @@ jobs:
           python3 -IB "$lab/memory/check.py" control83
           python3 -IB "$lab/lookup/run.py" control83 --sanitize
           python3 -IB "$lab/qwen/check.py" control83 --sanitize
+          python3 -IB "$lab/codegen/lds.py" base
       - name: Run adapter tests without Windows or model files
         run: python3 -B -W error::ResourceWarning -m unittest discover -s integrations/stock-studio

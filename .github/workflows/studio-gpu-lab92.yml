@@ -5,7 +5,7 @@ on:
     branches: [studio]
     paths:
       - '.github/workflows/studio-gpu-lab92.yml'
-      - 'integrations/stock-studio/lab92/codegen/compare.py'
+      - 'integrations/stock-studio/lab92/codegen/*.py'
 permissions:
   contents: read
 jobs:
