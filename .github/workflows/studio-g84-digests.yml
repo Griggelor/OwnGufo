@@ -1,0 +1,57 @@
+name: Identify the G84 Windows binaries
+on:
+  workflow_dispatch:
+  push:
+    branches: [studio]
+    paths: ['.github/workflows/studio-g84-digests.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check native origin and print verified package pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -IB - <<'PY'
+          import hashlib, json, os, re, subprocess, zipfile
+          from pathlib import Path
+          def gh(path, *, dst=None):
+              cmd = ['gh', 'api', 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/actions/' + path]
+              if dst is None:
+                  return json.loads(subprocess.check_output(cmd))
+              with Path(dst).open('xb') as f:
+                  subprocess.run(cmd, check=True, stdout=f)
+          run = 52767964348
+          source = '70cc64d2df29337842ace84b35b03f4db93e049b'
+          meta = gh(f'runs/{run}')
+          assert meta['head_sha'] == source and meta['head_branch'] == 'studio'
+          assert meta['conclusion'] == 'success' and meta['path'] == '.github/workflows/studio-g84.yml'
+          artifacts = gh(f'runs/{run}/artifacts')['artifacts']
+          pins = dict(run=run, source=source, generation=84, native=True)
+          for stem, label in [('windows-gufo', 'engine'), ('reference-hip101', 'reference')]:
+              a, = [a for a in artifacts if a['name'] == f"{stem}-{meta['run_attempt']}" and not a['expired']]
+              archive = Path(label + '.zip')
+              gh(f"artifacts/{a['id']}/zip", dst=archive)
+              with archive.open('rb') as f:
+                  digest = hashlib.file_digest(f, 'sha256').hexdigest()
+              assert a['digest'] == 'sha256:' + digest
+              with zipfile.ZipFile(archive) as z:
+                  assert z.testzip() is None
+                  def find(name):
+                      i, = [i for i in z.infolist() if i.filename.split('/')[-1] == name]
+                      return z.read(i)
+                  hip = hashlib.sha256(find('amdhip64_7.dll')).hexdigest()
+                  if label == 'engine':
+                      exe = find('gufo.exe')
+                      assert b'event=nano_decode84 action=' in exe
+                      assert b'reads84=%zu selective84=%zu retained84=%zu' in exe
+                      pins.update(id=a['id'], sha256=digest, exe_sha256=hashlib.sha256(exe).hexdigest(), hip_sha256=hip)
+                  else:
+                      pins.update(reference_id=a['id'], reference_zip_sha256=digest, reference_sha256=hip)
+          print('PINS84', json.dumps(pins, sort_keys=True))
+          PY
