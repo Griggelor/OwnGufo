@@ -1,0 +1,105 @@
+// CPU test of MIT-licensed Gufo source excerpts inserted by check.py.
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#include <span>
+#include <stdexcept>
+#include <vector>
+
+using Error = std::runtime_error;
+struct Buffer : std::vector<std::uint8_t> {
+  using vector::vector;
+  void ToDevice(std::size_t offset, std::size_t bytes) {
+    assert(offset == 0 && bytes == size());
+  }
+};
+struct Call { int id, rows; };
+@PACKERS@
+
+template<class Groups>
+auto flatten(Groups& groups, std::size_t& a, std::size_t& c) {
+  std::vector<decltype(&groups.front().front())> list;
+  for (auto& group : groups) {
+    std::size_t ai = 0, ci = 0;
+    for (auto& j : group) {
+      assert(j.a_words * 4 == ai && j.c_words * 4 == ci);
+      ai += 4 * j.AWords();
+      ci += 4 * j.CWords();
+      list.push_back(&j);
+    }
+    assert(ai <= 16u << 20 && ci <= 16u << 20);
+    a += ai;
+    c += ci;
+  }
+  return list;
+}
+
+void check(int n, int k, std::size_t bytes) {
+  control::Probe ref(bytes);
+  paired::Probe alt(bytes);
+  std::vector<std::int8_t> w(std::size_t(n) * k);
+  std::vector<float> scale(w.size() / 32);
+  for (std::size_t i = 0; i < w.size(); ++i)
+    w[i] = static_cast<std::int8_t>(int(i * 83 % 253) - 126);
+  for (std::size_t i = 0; i < scale.size(); ++i)
+    scale[i] = (1 + i % 127) / 128.f;
+  assert(ref.Upload(n, k, w, scale) == 0 && alt.Upload(n, k, w, scale) == 0);
+  assert(ref.arena == alt.arena && ref.matrices[0].parts[0].top == alt.matrices[0].parts[0].top);
+  for (int rows : {1, 7, 8, 9, 511, 512, 513, 4096}) {
+    std::vector<float> x(std::size_t(rows) * k);
+    for (std::size_t i = 0; i < x.size(); ++i)
+      x[i] = float(int((i * 197 + i / k) % 509) - 254) / (i % k < 1536 ? 16.f : 256.f);
+    if (rows > 1) std::fill_n(x.data(), k, 0.f);
+    const Call calls[] = {{0, rows}};
+    auto rg = ref.Plan(calls);
+    auto ag = alt.Plan(calls);
+    std::size_t ra = 0, rc = 0, aa = 0, ac = 0;
+    auto r = flatten(rg, ra, rc);
+    auto a = flatten(ag, aa, ac);
+    assert(r.size() == a.size() && rc == ac && ra == aa * (k == 3072 ? 8 : 1));
+    int seen = 0;
+    bool unsafe_original_stride = false, would_mix_slices = false;
+    for (std::size_t i = 0; i < r.size(); ++i) {
+      auto& u = *r[i];
+      auto& v = *a[i];
+      assert(u.nr == v.nr && u.r0 == seen && u.r0 == v.r0 && u.parts == v.parts &&
+             u.p0 == v.p0 && u.CWords() == v.CWords());
+      seen += u.nr;
+      ref.Pack(u, x.data());
+      alt.Pack(v, x.data());
+      assert(u.scales == v.scales);
+      const auto bytes_per_slice = std::size_t((u.nr + 7) / 8) * (k == 3072 ? 6 : 8) * 4352;
+      for (int s = 0; s < 16; ++s) {
+        const auto src = control::offset(u, s);
+        const auto dst = paired::offset(v, s);
+        assert(src + bytes_per_slice <= 4 * (u.a_words + u.AWords()));
+        assert(dst + bytes_per_slice <= 4 * (v.a_words + v.AWords()));
+        assert(std::memcmp(&ref.a[src], &alt.a[dst], bytes_per_slice) == 0);
+        if (s >= 8 && std::memcmp(&ref.a[src], &alt.a[4*v.a_words], bytes_per_slice))
+          would_mix_slices = true;
+        if (src - 4*u.a_words + bytes_per_slice > 4*v.AWords()) unsafe_original_stride = true;
+      }
+    }
+    assert(seen == rows && unsafe_original_stride == (k == 3072) && would_mix_slices == (k == 3072));
+    std::printf("K=%d N=%d rows=%d A=%zu->%zu C=%zu batches=%zu->%zu\n",
+                k, n, rows, ra, aa, rc, rg.size(), ag.size());
+  }
+}
+
+int main() {
+  check(4736, 3072, 15458304);
+  check(640, 3072, 2088960);
+  check(9216, 2048, 20054016);
+  paired::Probe alt(1 << 20);
+  try {
+    alt.Upload(32, 4128, std::vector<std::int8_t>(32*4128), std::vector<float>(4128,1.f));
+    return 1;
+  } catch (const Error& e) {
+    assert(!std::strcmp(e.what(), "not a two-bank matrix") && alt.matrices.empty());
+  }
+}

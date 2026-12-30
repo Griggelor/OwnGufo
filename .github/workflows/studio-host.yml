@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/studio-host.yml'
       - 'integrations/stock-studio/lab90/**'
+      - 'integrations/stock-studio/lab91/npu/*.py'
+      - 'integrations/stock-studio/lab91/npu/*.in'
 permissions:
   contents: read
 jobs:
@@ -35,6 +37,8 @@ jobs:
           ref: 4da5cd873eee8af0baa9ff267770fa9ea1119518
           path: base
           persist-credentials: false
+      - name: Check Nano input reuse and the unchanged single-slice case on the host
+        run: python3 -I -B integrations/stock-studio/lab91/npu/check.py base
       - name: Reproduce the R2 control for the R3 comparisons
         run: |
           python3 -B integrations/stock-studio/native82/apply.py base
@@ -50,6 +54,8 @@ jobs:
           for probe in registration rows verify vision; do
             python3 -I -B "integrations/stock-studio/lab90/$probe/check.py" base
           done
+          python3 -I -B integrations/stock-studio/lab90/rows/check.py base --stress
+          python3 -I -B integrations/stock-studio/lab90/rows/check.py base --large
           python3 -B integrations/stock-studio/native82/revision3.py base
       - name: Run adapter tests without Windows or model files
         run: python3 -B -W error::ResourceWarning -m unittest discover -s integrations/stock-studio
