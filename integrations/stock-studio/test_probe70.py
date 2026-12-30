@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import probe70 as p
 import gufo_model as g
-from test_evidence73 import run84
+from test_evidence73 import run85
 import test_g66 as previous
 
 HERE = Path(__file__).parent.resolve()
@@ -44,13 +44,18 @@ class Host(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
-    def simulate(self, bad=False):
-        lines = run84()
+    def simulate(self, bad=False, studio=False):
+        lines = run85()
+        if studio:
+            opts = p.config.request_settings(json.loads(p.studio_payload()), {})
+            lines = ["G85 "+opts if "event=chat_options" in line else line for line in lines]
+            lines.insert(next(i for i,s in enumerate(lines) if "event=completed" in s),
+                         "event=nano_minp85 result=compact")
         i = next(i for i, line in enumerate(lines) if "event=adapter_input" in line)
         j = next(i for i, line in enumerate(lines) if "event=field_idle begin" in line)
         last = ("event=memory_window phase=idle samples=20 gpu_pairs=20 min_ram_free_mib=9500 "
                 "min_commit_free_mib=10000 max_gpu_dedicated_mib=65000 max_gpu_shared_mib=100 min_gpu_dedicated_mib=65000\n"
-                "G84 event=memory_summary unix_ms=166002 pid=112 adapter_pid="+str(os.getpid())+
+                "G85 event=memory_summary unix_ms=166002 pid=112 adapter_pid="+str(os.getpid())+
                 " phase=idle samples=264 min_ram_free_mib=9500 min_commit_free_mib=10000 "
                 "max_gpu_dedicated_mib=65000 max_gpu_shared_mib=480")
         script = """
@@ -74,7 +79,7 @@ class H(http.server.BaseHTTPRequestHandler):
         assert not self.server.sent
         self.server.sent = True
         query = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        assert query["temperature"] == 0 and query["stream"] is False
+        assert query["temperature"] == int(studio) and query["stream"] is False
         print(*active, sep="\\n")
         self.respond({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":answer}}],
             "usage": dict(prompt_tokens=42, completion_tokens=14, draft_tokens=20, draft_tokens_accepted=8,
@@ -90,20 +95,30 @@ while not s.sent:
     s.handle_request()
 assert input() == 'field-stop'
 print(*idle, sep="\\n")
-print("G84 event=field_stopped")
+print("G85 event=field_stopped")
 print(last)
 """
         params = dict(initial=lines[:i], active=lines[i:j], idle=lines[j+1:-1],
-                      last=last, answer="SecretReply" if bad else p.WORDS)
+                      last=last, studio=studio,
+                      answer="SecretReply" if bad else "\n".join(" ".join(row.split()[::-1])
+                                  for row in p.compare71.RUSH) if studio else p.WORDS)
         script = "\n".join(f"{n}={v!r}" for n, v in params.items())+"\n"+script
         port = free_port()
         with patch.object(p.time, "perf_counter_ns", side_effect=[0,400_000_000]), \
                 patch.object(p, "now_ms", side_effect=[101001,166001]), \
              patch.dict(os.environ, LLAMA_API_KEY="private", GUFO_PRIVATE="1", GPU_MAX_HW_QUEUES="3"):
-            result = p.run([sys.executable, "-u", "-c", script, str(port)], HERE, port, idle=.05)
+            result = p.run([sys.executable, "-u", "-c", script, str(port)], HERE, port, idle=.05, studio_sample=studio)
         for secret in ("secret", "private", "pid", p.WORDS):
             self.assertNotIn(secret, json.dumps(result).lower())
         return result
+
+    def test_sampling_no_content_in_report(self):
+        report = self.simulate(studio=True)
+        self.assertEqual(report["verdict"], "pass", report["reasons"])
+        self.assertEqual(report["studio_sample"]["verified_fields"], 32)
+        self.assertEqual(report["native85"]["compact"], 1)
+        self.assertNotIn("719406", json.dumps(report))
+        self.assertIn("answer", self.simulate(studio=True, bad=True)["reasons"])
 
     def test_complete(self):
         report = self.simulate()
@@ -133,7 +148,7 @@ print(last)
                     p.command(path, 5000)
 
     def test_clock_quantization_and_regression(self):
-        lines = ["G84 event=chat_end unix_ms=1000"]
+        lines = ["G85 event=chat_end unix_ms=1000"]
         with patch.object(p, "now_ms", side_effect=[985, 995, 1002]):
             self.assertEqual(p.idle_start(lines), 1002)
         with patch.object(p, "now_ms", return_value=980), self.assertRaisesRegex(p.Stop, "clock_order"):

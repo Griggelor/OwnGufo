@@ -114,6 +114,7 @@ jobs:
           done
           python3 -IB "$studio/lab94/decode/run.py" base --rust --sanitize
           python3 -IB "$studio/lab94/qwen/run.py" base
+          python3 -IB "$studio/lab94/decode/run.py" base --rust --timing
       - name: Reject mislabeled field series and recheck verification bounds
         run: |
           python3 -IB integrations/stock-studio/lab84/check_screen.py

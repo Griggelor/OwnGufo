@@ -69,6 +69,8 @@ def first_split(model):
         first = _file(selected, "Model")
     profile = next((p for p in PROFILES if first.name.casefold() == p.first.casefold()), None)
     if not profile:
+        if "qwen4" in first.name.casefold():
+            raise ValueError("Select Qwen4-35B-A3B-UD-Q4_K_XL or UD-Q8_K_XL, split 00001-of-00002.gguf. Q8 requires DFlash2.")
         raise ValueError("Select the first supported Nano, Flash-Next or Qwen4 GGUF split.")
     return first, profile
 

@@ -66,7 +66,7 @@ def generate(root, tmp):
     (tmp / "generated.hpp").write_text(code)
 
 
-def run(root, sanitize=False, rust=False):
+def run(root, sanitize=False, rust=False, timing=False):
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
         generate(root, tmp)
@@ -76,6 +76,10 @@ def run(root, sanitize=False, rust=False):
         cmd = [os.environ.get("CXX", "g++"), "-std=c++20", "-Wall", "-Wextra", "-Werror",
                "-ffp-contract=off", *flags, "-I", tmp, "-I", root, "-I", sampler / "include",
                HERE / "probe.cpp", "-o", tmp / "test"]
+        if timing:
+            if sanitize:
+                raise ValueError("unsanitized timing only")
+            cmd.append("-DHOST_TIMING")
         if rust:
             ffi, lib = tmp / "libgufo_ffi.rlib", tmp / "libgufo_logit_sampler.a"
             for name, kind, src, dest, extra in (
@@ -100,5 +104,6 @@ if __name__ == "__main__":
     cli.add_argument("g84", type=Path)
     cli.add_argument("--sanitize", action="store_true")
     cli.add_argument("--rust", action="store_true")
+    cli.add_argument("--timing", action="store_true")
     args = cli.parse_args()
-    run(args.g84.resolve(), args.sanitize, args.rust)
+    run(args.g84.resolve(), args.sanitize, args.rust, args.timing)

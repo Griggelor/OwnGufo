@@ -17,8 +17,8 @@ import bridge
 import compare71 as compare
 import memory_watch
 import probe70 as probe
-from test_field70 import run84
-from test_evidence73 import DRAFTS, prefill84 as prefill
+from test_field70 import run85
+from test_evidence73 import DRAFTS, prefill85 as prefill
 from test_probe70 import free_port
 
 
@@ -50,7 +50,7 @@ def serve(port, scenario):
     context = int(sys.argv[5])
     assert context in (8192, 131072)
     assert sys.argv[4:] == ["-c", str(context), "--cache-ram-mib", "0"]
-    for line in run84(requested=0, selected=0):
+    for line in run85(requested=0, selected=0):
         if context == 131072:
             line = line.replace("context=8192", "context=131072").replace("context_tokens=8192", "context_tokens=131072")
         if "event=adapter_input" in line:
@@ -208,7 +208,7 @@ def serve(port, scenario):
         assert input() == "field-stop"
         adapter.drain_post()
         assert native.sent and (not cancellation or native.recovered)
-        print("G84 event=field_stopped")
+        print("G85 event=field_stopped")
         watch.flush_window()
         clock.ms = 166002
         watch.emit("idle", watch.extrema, summary=True)
@@ -304,7 +304,7 @@ class Comparison(unittest.TestCase):
             r = probe.run(cmd, Path(__file__).resolve().parent, port,
                           idle=.1, prefill_cancel=True, context=8192)
         self.assertEqual(r["verdict"], "pass", r)
-        self.assertEqual((r["generation"], r["context"], r["chats"], r["generated_tokens"]), (84, 8192, 2, 1))
+        self.assertEqual((r["generation"], r["context"], r["chats"], r["generated_tokens"]), (85, 8192, 2, 1))
         counts = r["cancel_calibration"]["counts"]
         self.assertEqual(counts[-1], 6001)
         self.assertEqual((r["calibration_requests"], r["count_completions"]), (len(counts), len(counts)+2))

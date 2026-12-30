@@ -4,7 +4,7 @@ import mmap
 from pathlib import Path
 import re
 
-ADAPTER_REVISION = "G84"
+ADAPTER_REVISION = "G85"
 STOCK67 = "Gufo-ci-db9b741c"
 NATIVE68 = "OwnGufo-G68-db9b741c"
 NATIVE69 = "OwnGufo-G69-fbb2a8cb"
@@ -18,7 +18,8 @@ NATIVE81 = "OwnGufo-G81-4da5cd87"
 NATIVE82 = "OwnGufo-G82-4da5cd87"
 NATIVE83 = "OwnGufo-G83-4da5cd87"
 NATIVE84 = "OwnGufo-G84-4da5cd87"
-CAPACITY = (NATIVE71, NATIVE72, NATIVE73, NATIVE79, NATIVE80, NATIVE81, NATIVE82, NATIVE83, NATIVE84)
+NATIVE85 = "OwnGufo-G85-4da5cd87"
+CAPACITY = (NATIVE71, NATIVE72, NATIVE73, NATIVE79, NATIVE80, NATIVE81, NATIVE82, NATIVE83, NATIVE84, NATIVE85)
 COUNTED = (NATIVE69, NATIVE70, *CAPACITY)
 NATIVES = (NATIVE68, *COUNTED)
 PINNED = (STOCK67, *NATIVES)
@@ -52,8 +53,10 @@ WAVE83 = (b"event=nano_lookup83 window=262144 beyond16k=1",
 STRICT83 = STRICT82 + WAVE83
 WAVE84 = (b"event=nano_decode84 action=", b"reads84=%zu selective84=%zu retained84=%zu")
 STRICT84 = STRICT83 + WAVE84
-INDEXED = {72: STRICT72, 73: STRICT73, 79: STRICT79, 80: STRICT80, 81: STRICT81, 82: STRICT82, 83: STRICT83, 84: STRICT84}
-INDEX_LABELS = {72: NATIVE72, 73: NATIVE73, 79: NATIVE79, 80: NATIVE80, 81: NATIVE81, 82: NATIVE82, 83: NATIVE83, 84: NATIVE84}
+WAVE85 = (b"event=nano_minp85 result=compact", b"event=nano_minp85 result=full", b"event=qwen_head85 target=bf16 draft=q8_0")
+STRICT85 = STRICT84 + WAVE85
+INDEXED = {72: STRICT72, 73: STRICT73, 79: STRICT79, 80: STRICT80, 81: STRICT81, 82: STRICT82, 83: STRICT83, 84: STRICT84, 85: STRICT85}
+INDEX_LABELS = {72: NATIVE72, 73: NATIVE73, 79: NATIVE79, 80: NATIVE80, 81: NATIVE81, 82: NATIVE82, 83: NATIVE83, 84: NATIVE84, 85: NATIVE85}
 STOCK_SHA = "6043a0498399fb8598be19f737b3fa43b45bbbe6f7170c997ef44885ae0e4910"
 # Native assembly writes the verified native hash beside the adapter, never in the exchangeable engine folder.
 def native_hash():
@@ -145,7 +148,7 @@ def identity(home):
                         if not _matches(binary, digest, generation, markers):
                             continue
                         # Truncating an index cannot downgrade a newer engine.
-                        if any(binary.find(key) >= 0 for key in STRICT84[len(markers):]):
+                        if any(binary.find(key) >= 0 for key in STRICT85[len(markers):]):
                             raise ValueError(f"G{generation} engine index conflicts with newer engine markers")
                         if any(Path(__file__).with_name(f"native{n}.index").exists()
                                for n in INDEXED if n != generation):
@@ -153,8 +156,10 @@ def identity(home):
                         verify_hip71(home, generation)
                         return INDEX_LABELS[generation], digest
                     marker = binary.find(NATIVE_MARKERS[0]) >= 0
-                    if not marker and any(binary.find(key) >= 0 for key in NATIVE_MARKERS[1:] + WAVE73 + WAVE79 + WAVE80 + WAVE81 + WAVE82 + WAVE83 + WAVE84):
+                    if not marker and any(binary.find(key) >= 0 for key in NATIVE_MARKERS[1:] + WAVE73 + WAVE79 + WAVE80 + WAVE81 + WAVE82 + WAVE83 + WAVE84 + WAVE85):
                         raise ValueError("Incomplete strict allocator markers")
+                    if marker and any(binary.find(x) >= 0 for x in WAVE85):
+                        raise ValueError("Missing or unmatched G85 engine index. Restore the complete G85 package.")
                     if marker and any(binary.find(x) >= 0 for x in WAVE84):
                         raise ValueError("Missing or unmatched G84 engine index. Restore the complete G84 package.")
                     if marker and any(binary.find(x) >= 0 for x in WAVE83):
@@ -168,7 +173,7 @@ def identity(home):
                     if marker and any(binary.find(x) >= 0 for x in WAVE79):
                         raise ValueError("Missing or unmatched G79 engine index. Restore the complete G79 package.")
                     if marker and digest != native_hash():
-                        raise ValueError("Unmatched G68/G69/G70/G71/G72/G73/G79/G80/G81/G82/G83/G84 engine. Restore the matching adapter and gufo folders.")
+                        raise ValueError("Unmatched G68/G69/G70/G71/G72/G73/G79/G80/G81/G82/G83/G84/G85 engine. Restore the matching adapter and gufo folders.")
                     if marker:
                         if not all(binary.find(x) >= 0 for x in NATIVE_MARKERS):
                             raise ValueError("Incomplete strict allocator markers")

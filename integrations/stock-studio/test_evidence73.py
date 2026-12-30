@@ -202,3 +202,10 @@ def run84(*args, **kwargs):
 def prefill84(*args, **kwargs):
     return prefill80(*args, **kwargs).replace(
         " stage=checked", " reads84=0 selective84=0 retained84=0 stage=checked")
+
+
+def run85(*args, **kwargs):
+    return [s.replace("G84", "G85") for s in run84(*args, **kwargs)]
+
+
+prefill85 = prefill84

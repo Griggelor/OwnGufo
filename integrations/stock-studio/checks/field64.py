@@ -8,7 +8,7 @@ import sys
 # interpreter already points at Adapter/runtime. Never use a log's directory.
 if __name__ == "__main__" and Path(__file__).name == "field64.py":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from field70 import NATIVE_EVENTS, record_native, q8_marker, observe83, observe84
+from field70 import NATIVE_EVENTS, record_native, q8_marker, observe83, observe84, observe85
 from filter80 import COUNTERS, LAYERS, WIDTH, RECOVERY
 from retention80 import Retention
 from metrics79 import HOST81
@@ -293,7 +293,7 @@ def _record82(event, fields, report):
 
 def summarize(lines):
     native82 = {}
-    native83 = {}
+    native83, native85, studio85 = {}, {}, {}
     native84, studio84 = {}, {}
     placements, chats, errors, stats = [], [], {}, []
     model_needs = []
@@ -318,7 +318,7 @@ def summarize(lines):
     extrema = [("min_" if i < 2 else "max_") + k for i,k in enumerate(memory_fields)]
     phases = ("load","ready","prepare","chat","idle","direct")
     for line in lines:
-        if line.startswith(("G81 engine=", "G82 engine=", "G83 engine=", "G84 engine=")):
+        if line.startswith(("G81 engine=", "G82 engine=", "G83 engine=", "G84 engine=", "G85 engine=")):
             revisions.add(int(line[1:3]))
         if "streaming routed experts" in line:
             placement_evidence.add("stream")
@@ -339,6 +339,16 @@ def summarize(lines):
             ambiguous82 = True
         observe83(pairs, native83)
         observe84(pairs, native84)
+        observe85(pairs, native85)
+        if any(k == "event" and v in ("qwen_head85", "media_detail85") for k,v in pairs):
+            key = "invalid"
+            if pairs == [("event", "qwen_head85"), ("target", "bf16"), ("draft", "q8_0")]:
+                key = "qwen_bf16_draft_q8"
+            if (pairs == [("event", "media_detail85"), ("reason", f.get("reason"))]
+                    and f.get("reason") in ("normalized", "key_escape", "unterminated", "marker", "nonascii",
+                                            "control", "escape", "base64", "scanner", "small", "side", "average", "mutable")):
+                key = "media_" + f["reason"]
+            studio85[key] = studio85.get(key, 0) + 1
         if any(key == "event" and name in ("studio_probe84", "studio_token84", "media_skip84")
                for key, name in pairs):
             marker = " ".join(k+"="+v for k, v in pairs)
@@ -434,7 +444,7 @@ def summarize(lines):
                         issues.add("verify_cost_marker")
                         continue
                     if present:
-                        native["generation"] = 84 if revisions == {84} else 83 if revisions == {83} else 82 if revisions == {82} else 81
+                        native["generation"] = 85 if revisions == {85} else 84 if revisions == {84} else 83 if revisions == {83} else 82 if revisions == {82} else 81
                 record_native(event, f, {}, native, issues)
         elif event in ("adapter_incomplete", "adapter_drain_timeout"):
             transport_errors += 1
@@ -568,7 +578,7 @@ def summarize(lines):
             plan.update(counters(f,
                 "target_tensor_bytes target_other_tensor_bytes target_non_tensor_bytes ngram_host_cache_rows "
                 "ngram_host_cache_payload_bytes ngram_host_promotion_payload_bytes device_target_kv_shape_bytes "
-                "device_target_pool_shape_bytes device_spec_kv_pool_shape_bytes device_dflash2_state_shape_bytes "
+                "qwen_kv_pool_shape_bytes qwen_vision_shape_bytes device_target_pool_shape_bytes device_spec_kv_pool_shape_bytes device_dflash2_state_shape_bytes "
                 "device_runtime_allowance_bytes prefill_wide_rows host_ple_pinned_wide_bytes host_ple_prefetch_wide_bytes "
                 "device_ple_copy_bytes host_upload_slots_bytes host_upload_pack_if_all_bytes prefill_narrow_rows "
                 "host_ple_pinned_narrow_bytes host_ple_prefetch_narrow_bytes device_gdn_shape_bytes "
@@ -716,6 +726,10 @@ def summarize(lines):
                   queue_budgets=queue_budgets, queue_policies=queue_policies, engine_contracts=engine_contracts)
     if studio84:
         result["studio84"] = dict(scope="log", **studio84)
+    if studio85:
+        result["studio85"] = dict(scope="log", **studio85)
+    if native85:
+        result["native85"] = dict(scope="log", **native85)
     if native84:
         result["native84"] = dict(scope="log", **native84)
     if native83:
@@ -745,7 +759,7 @@ def summarize(lines):
         for row in native.get("draft_sources", {}).values():
             row["acceptance_pct"] = round(100 * row["accepted"] / row["proposed"], 2)
             row["mean_round_us"] = round(row["us"] / row["rounds"], 2)
-        if not issues and native.get("generation") in (81, 82, 83, 84) and native.get("verify_costs"):
+        if not issues and native.get("generation") in (81, 82, 83, 84, 85) and native.get("verify_costs"):
             # Scope is the observed lines of this whole file, not a paired
             # request. Never infer a matched HTTP response from log order.
             groups = native["verify_costs"]

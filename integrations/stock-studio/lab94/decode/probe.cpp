@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <limits>
 #include <random>
+#include <chrono>
 
 // Real C++ API and model selector. A request-history fixture and emulated
 // CollectNear isolate the numerical comparison from the grammar and HIP.
@@ -99,6 +100,53 @@ ListedRow collect(const std::vector<float>& logits, FilteredRows rule) {
   return MakeListedRow(raw);
 }
 
+#ifdef HOST_TIMING
+// Synthetic CPU segment after both inputs have arrived. Neither CollectNear
+// nor GPU-to-host wait times are measured. Keep this out of sanitizer runs.
+void timing(const sampling::SamplingConfig& c, FilteredRows rule) {
+  using namespace sampling;
+  constexpr unsigned vocab = 262144;
+  static_assert(sizeof(hipk::NearRow) < vocab * sizeof(float));
+  for (const unsigned n : {16U, 128U, 1024U}) {
+    SamplerState live(c);
+    std::vector<float> logits(vocab, -1000);
+    std::vector<TokenId> generated;
+    for (unsigned j = 0; j < n; ++j) {
+      auto id = (j * 179U + 13U) % vocab;
+      logits[id] = -float(j % 40) / 10;
+      if (j % 2 == 0) generated.push_back(id);
+    }
+    live.Accept(generated);
+    auto listed = collect(logits, rule);
+    assert(listed.whole && listed.top.size() == n);
+    std::vector<double> times[2];
+    for (int round = -2; round < 20; ++round) {
+      std::uint64_t check[2]{};
+      for (int arm = 0; arm < 2; ++arm) {
+        const int use_list = arm ^ (round & 1);
+        std::uint64_t rng = 8571;
+        const auto start = std::chrono::steady_clock::now();
+        for (int repeat = 0; repeat < 20; ++repeat) {
+          auto token = use_list ? ListedTarget83(live, rule, listed).value().Sample(&rng)
+                                : live.Distribution(logits).Sample(&rng);
+          check[use_list] = 37 * check[use_list] + token;
+        }
+        auto elapsed = std::chrono::steady_clock::now() - start;
+        if (round >= 0)
+          times[use_list].push_back(std::chrono::duration<double, std::micro>(elapsed).count()/20);
+      }
+      assert(check[0] == check[1]);
+    }
+    auto median = [](auto& t) {
+      std::sort(t.begin(), t.end());
+      return (t[9]+t[10])*0.5;
+    };
+    std::printf("CPU85 n=%u vocab=%u near_bytes=%zu full_us=%.3f listed_us=%.3f\n",
+                n, vocab, sizeof(hipk::NearRow), median(times[0]), median(times[1]));
+  }
+}
+#endif
+
 int main() {
   using namespace sampling;
   SamplingConfig base;
@@ -140,6 +188,9 @@ int main() {
   state.RestoreDrawState({0, 2});
   assert(!ListedTarget83(state, rule, near));
 
+#ifdef HOST_TIMING
+  timing(base, rule);
+#endif
   std::mt19937 random(8501);
   size_t kept = 0;
   for (unsigned i = 0; i < 4000; ++i) {

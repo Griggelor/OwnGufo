@@ -6,7 +6,7 @@ import shutil
 import sys
 from zipfile import ZipFile
 
-from adapter_config import STOCK_SHA, NATIVE_MARKERS, WAVE69, WAVE70, WAVE71, WAVE72, WAVE73, WAVE79, WAVE80, WAVE81, WAVE82, WAVE83, WAVE84, marker_offsets
+from adapter_config import STOCK_SHA, NATIVE_MARKERS, WAVE69, WAVE70, WAVE71, WAVE72, WAVE73, WAVE79, WAVE80, WAVE81, WAVE82, WAVE83, WAVE84, WAVE85, marker_offsets
 from build65 import HOSTS, MODULES, LAUNCHERS, PY_SHA, digest, hashes, write_checked
 from pack_gufo import package_gufo
 
@@ -25,7 +25,7 @@ def require(condition, reason):
 
 
 def stage_engine(archive, root, engine_sha, native):
-    require(type(native) is int and native in (0, 68, 69, 70, 71, 72, 73, 79, 80, 81, 82, 83, 84), "Bad native generation")
+    require(type(native) is int and native in (0, 68, 69, 70, 71, 72, 73, 79, 80, 81, 82, 83, 84, 85), "Bad native generation")
     home = root / "gufo"
     package_gufo(home, archive=archive, expected_sha256=engine_sha)
     exe = home / "gufo.exe"
@@ -44,7 +44,8 @@ def stage_engine(archive, root, engine_sha, native):
                 all((x in binary) == (native >= 81) for x in WAVE81) and
                 all((x in binary) == (native >= 82) for x in WAVE82) and
                 all((x in binary) == (native >= 83) for x in WAVE83) and
-                all((x in binary) == (native == 84) for x in WAVE84),
+                all((x in binary) == (native >= 84) for x in WAVE84) and
+                all((x in binary) == (native == 85) for x in WAVE85),
                 "Wrong generation of native overlay")
     else:
         require(engine_sha == STOCK_ZIP and digest(exe) == STOCK_SHA, "Unexpected upstream engine")
@@ -77,7 +78,7 @@ def stage_engine(archive, root, engine_sha, native):
 def assemble(adapter, engine, root, target, source, engine_sha, native_source):
     native = 0
     if native_source != "stock":
-        require(re.fullmatch(r"(?:(?:69|70|71|72|73|79|80|81|82|83|84):)?[0-9a-f]{40}", native_source), "Bad overlay revision")
+        require(re.fullmatch(r"(?:(?:69|70|71|72|73|79|80|81|82|83|84|85):)?[0-9a-f]{40}", native_source), "Bad overlay revision")
         native = int(native_source[:2]) if ":" in native_source else 68
         native_source = native_source.split(":")[-1]
     root.mkdir(exist_ok=False, parents=True)
@@ -86,7 +87,7 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
         z.extractall(root)
     manifest = root / "manifest.json"
     info = json.loads(manifest.read_bytes())
-    require(info["adapter"] == "G84" and info["source"] == source and
+    require(info["adapter"] == "G85" and info["source"] == source and
             info["runtime_sha256"] == PY_SHA and info["engine"] is None and
             info["sha256"] == hashes(root), "Bad adapter manifest")
     a = root / "Adapter"
@@ -174,7 +175,7 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
             require(digest(target_exe) == pin[exe_key], f"Unexpected {folder} executable")
             for key in (folder + "_source", archive_key, exe_key):
                 info[key] = pin[key]
-    info.update(adapter_zip_sha256=digest(adapter), engine="gufo-org/gufo CI " + {69: UPSTREAM69, 70: UPSTREAM70, 71: UPSTREAM71, 72: UPSTREAM72, 73: UPSTREAM73, 79: UPSTREAM73, 80: UPSTREAM73, 81: UPSTREAM73, 82: UPSTREAM73, 83: UPSTREAM73, 84: UPSTREAM73}.get(native, UPSTREAM),
+    info.update(adapter_zip_sha256=digest(adapter), engine="gufo-org/gufo CI " + {69: UPSTREAM69, 70: UPSTREAM70, 71: UPSTREAM71, 72: UPSTREAM72, 73: UPSTREAM73, 79: UPSTREAM73, 80: UPSTREAM73, 81: UPSTREAM73, 82: UPSTREAM73, 83: UPSTREAM73, 84: UPSTREAM73, 85: UPSTREAM73}.get(native, UPSTREAM),
                 native_generation=native or None,
                 native_overlay=native_source if native else None, engine_zip_sha256=engine_sha,
                 engine_exe_sha256=exe_sha, sha256=hashes(root))

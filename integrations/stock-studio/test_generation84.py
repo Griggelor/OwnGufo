@@ -43,7 +43,7 @@ class Native84(unittest.TestCase):
         from test_baseline79 import HistoricalComparison as H, series
         H.setUpClass()
         ref, now = (series(g, H.cases, H.short) for g in (83, 84))
-        pin = dict(generation=84, exe_sha256="e"*64, native=True, hip_sha256=compare79.RUNTIME)
+        pin = dict(generation=84, exe_sha256=compare79.ENGINE84, native=True, hip_sha256=compare79.RUNTIME)
         out = compare79.compare(ref, now, pin)
         for key in ("image", "text"):
             self.assertEqual(out[key]["status"], "paired")

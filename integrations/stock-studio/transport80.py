@@ -36,6 +36,7 @@ def _eligible(payload):
 class WireInfo:
     """Per request. Publish only after all borrowed ranges are validated."""
     skip84 = None
+    detail85 = None
     active = False
     escaped = True
     simd84 = False
@@ -222,7 +223,7 @@ def _emit(value, write, encoder, literals):
 
 # Only object values under literal URL keys. Keep the quotes in the JSON
 # document. Never remove structural characters, escapes or control bytes.
-_URL = re.compile(br'"(?:url|image_url)"[ \t\r\n]*:[ \t\r\n]*"(data:image/[A-Za-z0-9.+-]{1,48};base64,)')
+_URL = re.compile(br'"(?:url|image_url)"[ \t\r\n]*:[ \t\r\n]*"(data:image\\?/[A-Za-z0-9.+-]{1,48};base64,)')
 _UNSAFE = (*range(32), ord('\\'))
 _SIDE = 1 << 20
 
@@ -276,30 +277,81 @@ def _span84(raw, a, b, wire):
         raw[i:min(i+_CHUNK, b)].isascii() for i in range(a, b, _CHUNK)))
 
 
+_BASE64_85 = re.compile(br"[A-Za-z0-9+/]+")
+_CONTROL85 = re.compile(br"[\x00-\x1f]")
+_HIGH85 = re.compile(br"[\x80-\xff]")
+
+
+def _failure85(raw, a, b, fallback=None):
+    if _CONTROL85.search(raw, a, b):
+        return "control"
+    if _HIGH85.search(raw, a, b):
+        return "nonascii"
+    if fallback:
+        return fallback
+    return "escape" if raw.find(b"\\", a, b) >= 0 else "scanner"
+
+
+def _slash85(raw, a, b, wire, allowance):
+    # The regex already validated the MIME prefix. Accept exactly the JSON
+    # escape for slash. A doubled backslash, escaped quote, control, or any
+    # other escape must still go through the ordinary JSON decoder.
+    slashes = raw.count(br"\/", a, b)
+    if not slashes:
+        return None, _failure85(raw, a, b)
+    if slashes > allowance:
+        return None, "side"
+    value = raw[a:b].translate(None, b"\\")
+    # Each pair contains exactly one backslash and pairs cannot overlap.
+    # An additional backslash (including a doubled escape) fails this check.
+    if b - a - len(value) != slashes:
+        return None, _failure85(raw, a, b)
+    start = value.index(b",") + 1
+    end = len(value)
+    if value.endswith(b"=="):
+        end -= 2
+        pad = b"AQgw"
+    elif value.endswith(b"="):
+        end -= 1
+        pad = b"AEIMQUYcgkosw048"
+    else:
+        pad = None
+    if (end <= start or (len(value) - start) % 4
+            or (pad and value[end-1] not in pad)
+            or not _BASE64_85.fullmatch(value, start, end)):
+        return None, _failure85(raw, a, b, "base64")
+    if not _span84(value, 0, len(value), wire):
+        return None, "scanner"
+    return memoryview(value), None
+
+
 def read_media(raw, unique, finite_number, *, literals=None, wire=None):
     """Parse UTF-8 bytes without widening a whole image to 2/4-byte Unicode.
 
-    A candidate must be a complete, unescaped, printable ASCII value.
+    Every emitted URI must be printable ASCII without JSON escapes.
+    Only the wire path may normalize slash escapes in strict Base64.
     The stdlib still parses all JSON structure and every other value. The
     ordinary interface restores strings before translation. On the internal
     wire path only, validated message images can remain views until send.
     None requests ordinary decoding. No cache survives this call.
     """
     if wire is not None:
+        wire.detail85 = None if type(raw) is bytes else "mutable"
         wire.skip84 = None if type(raw) is bytes else "unsafe"
     if type(raw) is not bytes:
         wire = None
 
-    def skip(reason):
+    def skip(reason, detail=None):
         if wire is not None:
             wire.skip84 = reason
+            wire.detail85 = detail
         return None
 
     medium = wire is not None and (5 << 19) <= len(raw) <= (4 << 20)
     side = len(raw)//2 if medium else _SIDE
     minimum = (2 if medium else 4) * _CHUNK
     if (len(raw) < _SIDE or raw.find(b';', 0, side + 80) < 0
-            or raw.find(b'"data:image/', 0, side + 16) < 0
+            or raw.find(b'"data:image', 0, side + 16) < 0
             or raw.find(b'url"', 0, side) < 0):
         return skip("missing")
     # Keep offsets only until the group qualifies. Small candidates expand
@@ -308,16 +360,16 @@ def read_media(raw, unique, finite_number, *, literals=None, wire=None):
     pos = covered = seen = extra = 0
     while match := _URL.search(raw, pos, covered + side + 80):
         if match.start() and raw[match.start() - 1] == 92:
-            return skip("unsafe")
+            return skip("unsafe", "key_escape")
         seen += 1
         a = match.start(1)
         if seen > 64:
             return skip("limit")
         if a - covered > side:
-            return skip("coverage")
+            return skip("coverage", "side")
         b = raw.find(b'"', match.end())
         if b < 0:
-            return skip("unsafe")
+            return skip("unsafe", "unterminated")
         pos = b + 1
         if b - a < minimum:
             if not medium or b - a < _CHUNK:
@@ -334,26 +386,43 @@ def read_media(raw, unique, finite_number, *, literals=None, wire=None):
         covered -= extra
     if len(ranges) > 32:
         return skip("limit")
-    if (not ranges or len(raw) - covered > min(side, len(raw)//2)
-            or covered < minimum * len(ranges)):
-        return skip("coverage")
+    if not ranges:
+        return skip("coverage", "small")
+    if len(raw) - covered > side or len(raw) - covered > len(raw)//2:
+        return skip("coverage", "side")
+    if covered < minimum * len(ranges):
+        return skip("coverage", "average")
 
     parts, spans = [], {}
     view = memoryview(raw)
-    offset = 0
+    offset = removed = 0
     for a, b in ranges:
+        span = view[a:b]
         if not _span84(raw, a, b, wire):
-            return skip("unsafe")
+            if wire is None:
+                return None
+            allowance = min(side, len(raw)//2) - (len(raw) - covered + removed)
+            span, detail = _slash85(raw, a, b, wire, allowance)
+            if detail == "side":
+                return skip("coverage", detail)
+            if detail:
+                return skip("unsafe", detail)
+            if len(span) < (_CHUNK if medium else minimum):
+                return skip("coverage", "small")
+            removed += b - a - len(span)
+            if covered - removed < minimum * len(ranges):
+                return skip("coverage", "average")
         # A literal NUL is invalid JSON. Its only valid spelling is \u0000.
         # Exclude it from every original fragment before inserting any marker.
         if raw.find(b'\\u0000', offset, a) >= 0:
-            return skip("unsafe")
+            return skip("unsafe", "marker")
         slot = str(len(spans))
-        spans['\0' + slot] = view[a:b]
+        spans['\0' + slot] = span
         parts.extend((view[offset:a], b'\\u0000' + slot.encode("ascii")))
         offset = b
     if raw.find(b'\\u0000', offset) >= 0:
-        return skip("unsafe")
+        return skip("unsafe", "marker")
+    covered -= removed
     parts.append(view[offset:])
     images = len(spans)
     validated, placements = {}, []
@@ -391,6 +460,8 @@ def read_media(raw, unique, finite_number, *, literals=None, wire=None):
         raise ValueError("Unconsumed media value")
     del decoded
     if wire:
+        if removed:
+            wire.detail85 = "normalized"
         opaque = _opaque_images(payload, images)
         wire.history86 = not opaque and _history86(payload, placements)
         # A long text plus a single non-BMP character can widen the whole

@@ -10,7 +10,7 @@ import ctypes as c
 from copy import copy
 from uuid import UUID
 
-from adapter_config import CAPACITY, NATIVE82, NATIVE83, NATIVE84, plan
+from adapter_config import CAPACITY, NATIVE82, NATIVE83, NATIVE84, NATIVE85, plan
 from flash70 import offline_flash
 from memory_watch import _Host, _local_commit, _try, _bind, _Value
 
@@ -28,6 +28,23 @@ QWEN = {
 }
 
 
+# Dynamic 3.5 (Gufo PR #2662) replaces split 1 only.
+QWEN35_FIRST = {"gufo-qwen4-q4": 25096552544, "gufo-qwen4-q8": 41651081312}
+
+
+def qwen_limit(parts, label):
+    legacy, _ = QWEN[parts.profile.name, parts.mode]
+    return 262144 if label == NATIVE85 and parts.mode == "dflash2" else legacy
+
+
+def _qwen_match(parts, context, sizes, label):
+    spec = QWEN.get((parts.profile.name, parts.mode))
+    if spec is None or not 8192 <= context <= qwen_limit(parts, label):
+        return False
+    return sizes == spec[1] or (
+        label == NATIVE85 and sizes == [QWEN35_FIRST[parts.profile.name], *spec[1][1:]])
+
+
 def _splits(parts):
     count = int(parts.profile.first[-10:-5])
     paths = [parts.model] + [
@@ -36,7 +53,7 @@ def _splits(parts):
     return paths
 
 
-def _estimate(parts, context):
+def _estimate(parts, context, label=None):
     paths = _splits(parts)
     count = len(paths)
     try:
@@ -75,13 +92,18 @@ def _estimate(parts, context):
                           field64_kv_adjusted_bytes=94581*MIB - delta,
                           field64_target_kv_delta_bytes=abs(delta),
                           field64_delta_is_saving=int(delta > 0))
-    elif ((spec := QWEN.get((parts.profile.name, parts.mode))) is not None
-          and 8192 <= context <= spec[0] and sizes == spec[1]):
+    elif _qwen_match(parts, context, sizes, label):
         # This is an early rejection screen, not an estimate of resident bytes.
         # Allow all files plus our 16 GiB staging margin. The engine separately
         # checks the counted tensors, scratch, context growth and pinned host.
         fields.update(qwen_size_match=1, workspace_est_bytes=16384*MIB,
                       gpu_est_bytes=sum(sizes) + 16384*MIB)
+        if label == NATIVE85 and parts.mode == "dflash2":
+            # Logical shapes within the margin, not additional allocations.
+            # DeclareSessionState: 40/4 attention layers + speculative KV.
+            # VisionStateBytes: 2048 floats and 3 int32s per position.
+            fields.update(qwen_kv_pool_shape_bytes=11 * (2048*context + 256*(context//4 + 1)),
+                          qwen_vision_shape_bytes=8204*context + 64)
     return fields
 
 
@@ -93,7 +115,8 @@ def _format(fields):
 def plan67(args, parts):
     offline = copy(args)
     offline.allow_flash_next = False
-    fields = offline_fields(parts, args.ctx_size) if args.memory_plan else _estimate(parts, args.ctx_size)
+    fields = (offline_fields(parts, args.ctx_size) if args.memory_plan else
+              _estimate(parts, args.ctx_size, getattr(args, "engine_label", None)))
     return plan(offline, parts) + " " + _format(fields)
 
 
@@ -448,7 +471,8 @@ def flash_scenarios(fields, mode):
 
 
 def offline_fields(parts, context):
-    fields = _estimate(parts, context)
+    # Model-only scenario. A launch still requires verified engine identity.
+    fields = _estimate(parts, context, NATIVE85)
     if fields.get("offline_only"):
         fields.update(_flash_reference())
         paths = _splits(parts)
@@ -645,7 +669,8 @@ def nano_budget82(requested, floor, ram, commit):
 def require67(args, parts, note):
     if not getattr(args, "strict_vram", False) or args.memory_plan:
         return
-    fields = _estimate(parts, args.ctx_size)
+    label = getattr(args, "engine_label", None)
+    fields = _estimate(parts, args.ctx_size, label)
     estimate = fields["gpu_est_bytes"]
     if estimate is None or args.cache_ram_mib is None:
         note("event=memory_preflight result=blocked reason=unknown_plan")
@@ -657,8 +682,7 @@ def require67(args, parts, note):
     checkpoint = args.cache_ram_mib * MIB
     floor = max(HOST_RESERVE, (args.cache_reserve_mib or 0) * MIB)
     host_need = checkpoint + floor
-    label = getattr(args, "engine_label", None)
-    if label in (NATIVE82, NATIVE83, NATIVE84) and parts.profile.name == "gufo-nano":
+    if label in (NATIVE82, NATIVE83, NATIVE84, NATIVE85) and parts.profile.name == "gufo-nano":
         requested = args.cache_ram_mib
         args.cache_ram_mib, host_need = nano_budget82(requested, floor, ram, commit)
         reason = ("too_small" if 0 < requested < 44 else
@@ -689,7 +713,7 @@ def require67(args, parts, note):
         if any(key in failures for key in ("dedicated_low", "dxgi_local_low")) and max_ctx is not None:
             advice = (f" Estimated GPU context limit: {max_ctx} positions." if max_ctx else
                       " No context fits the conservative GPU estimate. Free GPU memory first.")
-        if label in (NATIVE82, NATIVE83, NATIVE84) and ("ram_low" in failures or "commit_low" in failures):
+        if label in (NATIVE82, NATIVE83, NATIVE84, NATIVE85) and ("ram_low" in failures or "commit_low" in failures):
             advice += f" Free at least {host_need // MIB} MiB of both RAM and commit before loading."
         raise ValueError("Strict memory preflight blocked launch. Check " + ", ".join(failures) + "." + advice)
 

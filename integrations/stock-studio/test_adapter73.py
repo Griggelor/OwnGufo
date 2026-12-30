@@ -111,7 +111,7 @@ class Assembly73(unittest.TestCase):
         (rt.parent / "diagnose.py").write_bytes((src / "checks/field64.py").read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
-        info = dict(adapter="G84", engine=None, runtime_sha256=package.PY_SHA,
+        info = dict(adapter="G85", engine=None, runtime_sha256=package.PY_SHA,
                     sha256=package.hashes(stage), source=self.source)
         with ZipFile(self.adapter, "x") as z:
             z.writestr("manifest.json", json.dumps(info))
@@ -444,7 +444,7 @@ class LabAssembly:
         self.assertEqual(label, f"OwnGufo-G{self.generation}-4da5cd87")
         self.assertIn(label, cfg.CAPACITY)
         self.assertIn(label, cfg.PINNED)
-        self.assertEqual(cfg.ADAPTER_REVISION, "G84")
+        self.assertEqual(cfg.ADAPTER_REVISION, "G85")
         self.assertEqual(set(cfg.WAVE81), {b"OWNGUFO_BASE81", b"fast81=", b"possible81=", b"skip81=", b"probe81=", b"guided81="})
         index = rt / f"native{self.generation}.index"
         with patch.object(cfg, "__file__", str(rt / "adapter_config.py")):
@@ -648,14 +648,14 @@ from smoke71 import Stop
 assert Path(p.__file__).parent == runtime
 with redirect_stdout(StringIO()) as out:
     assert bridge.main(["--version"], p.ADAPTER.parent / "gufo") == 0
-assert "Gufo Studio G84," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
+assert "Gufo Studio G85," in out.getvalue() and f"OwnGufo-G{generation}-4da5cd87" in out.getvalue()
 p.os = SimpleNamespace(name="nt")
 with patch.object(p, "select_model") as dialog, patch.object(p, "filter_trial") as trial:
     sys.argv = ["probe70.py", "--host-trial", "--check-install"]
-    if generation == 84:
+    if generation == 85:
         with redirect_stdout(StringIO()) as out:
             assert p.main() == 0
-        assert out.getvalue().strip() == "G84 install OK"
+        assert out.getvalue().strip() == "G85 install OK"
         dialog.assert_called_once_with(check=True)
         sys.argv.pop()
         with patch("builtins.input", return_value="nein"), redirect_stdout(StringIO()) as out:
@@ -666,7 +666,7 @@ with patch.object(p, "select_model") as dialog, patch.object(p, "filter_trial") 
         try:
             p.main()
         except Stop as exc:
-            assert str(exc) == "matching_G84_required"
+            assert str(exc) == "matching_G85_required"
         else:
             raise AssertionError("an old engine reached the host trial")
         dialog.assert_not_called()
@@ -733,3 +733,16 @@ class Assembly84(Assembly83):
                 cfg.marker_offsets(binary, 84)
         with self.assertRaisesRegex(ValueError, "Wrong generation"):
             package.stage_engine(self.engine, self.root / "wrong84", self.pin["sha256"], 83)
+
+
+class Assembly85(Assembly84):
+    generation = 85
+
+    def test_require_every_g85_marker(self):
+        self.assertEqual(cfg.STRICT85, cfg.STRICT84 + cfg.WAVE85)
+        for marker in cfg.WAVE85:
+            binary = b"|".join(key for key in cfg.STRICT85 if key != marker)
+            with self.assertRaisesRegex(ValueError, "Incomplete G85"):
+                cfg.marker_offsets(binary, 85)
+        with self.assertRaisesRegex(ValueError, "Wrong generation"):
+            package.stage_engine(self.engine, self.root / "wrong85", self.pin["sha256"], 84)
