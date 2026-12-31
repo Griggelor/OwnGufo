@@ -1,4 +1,6 @@
 #include <array>
+#include <chrono>
+#include <thread>
 #include <bit>
 #include <cstdio>
 #include <stdexcept>
@@ -146,6 +148,9 @@ Times96 run96() {
       }
     }
   }
+  // Keep the buffers observable by Windows performance counters even on
+  // fast machines. All HIP event pairs and result checks are finished.
+  std::this_thread::sleep_for(std::chrono::milliseconds(2000));
   return times;
 }
 }  // namespace
