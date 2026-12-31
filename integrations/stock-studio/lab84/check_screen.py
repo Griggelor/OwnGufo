@@ -13,6 +13,7 @@ HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 import screen84
 from test_baseline79 import HistoricalComparison, series
+from lab83.series_cases import cases
 
 
 def check(ok):
@@ -63,22 +64,8 @@ def replay():
             if not valid:
                 check(result=={"status":"incomplete_or_invalid"})
             return result
-        current=screen84.audit.read(HERE.parent/"engine67.json")["exe_sha256"]
-        archived=screen84.audit.ENGINE82
-        revisions=("G86","G85","G84","G83","G82R3","G82R2","G81R2","G81R3","G81R4","G81R5","G82","G82R1")
         passed=0
-        for revision in revisions:
-            g=86 if revision=="G86" else 85 if revision=="G85" else 84 if revision=="G84" else 83 if revision=="G83" else 82 if revision.startswith("G82") else 81
-            data=series(g,HistoricalComparison.cases,HistoricalComparison.short)
-            data["adapter_revision"]=revision
-            digest=current if revision=="G86" else screen84.audit.ENGINE85 if revision=="G85" else screen84.audit.ENGINE84 if revision=="G84" else screen84.audit.ENGINE83 if revision=="G83" else screen84.audit.ENGINE82R3 if revision=="G82R3" else screen84.audit.ENGINE82R2 if revision=="G82R2" else archived if g==82 else screen84.audit.ENGINE81
-            for run in data["runs"]:
-                run["adapter_revision"]=revision
-                run["run_info"]["engine"]=digest
-            if revision=="G86" and current in (archived, screen84.audit.ENGINE85, screen84.audit.ENGINE84, screen84.audit.ENGINE83, screen84.audit.ENGINE82R3):
-                # A pre-build checkout must reject a relabelled archive.
-                execute(json.dumps(data),False)
-                continue
+        for data in cases(series,HistoricalComparison,screen84.audit,execute):
             passed+=1
             out=execute(json.dumps(data),True)
             check(out["recommendation"] is None)
@@ -117,7 +104,8 @@ def replay():
             sample=deepcopy(data)
             edit(sample)
             execute(json.dumps(sample),False)
-    print(passed, "synthetic series and", 7+len(revisions)-passed, "rejections PASS")
+    check(passed==13)
+    print(passed, "synthetic series and", 7+2, "rejections PASS")
 
 
 if __name__=="__main__":

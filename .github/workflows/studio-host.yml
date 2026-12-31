@@ -5,6 +5,12 @@ on:
     branches: [studio]
     paths:
       - '.github/workflows/studio-host.yml'
+      - 'integrations/stock-studio/lab83/series_cases.py'
+      - 'integrations/stock-studio/lab83/caps.py'
+      - 'integrations/stock-studio/lab84/screen84.py'
+      - 'integrations/stock-studio/lab84/check_screen.py'
+      - 'integrations/stock-studio/lab85/suffix85.py'
+      - 'integrations/stock-studio/lab85/check_suffix.py'
       - 'integrations/stock-studio/lab90/**'
       - 'integrations/stock-studio/native87/**'
       - 'integrations/stock-studio/lab96/**'
