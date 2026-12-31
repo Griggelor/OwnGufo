@@ -18,8 +18,18 @@ COST = r"""
     const char* cause87 = "none";
     int calls87 = 0, target87 = 0, listed87 = 0, offered87 = 0, chosen87 = 0;
     int p87 = -1, winner87 = 0, drawn87 = 0, fallback87 = 0;
-    int marks87 = 0, trunk87 = -1, projection87 = -1;
-    long long sync87 = 0, select87 = 0;
+    int carry87 = 0, saved87 = 0, marks87 = 0, trunk87 = -1, projection87 = -1;
+    long long sync87 = 0, select87 = 0, draw87 = 0;
+    struct DrawScope87 {
+      Cost79* cost;
+      Clock::time_point start{};
+      explicit DrawScope87(Cost79* c) : cost(c && c->trace ? c : nullptr) {
+        if (cost) start = Clock::now();
+      }
+      ~DrawScope87() {
+        if (cost) cost->draw87 += Us(Clock::now() - start);
+      }
+    };
     Clock::time_point target_start87{};
     long long target_us87 = -1;
     static bool Retain87(float p) {
@@ -37,10 +47,10 @@ COST = r"""
           "event=nano_step87 source=%s cause=%s proposals=%zu accepted=%zu "
           "calls=%d rows=%d p_milli=%d offered=%d kept=%d candidates=%d "
           "winner=%d compact=%d full=%d round_us=%lld draft_us=%lld target_us=%lld "
-          "trunk_us=%d head_us=%d picker_us=%lld select_us=%lld\n",
+          "trunk_us=%d head_us=%d picker_us=%lld list_us=%lld draw_us=%lld wait_saved=%d\n",
           label, cause87, proposed, accepted, calls87, target87, p87, offered87,
           chosen87, listed87, winner87, drawn87, fallback87, round_us, Us(draft),
-          target_us87, trunk87, projection87, sync87, select87);
+          target_us87, trunk87, projection87, sync87, select87, draw87, saved87);
     }
 """
 
@@ -85,7 +95,10 @@ FRONTIER = r"""  // The verifier takes ForwardToken when no draft was produced. 
       e.CheckedCompletion86("single-row candidate read");
       if (cost87->trace)
         cost87->sync87 += Engine::Cost79::Us(Engine::Cost79::Clock::now() - start87);
+      const auto list87 = cost87->trace ? Engine::Cost79::Clock::now() : Engine::Cost79::Clock::time_point{};
       auto row = MakeListedRow(*near87, true);
+      if (cost87->trace)
+        cost87->select87 += Engine::Cost79::Us(Engine::Cost79::Clock::now() - list87);
       if (row.whole && !row.top.empty() && row.winner86 >= 0 &&
           static_cast<std::size_t>(row.winner86) < kVocabRow) {
         const auto winner = static_cast<sampling::TokenId>(row.winner86);
@@ -101,6 +114,7 @@ FRONTIER = r"""  // The verifier takes ForwardToken when no draft was produced. 
 SAMPLE = r"""sampling::TokenId NemoChonkTargetExecutor::SampleLastLogits(
     sampling::SamplerState& sampler) {
   auto* cost87 = shared_->engine().solo79_;
+  Engine::Cost79::DrawScope87 drawing87(cost87);
   auto row = std::exchange(frontier87_, std::nullopt);
   if (cost87 && cost87->winner87 && row && filtered_ && filtered_->linear86 &&
       sampled_ && !coupled_ && !guided_ && !pending_) {
@@ -217,6 +231,27 @@ def apply(root):
                             most[i] > 0 && Engine::Cost79::Retain87(p);
         if (keep87) cost87->chosen87 = 1;
         if (!worth87 && !keep87) {""")
+    # After MtpDraftLanes synchronizes including TakeWaitError, only CPU
+    # planning runs up to the first BeginPass (one serialized slot).
+    edit(s, "  if (!top_ready81 || pending_ || !shared_->pending_.empty())\n    shared_->SettleAll();",
+         """  auto* cost87 = shared_->engine().solo79_;
+  const bool ready87 = cost87 && std::exchange(cost87->carry87, 0) == 1;
+  if ((!top_ready81 && !ready87) || pending_ || !shared_->pending_.empty())
+    shared_->SettleAll();
+  else if (ready87)
+    cost87->saved87 = 1;""")
+    edit(c, '  Synchronize("draft pick");\n  if (cost79) cost79->EndDraft();',
+         """  Synchronize("draft pick");
+  if (n == 1 && solo79_ && Cost79::Fast81()) solo79_->carry87 = 1;
+  if (cost79) cost79->EndDraft();""")
+    before(r, "            result = st.verifier->VerifyStep(", """            if (budget == 1) cost79.cause87 = "budget";
+""")
+    edit(h, "          label, cause87, proposed,", """          target87 == 1 && !proposed && !calls87 && std::string_view(cause87) == "budget"
+              ? "direct" : label, cause87, proposed,""")
+    anchor = "  const auto target = ListedDistribution(row, sampler);"
+    if src[s].count(anchor) != 2:
+        raise ValueError("G87 draw paths")
+    src[s] = src[s].replace(anchor, "  Engine::Cost79::DrawScope87 drawing87(shared_->engine().solo79_);\n" + anchor)
     for k, p in paths.items():
         p.write_bytes(src[k].encode())
     print("G87 target-only sampler, paid MTP experiment and profile installed")
