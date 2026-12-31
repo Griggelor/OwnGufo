@@ -22,12 +22,14 @@ def apply(root):
         for name, pair in pins.items():
             src = root / BASE / name
             data = src.read_bytes()
-            if src.is_symlink() or hashlib.sha256(data).hexdigest() != pair[0]:
+            # G87 preserves CRLF on HIP files from the Windows checkout.
+            canonical = data.replace(b"\r\n", b"\n")
+            if src.is_symlink() or hashlib.sha256(canonical).hexdigest() != pair[0]:
                 raise ValueError(f"G88 wrong G87 input {name}")
             original[src] = data
             target = stage / BASE / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+            target.write_bytes(canonical)
         for module in (mtp, lookup, gpu):
             module.apply(stage)
         for name, pair in pins.items():
