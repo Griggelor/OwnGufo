@@ -76,7 +76,10 @@ def servers(partial=False):
             try:
                 yield front, back
             finally:
+                # Stop the accept loop, then let the previous POST finish logging
+                # inside *its* patched sink, even after an intentionally early abort.
                 front.shutdown()
+                front.drain_post(timeout=5)
                 back.shutdown()
                 for thread in threads:
                     thread.join(2)
@@ -189,7 +192,8 @@ class CancelTests(unittest.TestCase):
                 result = cancel79.probe(front.proc, front.server_port, KEY, back.logs, body=BODY)
                 self.assertEqual(result["verdict"], "incomplete", back.logs)
                 self.assertEqual(result["reasons"], ["cancel_window_missed"])
-                self.assertEqual(len(back.calls), 2)
+                self.assertTrue(back.closed.wait(2), back.logs)
+                self.assertEqual([path for path, _ in back.calls], [bridge.COUNT, bridge.CHAT], back.logs)
 
     def test_wait_observed_after_disconnect_can_be_normal_cleanup(self):
         import cancel79

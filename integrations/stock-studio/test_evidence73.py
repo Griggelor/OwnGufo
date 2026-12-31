@@ -217,3 +217,7 @@ def run87(*args, **kwargs):
 
 
 prefill87 = prefill86 = prefill85 = prefill84
+
+
+def run88(*args, **kwargs):
+    return [s.replace("G87", "G88") for s in run87(*args, **kwargs)]

@@ -25,7 +25,7 @@ def studio(long=False):
                prefill_ms=count / 2, prefill_tps=2000., decode_ms=5000., decode_tps=80.,
                ttft_ms=count / 2 + 20, count_ms=1, duration_ms=count / 2 + 5100,
                client_ms=count / 2 + 5200)
-    report = dict(generation=87, adapter_revision="G87", requested_context=131072 if long else 8192,
+    report = dict(generation=88, adapter_revision="G88", requested_context=131072 if long else 8192,
                   verdict="pass", reasons=[], trial87="profile", argmax_original=False, chats=1,
                   temperature=1, requests=[row], run_info=dict(unchanged=True),
                   native87=dict(total=dict(rounds=150, proposals=300, accepted=200,
@@ -112,7 +112,7 @@ class Reference(unittest.TestCase):
             self.assertEqual(payload.pop("model"), "nano-local")
             self.assertEqual(json.dumps(dict(model="gufo-nano", **payload)).encode(), body)
             self.assertNotIn(b"DO_NOT_REPLAY", raw)
-            result, = self.path.parent.glob("Nano-G87-Referenz-*.json")
+            result, = self.path.parent.glob("Nano-G88-Referenz-*.json")
             text = result.read_text()
             info = json.loads(text)
             self.assertFalse(info["comparable"])
@@ -164,7 +164,7 @@ class Reference(unittest.TestCase):
                 with self.assertRaisesRegex(c.Stop, error):
                     c.run(self.path, port, "/v1", "nano", False)
                 self.assertEqual(len(seen), 1)
-            target, = self.path.parent.glob("Nano-G87-Referenz-*.json")
+            target, = self.path.parent.glob("Nano-G88-Referenz-*.json")
             self.assertEqual(json.loads(target.read_text())["status"], "failed")
             target.unlink()
 
@@ -204,7 +204,7 @@ class Reference(unittest.TestCase):
                 f'"{self.path}"', "kurz", str(port), "", "nano-local", "JA"]), redirect_stdout(StringIO()):
             self.assertEqual(c.main([]), 0)
             self.assertEqual(len(seen), 1)
-        result, = self.path.parent.glob("Nano-G87-Referenz-*.json")
+        result, = self.path.parent.glob("Nano-G88-Referenz-*.json")
         info = json.loads(result.read_text())
         self.assertIn("decode_ms_missing", info["limitations"])
         self.assertFalse(info["comparable"])

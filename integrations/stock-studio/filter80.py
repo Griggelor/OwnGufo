@@ -1,4 +1,4 @@
-"""Validate G80–G87 adjacent Nano pass and filter records for the 131k field profile.
+"""Validate G80–G88 adjacent Nano pass and filter records for the 131k field profile.
 
 Keep one pending pass and an interval for its request's possible cache prefix.
 Never retain log lines, prompts, arbitrary fields or user-controlled identifiers.
@@ -115,7 +115,7 @@ def _bounds(pass_data, v):
 
 
 def record(event, f, chat, counts, failed):
-    """Call on every native event inside the active G80–G87 request."""
+    """Call on every native event inside the active G80–G88 request."""
     pending = chat.pop(PENDING, None)
     if pending is not None and event != "nano_filter80":
         failed.add("filter80_order")
@@ -136,7 +136,7 @@ def record(event, f, chat, counts, failed):
         if f.get("stage") != "checked" or rows != pending[0]:
             raise ValueError
         v = {k: _number(f, k) for k in ("enabled", *COUNTERS)}
-        if counts.get("generation") in (84, 85, 86, 87):
+        if counts.get("generation") in (84, 85, 86, 87, 88):
             v.update({k: _number(f, k) for k in RECOVERY})
         elif any(k in f for k in RECOVERY):
             raise ValueError
@@ -265,11 +265,11 @@ def _position(row, buckets, rows, min_unfiltered_passes):
 
 
 def validate_run(run, mode):
-    """Validate persisted G80–G87 filter evidence, without trusting the verdict."""
+    """Validate persisted G80–G88 filter evidence, without trusting the verdict."""
     try:
-        if type(mode) is not int or mode not in (0, 1) or _uint(run, "generation") not in (80, 81, 82, 83, 84, 85, 86, 87):
+        if type(mode) is not int or mode not in (0, 1) or _uint(run, "generation") not in (80, 81, 82, 83, 84, 85, 86, 87, 88):
             return False
-        current = run["generation"] in (84, 85, 86, 87)
+        current = run["generation"] in (84, 85, 86, 87, 88)
         requests = run["requests"]
         if not isinstance(requests, list) or not requests or _uint(run, "chats") != len(requests):
             return False

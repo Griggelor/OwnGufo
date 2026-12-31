@@ -89,7 +89,7 @@ class Paths(unittest.TestCase):
             self.assertTrue(monitor.call_args.kwargs["strict"])
             proc.stdout.close.assert_called_once()
             proc.stdin.close.assert_called_once()
-            path, = (root/"Adapter").glob(f"{'Nano' if number == 96 else 'OwnGufo'}-G87-{label}-*.json")
+            path, = (root/"Adapter").glob(f"{'Nano' if number == 96 else 'OwnGufo'}-G88-{label}-*.json")
             report = json.loads(path.read_bytes())
             self.assertEqual((report["lab"], report["trial"]), (number, trial))
             return status, report

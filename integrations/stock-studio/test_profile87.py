@@ -1,4 +1,4 @@
-"""Path, evidence, sampling and activation checks for G87."""
+"""Path, evidence, sampling and activation checks for G88."""
 import json
 import re
 import unittest
@@ -79,7 +79,7 @@ class Profile(unittest.TestCase):
         self.assertIn("profile87_counts", obs.check(report,"combined"))
 
     def test_loopback_to_actual_report_and_fixture(self):
-        original, real = test_probe70.run87, p.run
+        original, real = test_probe70.run88, p.run
         def fake_log():
             out = []
             for line in original():
@@ -88,7 +88,7 @@ class Profile(unittest.TestCase):
                     out.append(make(int(f["proposed"]),int(f["accepted"]),int(f["depth"]),f["source"]))
                 out.append(line)
             return out
-        with patch.object(test_probe70, "run87", fake_log), patch.object(
+        with patch.object(test_probe70, "run88", fake_log), patch.object(
                 p, "run", lambda *a, **k:real(*a, **k, trial87="profile")):
             report = test_probe70.Run().simulate(studio=True)
         self.assertEqual(report["verdict"], "pass", report["reasons"])
@@ -112,25 +112,25 @@ class Modes(unittest.TestCase):
     def test_cli_and_sanitized_child(self):
         with patch.object(bridge,"require67"):
             hostile = dict(OWNGUFO_TRIAL87="combined", OWNGUFO_PROFILE87="1", OWNGUFO_HEAD87="1")
-            self.launch(p.config.NATIVE87, env=hostile)
+            self.launch(p.config.NATIVE88, env=hostile)
             self.assertFalse(any(k.endswith("87") for k in self.started[-1][1]))
             for mode in obs.MODES:
-                self.launch(p.config.NATIVE87, ["--nano-trial87",mode])
+                self.launch(p.config.NATIVE88, ["--nano-trial87",mode])
                 _, env, cmd = self.started[-1]
                 self.assertNotIn("--nano-trial87", cmd)
                 self.assertEqual({k:v for k,v in env.items() if k.endswith("87") or k=="OWNGUFO_TRACE73"},
                                  obs.flags(mode,profile=mode=="profile"))
-                self.launch(p.config.NATIVE87, env=dict(OWNGUFO_FIELD_TEST="1", OWNGUFO_TRIAL87=mode))
+                self.launch(p.config.NATIVE88, env=dict(OWNGUFO_FIELD_TEST="1", OWNGUFO_TRIAL87=mode))
                 _, env, _ = self.started[-1]
                 self.assertEqual({k:v for k,v in env.items() if k.endswith("87") or k=="OWNGUFO_TRACE73"},
                                  obs.flags(mode,profile=True))
             for opts in (["--nano-trial87","bad"], ["--nano-trial87","head","--memory-plan"]):
                 with self.assertRaises(ValueError):
-                    self.launch(p.config.NATIVE87,opts)
+                    self.launch(p.config.NATIVE88,opts)
             with self.assertRaises(ValueError):
                 self.launch(p.config.NATIVE86, ["--nano-trial87","lookup"])
             with self.assertRaises(ValueError):
-                self.launch(p.config.NATIVE87,env=dict(OWNGUFO_FIELD_TEST="1", OWNGUFO_TRIAL87="head",
+                self.launch(p.config.NATIVE88,env=dict(OWNGUFO_FIELD_TEST="1", OWNGUFO_TRIAL87="head",
                                                       OWNGUFO_CONTROL86="original"))
 
     def test_lab_order_and_stop(self):
@@ -152,7 +152,7 @@ class Modes(unittest.TestCase):
                 else:
                     self.assertEqual(p.laboratory87(self.base[1],"d"*64,long),0)
             self.assertEqual(tuple(calls), ("profile","combined") if long else obs.MODES[:2] if fail else obs.MODES)
-            path, = self.root.glob("Nano-G87-Labor-*.json")
+            path, = self.root.glob("Nano-G88-Labor-*.json")
             data = json.loads(path.read_bytes())
             self.assertEqual(data["verdict"],"fail" if fail else "pass")
             self.assertEqual(len(data["runs"]),len(calls))

@@ -100,9 +100,9 @@ class Control(unittest.TestCase):
     launch = test_g66.Launch.launch
 
     def test_isolation(self):
-        for label, field, control, expected in ((probe70.config.NATIVE87, "1", "original", "1"),
-                                                (probe70.config.NATIVE87, "0", "original", None),
-                                                (probe70.config.NATIVE87, "1", "1", None),
+        for label, field, control, expected in ((probe70.config.NATIVE88, "1", "original", "1"),
+                                                (probe70.config.NATIVE88, "0", "original", None),
+                                                (probe70.config.NATIVE88, "1", "1", None),
                                                 (probe70.config.NATIVE86, "1", "original", "1"),
                                                 (probe70.config.NATIVE85, "1", "original", None)):
             with patch.object(bridge, "require67"):
@@ -114,7 +114,7 @@ class Control(unittest.TestCase):
         for option, value in (("OWNGUFO_Q8_CONTROL80","original"), ("OWNGUFO_FILTER_CONTROL80","single"),
                               ("OWNGUFO_HOST_CONTROL81", "original")):
             with patch.object(bridge, "require67"), self.assertRaises(ValueError):
-                self.launch(probe70.config.NATIVE87, env={"OWNGUFO_FIELD_TEST":"1",
+                self.launch(probe70.config.NATIVE88, env={"OWNGUFO_FIELD_TEST":"1",
                             "OWNGUFO_CONTROL86":"original", option:value})
         with patch.object(probe70,"child") as proc:
             for opts in ({}, {"studio_sample":True, "context":131072}, {"studio_sample":True, "plus":True}):
@@ -142,11 +142,11 @@ class Control(unittest.TestCase):
             return r
         tick = iter(range(1000, 1100))
         with patch.object(p,"ADAPTER",self.root), patch.object(p, "run",side_effect=simulated), \
-                patch.object(p.config,"engine_home",return_value=self.root), patch.object(p.config,"identity",return_value=(p.config.NATIVE87,"a"*64)), \
+                patch.object(p.config,"engine_home",return_value=self.root), patch.object(p.config,"identity",return_value=(p.config.NATIVE88,"a"*64)), \
                 patch.object(p.pairs72,"power",return_value="balanced"), \
                 patch.object(p.time, "time_ns",side_effect=lambda: next(tick)*10**6):
             self.assertEqual(p.verify_trial86(self.base[1], "a"*64), 0)
-        path, = self.root.glob("Nano-G87-Verifikation-*.json")
+        path, = self.root.glob("Nano-G88-Verifikation-*.json")
         seq = json.loads(path.read_text())
         self.assertEqual(seq["comparison"]["order"], ["original","reuse","reuse","original"])
         self.assertEqual(seq["comparison"]["saved_pct"], [dict(decode_ms=10, verify_us=-100)]*2)

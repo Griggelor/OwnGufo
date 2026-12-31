@@ -9,7 +9,7 @@ import time
 
 import pairs72
 import thinking80
-from adapter_config import ADAPTER_REVISION, NATIVE87
+from adapter_config import ADAPTER_REVISION, NATIVE88
 from smoke71 import Stop
 
 PROFILES = ("gufo-qwen4-q4", "gufo-qwen4-q8")
@@ -36,10 +36,10 @@ class Evidence:
         event = f.get("event")
         if sum(k == "event" for k, _ in pairs) > 1:
             raise Stop("qwen_duplicate")
-        if re.match(r"^G[0-9]+\s", line) and not line.startswith("G87 "):
+        if re.match(r"^G[0-9]+\s", line) and not line.startswith("G88 "):
             raise Stop("qwen_identity")
-        if line.startswith("G87 engine="):
-            if (len(f) != len(pairs) or "identity" in self.seen or f.get("engine") != NATIVE87 or f.get("profile") not in PROFILES or
+        if line.startswith("G88 engine="):
+            if (len(f) != len(pairs) or "identity" in self.seen or f.get("engine") != NATIVE88 or f.get("profile") not in PROFILES or
                     f.get("profile") != self.report.get("profile") or
                     (f["profile"] == PROFILES[1] and f.get("draft") != "dflash2,") or
                     f.get("sha256") != self.report.get("engine","")[:16] or
@@ -212,7 +212,7 @@ def launch(api, model, digest):
         # Check both before launch and after measurement. Never combine an
         # earlier engine digest with a replaced runtime or its new pin.
         try:
-            if api.config.identity(api.config.engine_home(api.ADAPTER)) != (NATIVE87, digest):
+            if api.config.identity(api.config.engine_home(api.ADAPTER)) != (NATIVE88, digest):
                 raise Stop("qwen_identity")
             pin = (api.ADAPTER / "runtime" / "hip71.sha256").read_text(encoding="ascii").strip()
         except (OSError, ValueError):
@@ -221,8 +221,8 @@ def launch(api, model, digest):
             raise Stop("qwen_runtime")
         return pin
 
-    path = api.ADAPTER/(time.strftime("Qwen4-G87-Budget-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
-    report = dict(verdict="incomplete", generation=87, adapter_revision=ADAPTER_REVISION,
+    path = api.ADAPTER/(time.strftime("Qwen4-G88-Budget-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
+    report = dict(verdict="incomplete", generation=88, adapter_revision=ADAPTER_REVISION,
                   profile=profile.name, draft=parts.mode,
                   model_stat=pairs72.model_stat(parts), engine=digest, experiment={})
     path.touch(exist_ok=False)

@@ -44,7 +44,7 @@ def schema(thinking_defaults, host):
     add("--port", integer, None, "an integer from 1 to 65535")
     add("--parallel -np", integer, 1, "one slot (1)")
     add("--ctx-size -c", integer, 0, "an integer from 0 to 262144")
-    for flag in ("--nano-trace", "--memory-check", "--strict-vram", "--direct", "--no-context-shift", "--no-mmproj-auto", "--spec-default",
+    for flag in ("--image-survey88", "--nano-trace", "--memory-check", "--strict-vram", "--direct", "--no-context-shift", "--no-mmproj-auto", "--spec-default",
                  "--jinja", "--memory-plan", "--gufo-native-loading", "--allow-flash-next",
                  "--mmap", "--no-mmap"):
         add(flag, bool)
@@ -52,6 +52,8 @@ def schema(thinking_defaults, host):
     add("--reasoning", ("auto", "on", "off"))
     add("--reasoning-effort", EFFORTS)
     add("--reasoning-budget", integer, None, "an integer from -1 to 2147483647")
+    import profile88
+    add("--nano-trial88", profile88.MODES)
     add("--nano-trial87", ("dense", "profile", "head", "mtp", "lookup", "combined"))
     add("--nano-queues", ("auto", "inherit", "3"), "auto")
     add("--expert-mode", ("auto", "stream", "resident"))
@@ -182,7 +184,11 @@ def parse_launch(argv, *, thinking_defaults, host, note, require_model):
     errors = []
     options = schema(thinking_defaults, host)
     args, seen = scan(argv, options, errors)
-    if (args.nano_trace or args.nano_trial87) and (args.direct or args.memory_check or args.memory_plan):
+    if args.image_survey88 and (args.direct or args.memory_check or args.memory_plan):
+        errors.append("--image-survey88 needs a Studio run.")
+    if args.nano_trial88 and (args.nano_trial87 or args.nano_trace):
+        errors.append("Use only one Nano experiment.")
+    if (args.nano_trace or args.nano_trial87 or args.nano_trial88) and (args.direct or args.memory_check or args.memory_plan):
         errors.append("--nano-trace or --nano-trial87 needs a Studio Nano run.")
     if args.memory_check:
         args.strict_vram = True

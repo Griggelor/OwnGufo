@@ -76,13 +76,13 @@ def select_model(*, flash=False, check=False, qwen=False):
     api.GetOpenFileNameW.restype = w.BOOL
     name = c.create_unicode_buffer(32768)
     d = Dialog(size=c.sizeof(Dialog), file=c.cast(name, w.LPWSTR), limit=len(name),
-               title="G87 - Nano 95B UD-Q4_K_XL (Teil 1 von 2)",
+               title="G88 - Nano 95B UD-Q4_K_XL (Teil 1 von 2)",
                filter="Nano 95B\0*Nano*00001-of-00002.gguf\0\0", index=1, flags=0x81808)
     if qwen:
-        d.title = "G87 - Qwen4 35B UD-Q4_K_XL oder UD-Q8_K_XL (Teil 1 von 2)"
+        d.title = "G88 - Qwen4 35B UD-Q4_K_XL oder UD-Q8_K_XL (Teil 1 von 2)"
         d.filter = "Qwen4 Q4 oder Q8\0*Qwen4*UD-Q4_K_XL-00001-of-00002.gguf;*Qwen4*UD-Q8_K_XL-00001-of-00002.gguf\0\0"
     if flash:
-        d.title = "G87 - Flash Next Offline-Plan (Teil 1 von 4)"
+        d.title = "G88 - Flash Next Offline-Plan (Teil 1 von 4)"
         d.filter = "Flash Next\0*Flash-Next*00001-of-00004.gguf\0\0"
     if check:
         return
@@ -171,8 +171,8 @@ def now_ms():
 def idle_start(lines):
     # CPython <3.13 on Windows can lag the embedded 3.14 clock by
     # one timer tick. Wait for a measured timestamp, never backdate it.
-    anchor = next((re.fullmatch(r"G87 event=chat_end unix_ms=([0-9]{1,20})", s)
-                   for s in reversed(lines) if s.startswith("G87 event=chat_end ")), None)
+    anchor = next((re.fullmatch(r"G88 event=chat_end unix_ms=([0-9]{1,20})", s)
+                   for s in reversed(lines) if s.startswith("G88 event=chat_end ")), None)
     if anchor:
         for _ in range(10):
             t = now_ms()
@@ -367,7 +367,7 @@ def evidence(lines, state, *, live=False):
 
 
 def check_plus(report, errors, expected):
-    if (errors or report["verdict"] != "pass" or report.get("generation") != 87
+    if (errors or report["verdict"] != "pass" or report.get("generation") != 88
             or report["chats"] != expected):
         raise Stop("plus_gate")
     check_growth(report)
@@ -383,7 +383,7 @@ def wait_idle(proc, lines, start):
     deadline = time.monotonic() + 6
     while time.monotonic() < deadline and proc.poll() is None:
         batch = lines[start:]
-        if (any(line.startswith("G87 event=chat_end ") for line in batch)
+        if (any(line.startswith("G88 event=chat_end ") for line in batch)
                 and any("event=completed " in line and "path="+CHAT+" " in line for line in batch)
                 and any("event=memory " in line and " phase=idle " in line for line in batch)):
             return
@@ -462,7 +462,7 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
             raise Stop("prefill_cancel")
         # Never mistake the interrupted first chat's end for the recovery end.
         deadline = time.monotonic() + 6
-        while sum(s.startswith("G87 event=chat_end ") for s in lines[start:]) < 2:
+        while sum(s.startswith("G88 event=chat_end ") for s in lines[start:]) < 2:
             if time.monotonic() >= deadline or proc.poll() is not None:
                 raise Stop("recovery_end")
             time.sleep(.025)
@@ -569,7 +569,7 @@ def score_image_run(report, observed):
         at_least_2000_70=prefill >= 2000 and decode >= 70,
         at_least_2500_100=prefill >= 2500 and decode >= 100,
         at_least_3000_130=prefill >= 3000 and decode >= 130)
-    if report.get("generation") in (81, 82, 83, 84, 85, 86, 87) and row.get("finish") != "cancelled":
+    if report.get("generation") in (81, 82, 83, 84, 85, 86, 87, 88) and row.get("finish") != "cancelled":
         import metrics79
         budget = metrics79.time_budget81(row, http, report.get("fast81"))
         if budget is not None:
@@ -584,8 +584,12 @@ def field_env(key):
 
 
 def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192, journal=None,
-        long_test=False, multimodal=False, switch_test=False, prefill_cancel=False, boundary=False, single=False, q8_base=False, host_base=False, studio_sample=False, argmax_original=False, trial87=None):
+        long_test=False, multimodal=False, switch_test=False, prefill_cancel=False, boundary=False, single=False, q8_base=False, host_base=False, studio_sample=False, argmax_original=False, trial87=None, trial88=None):
     import profile87
+    import profile88
+    if trial88 is not None and (not studio_sample or argmax_original or trial87 is not None
+                                or trial88 not in profile88.MODES):
+        raise Stop("exclusive_mode")
     if trial87 is not None and (not studio_sample or argmax_original or trial87 not in profile87.MODES):
         raise Stop("exclusive_mode")
     if argmax_original and (not studio_sample or context != 8192):
@@ -633,6 +637,9 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
         argv = [*argv, "--cache-ram-mib", "0"]
     key = secrets.token_urlsafe(32)
     env = field_env(key)
+    if trial88:
+        state["trial88"] = trial88
+        env["OWNGUFO_TRIAL88"] = trial88
     if trial87:
         state["trial87"] = trial87
         env["OWNGUFO_TRIAL87"] = trial87
@@ -653,12 +660,12 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
             with pipe:
                 while data := pipe.readline(65537):
                     size += len(data)
-                    if len(data) > 65536 or size > 8 << 20 or len(lines) >= 20000:
+                    if len(data) > 65536 or size > (32 if trial88 else 8) << 20 or len(lines) >= (65536 if trial88 else 20000):
                         errors.add("log_overflow")
                         continue
                     line = data.decode("utf-8", "replace").strip()
                     lines.append(line)
-                    if line.startswith("G87 event=chat_end "):
+                    if line.startswith("G88 event=chat_end "):
                         ended.set()
         except OSError:
             errors.add("log_read")
@@ -703,6 +710,11 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
     if (q8_base or "q8_dispatch80" in report) and report.get("q8_dispatch80", {}).get("split") != int(not q8_base):
         errors.add("q8_mode")
     if studio_sample and report["verdict"] == "pass":
+        if trial88:
+            failures = profile88.check(report, trial88)
+            errors.update(failures)
+            if not failures:
+                report["timing88"] = profile88.evidence(report)
         if trial87:
             failures = profile87.check(report, trial87)
             errors.update(failures)
@@ -722,8 +734,8 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
         import trials80
         if not trials80.q8_evidence(report, int(not q8_base), cold=False):
             errors.add("q8_dispatch")
-    if (report.get("generation") != 87 or report["chats"] != (len(smoke71.STEPS) if plus else len(long73.STEPS) if long_test else 2 if prefill_cancel else 1) or
-            lines.count("G87 event=field_stopped") != 1 or
+    if (report.get("generation") != 88 or report["chats"] != (len(smoke71.STEPS) if plus else len(long73.STEPS) if long_test else 2 if prefill_cancel else 1) or
+            lines.count("G88 event=field_stopped") != 1 or
             sum("event=memory_summary " in line for line in lines) != 1):
         errors.add("incomplete_run")
     if errors:
@@ -808,9 +820,9 @@ def confirm_long_run(multimodal=False, switch_test=False):
             return False
     if multimodal:
         print("Zusaetzlich ein synthetisches Bild und ein isolierter lokaler Schreibtest mit Ruecklesen.")
-    print("G87 mit 130000 frischen Eingabepositionen und zwei Folgefragen. Mehrere Minuten GPU-Last.")
+    print("G88 mit 130000 frischen Eingabepositionen und zwei Folgefragen. Mehrere Minuten GPU-Last.")
     try:
-        answer = input("Nano-Plus, Nano-6001 und Nano-131k mit G87 auf demselben Geraet bestanden "
+        answer = input("Nano-Plus, Nano-6001 und Nano-131k mit G88 auf demselben Geraet bestanden "
                        "und jetzt den Langtest starten? [ja/Nein] ")
     except EOFError:
         return False
@@ -818,9 +830,9 @@ def confirm_long_run(multimodal=False, switch_test=False):
 
 
 def confirm_long_context():
-    print("G87: 131072 Kontextplaetze, weiterhin nur 6001 frische Eingabepositionen.")
+    print("G88: 131072 Kontextplaetze, weiterhin nur 6001 frische Eingabepositionen.")
     try:
-        answer = input("Nano-Plus und Nano-6001 mit G87 auf demselben Geraet bestanden "
+        answer = input("Nano-Plus und Nano-6001 mit G88 auf demselben Geraet bestanden "
                        "und jetzt den groesseren Kontext starten? [ja/Nein] ")
     except EOFError:
         return False
@@ -828,7 +840,7 @@ def confirm_long_context():
 
 
 def confirm_series():
-    print("G87 startet nacheinander Plus, 6001, 131k, Lang und Agent mit einem lokalen Nano-Modell.")
+    print("G88 startet nacheinander Plus, 6001, 131k, Lang und Agent mit einem lokalen Nano-Modell.")
     print("Fuenf Modellstarts, insgesamt 6 x 65 s Leerlauf, zweimal 130000 Eingabepositionen, Testbild und isolierter Schreibtest.")
     print("Andere Modelle vorher entladen. Bei Fehlern oder auffaelligem Shared-Anstieg stoppt die Reihe.")
     try:
@@ -842,8 +854,8 @@ def series(model, digest):
     if profile.name != "gufo-nano":
         raise Stop("nano_only")
     sequence = dict(id=secrets.token_hex(12), model=pairs72.model_stat(resolve(str(first), studio=True)),
-                    generation=87, adapter_revision=config.ADAPTER_REVISION, verdict="incomplete", runs=[])
-    path = ADAPTER / (time.strftime("Nano-G87-Serie-%Y%m%d-%H%M%S-") + sequence["id"][:12] + ".json")
+                    generation=88, adapter_revision=config.ADAPTER_REVISION, verdict="incomplete", runs=[])
+    path = ADAPTER / (time.strftime("Nano-G88-Serie-%Y%m%d-%H%M%S-") + sequence["id"][:12] + ".json")
     path.touch(exist_ok=False)
     print("Sammelbericht", path.name, flush=True)
     for i, (step, context, plus, compare, long_test, agent) in enumerate((
@@ -886,12 +898,12 @@ def filter_trial(model, digest, *, q8=False, host=False):
     if profile.name != "gufo-nano":
         raise Stop("nano_only")
     sequence = dict(id=secrets.token_hex(12), model=pairs72.model_stat(resolve(str(first), studio=True)),
-                    display_driver=driver79.version(), engine=digest, generation=87, order="ABBA",
+                    display_driver=driver79.version(), engine=digest, generation=88, order="ABBA",
                     adapter_revision=config.ADAPTER_REVISION,
                     verdict="incomplete", runs=[])
     label = "Host" if host else "Q8" if q8 else "Filter"
     sequence["experiment"] = label
-    path = ADAPTER / (time.strftime(f"Nano-G87-{label}-%Y%m%d-%H%M%S-") + sequence["id"][:12] + ".json")
+    path = ADAPTER / (time.strftime(f"Nano-G88-{label}-%Y%m%d-%H%M%S-") + sequence["id"][:12] + ".json")
     path.touch(exist_ok=False)
     print(label, "Vergleich", path.name, flush=True)
     for i, mode in enumerate(trials80.ORDER, 1):
@@ -945,7 +957,7 @@ def compare_winners86(records, sequence):
                 or info["model_stat"] != sequence["model"] or not info["unchanged"]
                 or not pairs72.known_scheme(info["scheme"]) or info["scheme"] != info["scheme_end"]
                 or not previous <= info["started_ms"] < info["ended_ms"]
-                or report["requested_context"] != 8192 or report["adapter_revision"] != "G87"
+                or report["requested_context"] != 8192 or report["adapter_revision"] != "G88"
                 or report["argmax_original"] is not reference or not pairs72.clock_valid(row)
                 or row["cache"] != "miss" or row["cached_tokens"] or row["prefill_tokens"] != row["prompt_tokens"]
                 or fixture["fixture_digest"] != hashlib.sha256(studio_payload()).hexdigest()
@@ -982,8 +994,8 @@ def verify_trial86(model, digest):
     if profile.name != "gufo-nano":
         raise Stop("nano_only")
     seq = dict(id=secrets.token_hex(12), model=pairs72.model_stat(resolve(str(first), studio=True)),
-               engine=digest, generation=87, adapter_revision=config.ADAPTER_REVISION, verdict="incomplete", runs=[])
-    path = ADAPTER / (time.strftime("Nano-G87-Verifikation-%Y%m%d-%H%M%S-") + seq["id"][:12] + ".json")
+               engine=digest, generation=88, adapter_revision=config.ADAPTER_REVISION, verdict="incomplete", runs=[])
+    path = ADAPTER / (time.strftime("Nano-G88-Verifikation-%Y%m%d-%H%M%S-") + seq["id"][:12] + ".json")
     path.touch(exist_ok=False)
     print("Sammelbericht", path.name, flush=True)
     try:
@@ -1007,6 +1019,56 @@ def verify_trial86(model, digest):
         pairs72.replace_report(path, seq)
 
 
+def laboratory88(model, digest, context, experiment):
+    import driver79
+    import series88
+    import profile88
+    first, profile = first_split(model)
+    if profile.name != "gufo-nano":
+        raise Stop("nano_only")
+    order = profile88.plan(experiment)
+    seq = dict(id=secrets.token_hex(12), model=pairs72.model_stat(resolve(str(first), studio=True)),
+               engine=digest, generation=88, adapter_revision=config.ADAPTER_REVISION,
+               order=order, experiment=experiment, runs=[], verdict="incomplete",
+               display_driver=driver79.version(), requested_context=context)
+    if len(order)>1:
+        print("Pruefe Gewichte vor der Serie. Alle vier Dateien werden einmal gelesen.", flush=True)
+        seq["weights"]=series88.content(resolve(str(first), studio=True))
+    tag = "Lang" if context == 131072 else "Kurz"
+    path = ADAPTER / (time.strftime(f"Nano-G88-Messung-{tag}-%Y%m%d-%H%M%S-") + seq["id"][:12] + ".json")
+    path.touch(exist_ok=False)
+    print("Sammelbericht", path.name, flush=True)
+    try:
+        for i, mode in enumerate(order, 1):
+            pairs72.replace_report(path, seq)
+            if driver79.version() != seq["display_driver"]:
+                raise Stop("driver_changed")
+            print("Messung", i, "von", len(order), mode, flush=True)
+            if launch(first, digest, context, False, False, False, False, sequence=seq,
+                      studio_sample=True, trial88=mode):
+                raise Stop("trial88_launch")
+            if driver79.version() != seq["display_driver"]:
+                raise Stop("driver_changed")
+            row = seq["runs"][-1]
+            if (row.get("trial88") != mode or profile88.check(row, mode)
+                    or row["studio_sample"] != seq["runs"][0]["studio_sample"]):
+                raise Stop("trial88_proof")
+        seq.update(comparison=profile88.comparison(seq["runs"], experiment), verdict="pass")
+        if seq["display_driver"] == "unknown":
+            seq["comparison"]["comparable"] = False
+            seq["comparison"]["reasons"].append("unknown_driver")
+        print("G88 Messung bestanden.", path.name, *seq["comparison"]["reasons"])
+        return 0
+    except Stop as exc:
+        seq.update(verdict="fail", reasons=[str(exc)])
+        raise
+    except (ValueError, KeyError, TypeError, ArithmeticError, IndexError):
+        seq.update(verdict="fail", reasons=["trial88_proof"])
+        raise Stop("trial88_proof") from None
+    finally:
+        pairs72.replace_report(path, seq)
+
+
 def laboratory87(model, digest, long_context):
     """Characterize activation and correctness. No speed ranking for different work."""
     import profile87
@@ -1016,9 +1078,9 @@ def laboratory87(model, digest, long_context):
     modes = ("profile", "combined") if long_context else profile87.MODES
     context = long73.CONTEXT if long_context else 8192
     seq = dict(id=secrets.token_hex(12), model=pairs72.model_stat(resolve(str(first), studio=True)),
-               engine=digest, generation=87, adapter_revision=config.ADAPTER_REVISION, order=list(modes),
+               engine=digest, generation=88, adapter_revision=config.ADAPTER_REVISION, order=list(modes),
                verdict="incomplete", runs=[], evidence=[])
-    path = ADAPTER / (time.strftime("Nano-G87-Labor-%Y%m%d-%H%M%S-") + seq["id"][:12] + ".json")
+    path = ADAPTER / (time.strftime("Nano-G88-Labor-%Y%m%d-%H%M%S-") + seq["id"][:12] + ".json")
     path.touch(exist_ok=False)
     print("Sammelbericht", path.name, flush=True)
     try:
@@ -1057,6 +1119,8 @@ def main():
     mode.add_argument("--switch-test", action="store_true")
     mode.add_argument("--boundary", action="store_true")
     mode.add_argument("--prefill-cancel", action="store_true")
+    import profile88
+    mode.add_argument("--lab88", choices=("observe", "noise", "overhead", *profile88.TRIALS))
     mode.add_argument("--lab87", action="store_true")
     mode.add_argument("--verify-trial", action="store_true")
     mode.add_argument("--studio-sample", action="store_true")
@@ -1070,8 +1134,8 @@ def main():
     mode.add_argument("--compare-6001", action="store_true")
     parser.add_argument("--long-context", action="store_true")
     args = parser.parse_args()
-    if args.long_context and not (args.compare_6001 or args.studio_sample or args.lab87):
-        parser.error("--long-context erfordert --compare-6001 oder --studio-sample oder --lab87")
+    if args.long_context and not (args.compare_6001 or args.studio_sample or args.lab87 or args.lab88):
+        parser.error("--long-context erfordert --compare-6001 oder --studio-sample, --lab87 oder --lab88")
     if args.flash_plan:
         if args.check_install:
             select_model(flash=True, check=True)
@@ -1081,7 +1145,7 @@ def main():
         if not model:
             return 0
         data = flash_plan(model)
-        name = time.strftime("Flash-G87-%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
+        name = time.strftime("Flash-G88-%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
         with (ADAPTER / name).open("x", encoding="utf-8") as output:
             json.dump(data, output, indent=2, allow_nan=False)
         print("Flash bleibt gesperrt. Offline-Plan ohne GPU-Start.", data["verdict"], name)
@@ -1096,15 +1160,15 @@ def main():
         print("Referenz 92 GiB GPU und 24 GiB Host nach Reserve. Teilwerte sind keine Startfreigabe.")
         return 0
     if os.name != "nt" or not (ADAPTER / "llama-server.exe").is_file():
-        raise Stop("matching_G87_required")
+        raise Stop("matching_G88_required")
     label, digest = config.identity(config.engine_home(ADAPTER))
-    if label != config.NATIVE87:
-        raise Stop("matching_G87_required")
+    if label != config.NATIVE88:
+        raise Stop("matching_G88_required")
     if args.qwen_budget:
         import qwen80
         if args.check_install:
             select_model(qwen=True, check=True)
-            print("G87 install OK")
+            print("G88 install OK")
             return 0
         try:
             ok = input("Qwen4 Q4 oder Q8 mit acht kurzen Budgetversuchen und 65 s Leerlauf starten? [ja/Nein] ").strip().casefold() == "ja"
@@ -1117,7 +1181,7 @@ def main():
         return qwen80.launch(sys.modules[__name__], model, digest) if model else 0
     if args.check_install:
         select_model(check=True)
-        print("G87 install OK")
+        print("G88 install OK")
         return 0
     if args.verify_trial:
         try:
@@ -1129,6 +1193,19 @@ def main():
             return 0
         model = args.model or select_model()
         return verify_trial86(model, digest) if model else 0
+    if args.lab88:
+        n = len(profile88.plan(args.lab88))
+        context = 131072 if args.long_context else 8192
+        print("G88 Nano", args.lab88, context, "Kontextplaetze,", n, "Starts mit je 65 s Leerlauf.")
+        try:
+            ok = input("Andere Server beenden. Messung starten? [ja/Nein] ").strip().casefold() == "ja"
+        except EOFError:
+            ok = False
+        if not ok:
+            print("Abgebrochen. Kein Modellstart.")
+            return 0
+        model = args.model or select_model()
+        return laboratory88(model, digest, context, args.lab88) if model else 0
     if args.lab87:
         count = "Zwei Starts mit je 128000 frischen Eingabepositionen" if args.long_context else "Sechs kurze Starts"
         try:
@@ -1203,40 +1280,40 @@ def main():
                   switch_test=args.switch_test, **({"prefill_cancel": True} if args.prefill_cancel else {"boundary": True} if args.boundary else {}))
 
 
-def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequence=None, switch_test=False, prefill_cancel=False, boundary=False, single=False, q8_base=False, host_base=False, studio_sample=False, argmax_original=False, trial87=None):
+def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequence=None, switch_test=False, prefill_cancel=False, boundary=False, single=False, q8_base=False, host_base=False, studio_sample=False, argmax_original=False, trial87=None, trial88=None):
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
     argv = command(model, port, context=context)
-    prefix = "Nano-G87-Plus-" if plus else "Nano-G87-"
+    prefix = "Nano-G88-Plus-" if plus else "Nano-G88-"
     if studio_sample:
-        prefix = "Nano-G87-Studio-Lang-" if context == long73.CONTEXT else "Nano-G87-Studio-"
+        prefix = "Nano-G88-Studio-Lang-" if context == long73.CONTEXT else "Nano-G88-Studio-"
         if argv[-2:] != ["--reasoning", "off"]:
             raise Stop("reasoning")
         argv[-1] = "on"
     if argmax_original:
-        prefix = "Nano-G87-Argmax-"
+        prefix = "Nano-G88-Argmax-"
     if single:
-        prefix = "Nano-G87-Einzeln-"
+        prefix = "Nano-G88-Einzeln-"
     elif host_base:
-        prefix = "Nano-G87-HostBasis-"
+        prefix = "Nano-G88-HostBasis-"
     elif q8_base:
-        prefix = "Nano-G87-Q8Basis-"
+        prefix = "Nano-G88-Q8Basis-"
     elif long_test:
-        prefix = "Nano-G87-Agent-" if multimodal else "Nano-G87-Lang-"
+        prefix = "Nano-G88-Agent-" if multimodal else "Nano-G88-Lang-"
     if boundary:
-        prefix = "Nano-G87-Grenze-"
+        prefix = "Nano-G88-Grenze-"
     if prefill_cancel:
-        prefix = "Nano-G87-Abbruch-"
+        prefix = "Nano-G88-Abbruch-"
     if switch_test:
-        prefix = "Nano-G87-Wechsel-"
+        prefix = "Nano-G88-Wechsel-"
     if compare:
-        prefix = "Nano-G87-131k-" if context == 131072 else "Nano-G87-6001-"
+        prefix = "Nano-G88-131k-" if context == 131072 else "Nano-G88-6001-"
     name = prefix + time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json"
     parts = resolve(str(argv[2]), studio=True)
     if sequence is not None:
         if (pairs72.model_stat(parts) != sequence["model"] or
-                config.identity(config.engine_home(ADAPTER)) != (config.NATIVE87, digest)):
+                config.identity(config.engine_home(ADAPTER)) != (config.NATIVE88, digest)):
             raise Stop("series_changed")
     journal = pairs72.Journal(ADAPTER / name, context, digest, parts)
     if sequence is not None:
@@ -1246,6 +1323,7 @@ def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequ
         print("Plus nach bestandener Kurzpruefung, danach nochmals 65 Sekunden Leerlauf.", flush=True)
     report = run(argv, ADAPTER, port, plus=plus, compare=compare, context=context, journal=journal,
                  long_test=long_test, multimodal=multimodal, switch_test=switch_test,
+                 **({"trial88": trial88} if trial88 else {}),
                  **({"trial87": trial87} if trial87 else {}),
                  **({"studio_sample": True, "argmax_original": argmax_original} if studio_sample else {"prefill_cancel": True} if prefill_cancel else {"boundary": True} if boundary else {"single": True} if single else
                     {"q8_base": True} if q8_base else {"host_base": True} if host_base else {}))

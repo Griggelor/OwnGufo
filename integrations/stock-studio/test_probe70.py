@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import probe70 as p
 import gufo_model as g
-from test_evidence73 import run87
+from test_evidence73 import run88
 import test_g66 as previous
 
 HERE = Path(__file__).parent.resolve()
@@ -45,19 +45,19 @@ class Host(unittest.TestCase):
 
 class Run(unittest.TestCase):
     def simulate(self, bad=False, studio=False):
-        lines = run87()
+        lines = run88()
         if studio:
             from test_generation86 import add_evidence
             lines = add_evidence(lines)
             opts = p.config.request_settings(json.loads(p.studio_payload()), {})
-            lines = ["G87 "+opts if "event=chat_options" in line else line for line in lines]
+            lines = ["G88 "+opts if "event=chat_options" in line else line for line in lines]
             lines.insert(next(i for i,s in enumerate(lines) if "event=completed" in s),
                          "event=nano_minp85 result=compact")
         i = next(i for i, line in enumerate(lines) if "event=adapter_input" in line)
         j = next(i for i, line in enumerate(lines) if "event=field_idle begin" in line)
         last = ("event=memory_window phase=idle samples=20 gpu_pairs=20 min_ram_free_mib=9500 "
                 "min_commit_free_mib=10000 max_gpu_dedicated_mib=65000 max_gpu_shared_mib=100 min_gpu_dedicated_mib=65000\n"
-                "G87 event=memory_summary unix_ms=166002 pid=112 adapter_pid="+str(os.getpid())+
+                "G88 event=memory_summary unix_ms=166002 pid=112 adapter_pid="+str(os.getpid())+
                 " phase=idle samples=264 min_ram_free_mib=9500 min_commit_free_mib=10000 "
                 "max_gpu_dedicated_mib=65000 max_gpu_shared_mib=480")
         script = """
@@ -97,7 +97,7 @@ while not s.sent:
     s.handle_request()
 assert input() == 'field-stop'
 print(*idle, sep="\\n")
-print("G87 event=field_stopped")
+print("G88 event=field_stopped")
 print(last)
 """
         params = dict(initial=lines[:i], active=lines[i:j], idle=lines[j+1:-1],
@@ -150,7 +150,7 @@ print(last)
                     p.command(path, 5000)
 
     def test_clock_quantization_and_regression(self):
-        lines = ["G87 event=chat_end unix_ms=1000"]
+        lines = ["G88 event=chat_end unix_ms=1000"]
         with patch.object(p, "now_ms", side_effect=[985, 995, 1002]):
             self.assertEqual(p.idle_start(lines), 1002)
         with patch.object(p, "now_ms", return_value=980), self.assertRaisesRegex(p.Stop, "clock_order"):

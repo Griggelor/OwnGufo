@@ -441,3 +441,7 @@ def run86(*args, **kwargs):
 
 def run87(*args, **kwargs):
     return [s.replace("G86", "G87") for s in run86(*args, **kwargs)]
+
+
+def run88(*args, **kwargs):
+    return [s.replace("G87", "G88") for s in run87(*args, **kwargs)]

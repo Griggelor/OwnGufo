@@ -172,7 +172,7 @@ class Offline(unittest.TestCase):
             self.assertEqual(report["verdict"],"pass")
             report["run_info"] = make(index)["run_info"]
             self.assertGreater(report["requests"][0]["client_ms"],0)
-            self.save(index, report, generation=87)
+            self.save(index, report, generation=88)
         result = pairs.analyze(self.root)
         self.assertEqual(result["pairs"],1,result)
         self.assertEqual(result["metrics"]["decode_tps"]["median_change_pct"],0)
@@ -180,7 +180,7 @@ class Offline(unittest.TestCase):
         self.assertEqual(result["output_tokens"],140)
         with patch.object(pairs,"ADAPTER", self.root):
             self.assertEqual(pairs.main(),0)
-        output, = self.root.glob("Vergleich-G87-*.json")
+        output, = self.root.glob("Vergleich-G88-*.json")
         self.assertEqual(json.loads(output.read_text()), result)
         self.assertNotIn("719406", output.read_text())
 
@@ -228,7 +228,7 @@ class Offline(unittest.TestCase):
         journal = pairs.Journal(path,8192,"a"*64,parts)
         self.assertTrue(pairs.valid_scheme(pairs.power()))
         self.assertEqual(pairs.read(path)["last_stage"],"load")
-        self.assertEqual(pairs.read(path)["generation"],87)
+        self.assertEqual(pairs.read(path)["generation"],88)
         journal.stage("vision")
         with self.assertRaises(FileExistsError):
             pairs.Journal(path,8192,"a"*64,parts)

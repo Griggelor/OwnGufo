@@ -15,6 +15,7 @@ ENGINES = {
     "OwnGufo-G82-4da5cd87": 82, "OwnGufo-G83-4da5cd87": 83,
     "OwnGufo-G84-4da5cd87": 84, "OwnGufo-G85-4da5cd87": 85, "OwnGufo-G86-4da5cd87": 86,
     "OwnGufo-G87-4da5cd87": 87,
+    "OwnGufo-G88-4da5cd87": 88,
 }
 FROM_G70, FROM_G71, FROM_G72, FROM_G73, FROM_G79, FROM_G80, FROM_G81 = (
     frozenset(g for g in ENGINES.values() if g >= first) for first in (70, 71, 72, 73, 79, 80, 81)
@@ -613,6 +614,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
     paths83 = {}
     import profile87
     paths87 = {}
+    paths88 = {}
+    import profile88
     paths84, paths85, paths86 = {}, {}, {}
     retention = retention80.Retention(context)
     for line in lines:
@@ -620,7 +623,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
         marker = re.match(r"(G[0-9]+) (?:event|engine|input_tokens)=", line)
         if marker:
             protocol = protocol or marker[1]
-            if protocol != marker[1] and any(g in (protocol, marker[1]) for g in ("G82", "G83", "G84", "G85", "G86", "G87")):
+            if protocol != marker[1] and any(g in (protocol, marker[1]) for g in ("G82", "G83", "G84", "G85", "G86", "G87", "G88")):
                 failed.add("mixed_session")
         identity = re.search(r"(?:^|\s)engine=(\S+) sha256=\S+ profile=(\S+)", line)
         if identity:
@@ -631,7 +634,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                     or not re.search(rf"\bdraft=mtp, vision=on, context={context}(?:\s|$)", line)):
                 failed.add("engine_identity")
             counts["generation"] = generation
-            if (generation in (82, 83, 84, 85, 86, 87) or protocol in ("G82", "G83", "G84", "G85", "G86", "G87")) and protocol != f"G{generation}":
+            if (generation in (82, 83, 84, 85, 86, 87, 88) or protocol in ("G82", "G83", "G84", "G85", "G86", "G87", "G88")) and protocol != f"G{generation}":
                 failed.add("mixed_session")
         if "Windows memory guard" in line or "Missing live Windows memory counters" in line:
             failed.add("guard_unavailable")
@@ -655,14 +658,23 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             continue
         pairs = re.findall(r"(?:^|\s)(\w+)=([^\s]*)", line)
         f = dict(pairs)
+        if profile88.EVENT.search(line):
+            if (studio85 and "event=trial88 " not in line and (not chats or
+                    "forward" not in chats[-1] or "done" in chats[-1] or "end" in chats[-1])):
+                failed.add("native88_order")
+            try:
+                profile88.observe(paths88, line)
+            except (ValueError, KeyError, TypeError, ArithmeticError, IndexError):
+                paths88["invalid"] = True
+                failed.add("native88_marker")
         observe83(pairs, paths83)
         observe84(pairs, paths84)
         observe85(pairs, paths85)
-        if profile87.observe(pairs, paths87) and generation != 87:
+        if profile87.observe(pairs, paths87) and generation not in (87, 88):
             failed.add("mixed_session")
         pair86 = observe86(pairs, paths86)
         if ("event", "nano_verify86") in pairs or ("event", "nano_mtp86") in pairs:
-            if generation not in (86, 87):
+            if generation not in (86, 87, 88):
                 failed.add("mixed_session")
             if paths86.get("invalid"):
                 failed.add("native86_marker")
@@ -708,8 +720,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             counts["cache_budget82"] = budget82
         if event == "memory_plan" and budget82:
             budget82["plan_bytes"] = 0 if f.get("checkpoint_bytes") == "off" else _number(f, "checkpoint_bytes")
-        if event in ("nano_host82", "nano_cache82") or (generation in (82, 83, 84, 85, 86, 87) and event == "configured"):
-            if (not budget82 or generation not in (82, 83, 84, 85, 86, 87) or event in budget_events or chats or "load" in counts
+        if event in ("nano_host82", "nano_cache82") or (generation in (82, 83, 84, 85, 86, 87, 88) and event == "configured"):
+            if (not budget82 or generation not in (82, 83, 84, 85, 86, 87, 88) or event in budget_events or chats or "load" in counts
                     or "configured" in budget_events or (event == "nano_host82" and "capacity_plan" in counts)
                     or (event != "nano_host82" and "nano_upload" not in seen)):
                 failed.add("budget_order82")
@@ -930,7 +942,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                 if generation in FROM_G80:
                     filter80.record(event, f, chats[-1], counts, failed)
                 if event != "nano_filter80":
-                    if generation in (86, 87) and event == "nano_cost79":
+                    if generation in (86, 87, 88) and event == "nano_cost79":
                         pair = chats[-1].pop("_pending86", None)
                         if pair is not None and pair != (f.get("source"), _number(f, "rows")):
                             failed.add("verify_pair86")
@@ -1120,19 +1132,23 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             samples = n
             memory.append((ts, phase))
 
-    studio_long = (studio85 and generation in (86, 87) and context == 131072 and calibration is not None
+    studio_long = (studio85 and generation in (86, 87, 88) and context == 131072 and calibration is not None
                    and long_test is None and cancel_index is None)
-    if studio85 and (generation not in (85, 86, 87) or (not studio_long and (context != 8192 or counting))
+    if studio85 and (generation not in (85, 86, 87, 88) or (not studio_long and (context != 8192 or counting))
                      or live or len(chats) != 1
                      or paths85.get("compact") != 1 or paths85.get("full", 0) > 1):
         failed.add("studio_sampling_unverified")
+    if paths88:
+        counts["native88"] = dict(scope="log", **paths88)
+        if generation != 88:
+            failed.add("mixed_session")
     if paths87:
         counts["native87"] = dict(scope="log", **paths87)
         if paths87.get("invalid"):
             failed.add("native87_marker")
     if paths86:
         counts["native86"] = dict(scope="log", **paths86)
-    if generation in (86, 87) and (studio85 or "total" in paths86) and cancel_index is None:
+    if generation in (86, 87, 88) and (studio85 or "total" in paths86) and cancel_index is None:
         if not paths86.get("total") or paths86["total"]["rounds"] != sum(
                 cell["rounds"] for cell in counts.get("verify_costs", {}).values()):
             missing.add("verify_coverage86")
@@ -1142,23 +1158,23 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             missing.add("studio_sampled86")
     if paths85:
         counts["native85"] = dict(scope="log", **paths85)
-        if generation not in (85, 86, 87):
+        if generation not in (85, 86, 87, 88):
             failed.add("mixed_session")
         if "invalid" in paths85:
             failed.add("nano_minp85")
     if paths84:
         counts["native84"] = dict(scope="log", **paths84)
-        if generation not in (84, 85, 86, 87):
+        if generation not in (84, 85, 86, 87, 88):
             failed.add("mixed_session")
         if "invalid" in paths84:
             failed.add("nano_decode84")
     if paths83:
         counts["native83"] = dict(scope="log", **paths83)
-        if generation not in (83, 84, 85, 86, 87):
+        if generation not in (83, 84, 85, 86, 87, 88):
             failed.add("mixed_session")
-    if (generation in (82, 83, 84, 85, 86, 87) or budget_events) and "load" in counts:
+    if (generation in (82, 83, 84, 85, 86, 87, 88) or budget_events) and "load" in counts:
         import cache73
-        if generation not in (82, 83, 84, 85, 86, 87) or cache73.budget_key82(counts) is None:
+        if generation not in (82, 83, 84, 85, 86, 87, 88) or cache73.budget_key82(counts) is None:
             failed.add("cache_budget82")
     if generation in FROM_G80:
         filter80.close(chats, failed)

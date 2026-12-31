@@ -52,14 +52,17 @@ def millis(value):
 def fixture(report, long):
     """Recreate locally. No message, URL or model ID comes from a report."""
     context = long73.CONTEXT if long else 8192
-    require(report.get("adapter_revision") == "G87" and report.get("generation") == 87
+    import profile88
+    diagnostic = report.get("trial88") == "observe" and "trial87" not in report
+    require(report.get("adapter_revision") == "G88" and report.get("generation") == 88
             and report.get("verdict") == "pass" and report.get("reasons") == []
-            and report.get("trial87") == "profile" and report.get("argmax_original") is False and report.get("chats") == 1
+            and (diagnostic or ("trial88" not in report and report.get("trial87") == "profile"))
+            and report.get("argmax_original") is False and report.get("chats") == 1
             and report.get("requested_context") == context
             and report.get("temperature") == 1 and len(report["requests"]) == 1
-            and report["run_info"]["unchanged"] is True and "series_id" not in report["run_info"],
+            and report["run_info"]["unchanged"] is True and (diagnostic or "series_id" not in report["run_info"]),
             "studio_report")
-    require(not profile87.check(report, "profile"), "studio_profile")
+    require(not (profile88.check(report, "observe") if diagnostic else profile87.check(report, "profile")), "studio_profile")
     sample = report["studio_sample"]
     require(all(type(sample[k]) is type(v) and sample[k] == v for k, v in SETTINGS.items()),
             "studio_settings")
@@ -217,15 +220,15 @@ def run(path, port, prefix, model, long, interactive=False):
     if interactive:
         print("Nur bereits geladenes lokales Nano mit Gufo 0.46 verwenden. Keine Cloud-Weiterleitung.")
         print("Ein POST an 127.0.0.1", port, prefix, "Modell", model,
-              "G87-Eingabetokens", base["prompt_tokens"], "Ausgabelimit 2048.")
+              "G88-Eingabetokens", base["prompt_tokens"], "Ausgabelimit 2048.")
         if input("Jetzt senden? [ja/Nein] ").strip().lower() != "ja":
             print("Abgebrochen. Keine Anfrage.")
             return 0
     payload = parse(body)
     payload["model"] = model
-    name = "Nano-G87-Referenz-" + secrets.token_hex(8) + ".json"
+    name = "Nano-G88-Referenz-" + secrets.token_hex(8) + ".json"
     target = path.with_name(name)
-    summary = dict(schema="nano-reference-87", mode="long" if long else "short",
+    summary = dict(schema="nano-reference-88", mode="long" if long else "short",
                    fixture_digest=hashlib.sha256(body).hexdigest(), comparable=False,
                    status="incomplete", requested_context=report["requested_context"],
                    own={k: base[k] for k in ("prompt_tokens", "prefill_tokens", "cached_tokens",
@@ -245,7 +248,7 @@ def run(path, port, prefix, model, long, interactive=False):
     summary.update(status="fields_verified", reference=ref, limitations=flags)
     pairs72.replace_report(target, summary)
     print("32 Felder korrekt. Einzelmessungen ohne Geschwindigkeitsurteil.")
-    for title, row in (("G87", summary["own"]), ("Referenz", ref)):
+    for title, row in (("G88", summary["own"]), ("Referenz", ref)):
         print(title, "HTTP ms", row["client_ms"], "Decode Token/s", row.get("decode_tps", "unbekannt"))
     print("Grenzen", ", ".join(flags))
     return 0
@@ -262,12 +265,12 @@ def main(args=None):
     args = sys.argv[1:] if args is None else args
     opts = cli.parse_args(args)
     if opts.check_install:
-        require(probe70.config.ADAPTER_REVISION == "G87" and
+        require(probe70.config.ADAPTER_REVISION == "G88" and
                 hashlib.sha256(probe70.studio_payload()).hexdigest() == SHORT_HASH, "installation")
-        print("G87 reference OK")
+        print("G88 reference OK")
         return 0
     if not args:
-        path = Path(input("Lokaler G87-Studio-JSON-Bericht (Pfad hierher ziehen): ").strip().strip('"'))
+        path = Path(input("Lokaler G88-Studio-JSON-Bericht (Pfad hierher ziehen): ").strip().strip('"'))
         mode = input("Last wie im Bericht [kurz/lang]: ").strip().lower()
         require(mode in ("kurz", "lang"), "mode")
         port = int(input("Port des laufenden lokalen Lemonade-Servers [13305]: ").strip() or "13305")

@@ -138,7 +138,7 @@ class Staging(unittest.TestCase):
         self.failure("msvcp140_unlisted")
 
     def test_identity_not_manifest_syntax(self):
-        (self.adapter/"runtime/native87.index").unlink()
+        (self.adapter/"runtime/native88.index").unlink()
         self.failure("manifest_engine_identity")
 
     def test_malformed_manifest(self):

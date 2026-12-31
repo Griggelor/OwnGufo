@@ -1,4 +1,4 @@
-"""Build the standalone G87 adapter. Use assemble67.py for the fixed CI engine."""
+"""Build the standalone G88 adapter. Use assemble67.py for the fixed CI engine."""
 from __future__ import annotations
 
 import argparse
@@ -17,8 +17,10 @@ from pack_gufo import package_gufo
 from package import PY, PY_SHA, digest, hashes
 
 HERE = Path(__file__).resolve().parent
-MODULES = ("labcheck96.py", "profile87.py", "compare87.py", "model85.py", "labcheck92.py", "labcheck90.py", "flash_events88.py", "labcheck88.py", "labcheck86.py", "labcheck85.py", "labcheck84.py", "labcheck83.py", "prefix83.py", "prefill82.py", "thinking80.py", "qwen80.py", "transport80.py", "trials80.py", "filter80.py", "retention80.py", "driver79.py", "tool79.py", "metrics79.py", "cancel79.py", "hip79.py", "cache73.py", "agent73.py", "long73.py", "pairs72.py", "compare71.py", "smoke71.py", "field70.py", "probe70.py", "flash70.py", "policy67.py", "budget67.py", "launch_args.py", "bridge.py", "adapter_config.py", "gufo_model.py", "memory_watch.py", "vision.py", "win_guard.py")
-LAUNCHERS = ("Nano-Head.cmd", "Nano-Referenz.cmd", "Nano-Labor.cmd", "Nano-Labor-Lang.cmd", "Nano-Verifikation.cmd", "Nano-Studio-Lang.cmd", "Nano-Studio.cmd", "Qwen4-Modellcheck.cmd", "Qwen4-Kernel.cmd", "Pfade-Test.cmd", "Flash-Ereignisse.cmd", "VRAM-Test.cmd", "Nano-Shortlist.cmd", "Nano-Register.cmd", "Nano-Reuse.cmd", "Nano-MTP.cmd", "Nano-Kompakt.cmd", "Nano-Prefill.cmd", "Qwen4-Budget.cmd", "Nano-Host.cmd", "Nano-Filter.cmd", "Nano-Q8.cmd", "Nano-Grenze.cmd", "Nano-Abbruch.cmd", "Nano-ROCm.cmd", "Nano-Test.cmd", "Nano-Plus.cmd", "Nano-6001.cmd", "Nano-131k.cmd", "Nano-Lang.cmd", "Nano-Agent.cmd", "Nano-Wechsel.cmd", "Nano-Serie.cmd", "Nano-Auswertung.cmd", "Flash-Plan.cmd")
+MODULES = ("workloads88.py", "continuation88.py", "series88.py", "media88.py", "qwen88.py", "profile88.py", "lookup88parse.py", "mtp88parse.py", "gpu88parse.py", "warm88.py",
+           "labcheck96.py", "profile87.py", "compare87.py", "model85.py", "labcheck92.py", "labcheck90.py", "flash_events88.py", "labcheck88.py", "labcheck86.py", "labcheck85.py", "labcheck84.py", "labcheck83.py", "prefix83.py", "prefill82.py", "thinking80.py", "qwen80.py", "transport80.py", "trials80.py", "filter80.py", "retention80.py", "driver79.py", "tool79.py", "metrics79.py", "cancel79.py", "hip79.py", "cache73.py", "agent73.py", "long73.py", "pairs72.py", "compare71.py", "smoke71.py", "field70.py", "probe70.py", "flash70.py", "policy67.py", "budget67.py", "launch_args.py", "bridge.py", "adapter_config.py", "gufo_model.py", "memory_watch.py", "vision.py", "win_guard.py")
+LAUNCHERS = ("Nano-Aufgaben.cmd", "Nano-Fortsetzung.cmd", "Nano-G88-Streuung.cmd", "Nano-G88-Auswertung.cmd", "Qwen4-Sprache.cmd", "Qwen4-Q8-Lang.cmd", "Nano-G88.cmd", "Nano-G88-Lang.cmd", "Nano-G88-Vergleich.cmd", "Nano-Log.cmd",
+             "Nano-Head.cmd", "Nano-Referenz.cmd", "Nano-Labor.cmd", "Nano-Labor-Lang.cmd", "Nano-Verifikation.cmd", "Nano-Studio-Lang.cmd", "Nano-Studio.cmd", "Qwen4-Modellcheck.cmd", "Qwen4-Kernel.cmd", "Pfade-Test.cmd", "Flash-Ereignisse.cmd", "VRAM-Test.cmd", "Nano-Shortlist.cmd", "Nano-Register.cmd", "Nano-Reuse.cmd", "Nano-MTP.cmd", "Nano-Kompakt.cmd", "Nano-Prefill.cmd", "Qwen4-Budget.cmd", "Nano-Host.cmd", "Nano-Filter.cmd", "Nano-Q8.cmd", "Nano-Grenze.cmd", "Nano-Abbruch.cmd", "Nano-ROCm.cmd", "Nano-Test.cmd", "Nano-Plus.cmd", "Nano-6001.cmd", "Nano-131k.cmd", "Nano-Lang.cmd", "Nano-Agent.cmd", "Nano-Wechsel.cmd", "Nano-Serie.cmd", "Nano-Auswertung.cmd", "Flash-Plan.cmd")
 G64_ZIP = "fcf7335263f47ec20d6e1569f4e2a197a8b2005e179b60a574baa5c0c47b5871"
 GUFO_ZIP = "1d8f2193460ba5c84a8084939678a6407b8c58aff5b09f45ad4773dcd93ebcec"
 HOSTS = ("llama-server.exe", "Gufo-Direct.exe")
@@ -76,7 +78,7 @@ def windows_probe(adapter, work):
     shutil.copytree(a / "runtime", case / "runtime")
     shutil.copyfile(HERE / "fake_backend.py", case / "runtime/fake_backend.py")
     compile_host(case / "gufo/gufo.exe", work, True)
-    for option, marker in (("--version", b"Gufo Studio G87,"), ("--help", b"--reasoning-effort")):
+    for option, marker in (("--version", b"Gufo Studio G88,"), ("--help", b"--reasoning-effort")):
         data = subprocess.check_output([a / HOSTS[0], option], timeout=30, cwd=case)
         if marker not in data:
             raise RuntimeError("Unexpected launcher output")
@@ -87,7 +89,7 @@ def windows_probe(adapter, work):
         if bad.returncode != 2 or b"PRIVATE_SENTINEL" in output or not all(
                 key in output for key in (b"--gufo-native-loading", b"--gpu-layers", b"--port", b"--reasoning")):
             raise RuntimeError("Bad packaged preflight " + host)
-        print("G87 preflight PASS", host)
+        print("G88 preflight PASS", host)
     subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", "test_bridge", "test_control85",
                     "test_probe70.Host", "test_wire81r1.Wire.test_incomplete_count_no_chat_and_recovery",
                     "test_medium82.Medium82.test_real_bridge_count_then_chat_with_synthetic_backend"], cwd=HERE,
@@ -112,7 +114,7 @@ def write_checked(root, target):
             with z.open(name) as part:
                 if hashlib.file_digest(part, "sha256").hexdigest() != sha:
                     raise ValueError("Bad packed file: " + name)
-    print("G87 verified", target.name, len(entries), target.stat().st_size, digest(target), flush=True)
+    print("G88 verified", target.name, len(entries), target.stat().st_size, digest(target), flush=True)
 
 
 def build(work, target, old=None, engine=None, revision=None):
@@ -149,7 +151,7 @@ def build(work, target, old=None, engine=None, revision=None):
             if files != set(hashes(home)):
                 raise ValueError("Incomplete Gufo distribution")
     rev = revision or subprocess.check_output(["git","rev-parse","HEAD"], cwd=HERE, text=True).strip()
-    info = dict(adapter="G87", source=rev, runtime_sha256=PY_SHA, host_source="G64" if old else "MSVC",
+    info = dict(adapter="G88", source=rev, runtime_sha256=PY_SHA, host_source="G64" if old else "MSVC",
                 engine="gufo-org/gufo v0.45.0" if engine else None, engine_zip_sha256=GUFO_ZIP if engine else None,
                 sha256=hashes(root))
     (root/"manifest.json").write_text(json.dumps(info, indent=2), encoding="utf-8")

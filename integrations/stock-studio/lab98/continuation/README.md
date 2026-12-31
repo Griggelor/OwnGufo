@@ -1,0 +1,18 @@
+# G88 · Nano-Fortsetzung
+
+Opt-in-Teilversuch für P04 und den Langchat aus A08. Studio und andere Modellprozesse vor dem Lauf beenden. Im Adapterverzeichnis `runtime\python.exe -I -B -u runtime\continuation88.py` ausführen, mit `ja` bestätigen und den ersten Nano-Split wählen. Alternativ startet `--model DATEI` den Versuch direkt. `--check-install` lädt nur Module und prüft das synthetische Register ohne Modell, Server oder Schreibzugriff.
+
+Ein eigener G88-Prozess läuft auf Loopback mit strikter Speicherprüfung, einem Slot, MTP, 131.072 Kontextpositionen und angefordertem RAM-Budget von 2.048 MiB. Das tatsächlich gewählte Budget steht in `cache_budget82`. Die sieben nicht streamenden Anfragen enthalten nur synthetischen Text, Temperatur null, kein Thinking und jeweils maximal 64 Ausgabetokens.
+
+1. Der Adapter zählt ein Versandregister auf genau 128.000 Eingabepositionen ein. ALPHA muss aus dem Anfang rekonstruiert werden.
+2. Drei zunehmend ausführliche Fragen zu BRAVO, CHARLIE und DELTA führen den Chat jeweils mit der tatsächlich erhaltenen Antwort fort.
+3. Der erste BRAVO-Auftrag wird mit früh geänderter Nummer und neuem Sollwert gesendet. Ein Treffer über die Länge des Registers ohne Versandzeilen hinaus bricht ab. Ein kürzerer Treffer wird ausgewiesen. Diese konservative Schranke erkennt eine Wiederverwendung des langen alten Präfixes, beweist aber keine exakte Token-Grenze der Änderung.
+4. Derselbe ursprüngliche BRAVO-Auftrag kehrt bytegleich zurück. Danach wird nur `cache_prompt` deaktiviert. Diese Referenz muss alle Positionen neu berechnen. Captures bleiben möglich, Disk-Persistenz ist durchgehend aus.
+
+Der lokale Bericht `Nano-G88-Fortsetzung-*.json` enthält keine Antworten, Prompttexte, Rohlogs, Pfade, Tokenfolgen oder Checkpoint-IDs. `model_stat` ist ein Änderungsindikator aus Dateigrößen und Änderungszeiten. `approved` bleibt falsch.
+
+- `rows` enthält je Turn die vom Adapter gezählte Eingabe und eine mögliche Abweichung nach Sitzungsabgleich, die tatsächlich neuen und wiederverwendeten Positionen, Live/RAM/Fehltreffer, TTFT der Engine, Client-Gesamtdauer, Prefill, Decode, Snapshot, Restore und Komponentenbytes einschließlich reservierter Kapazität. Zeiten können sich überlappen. `first_steps` enthält bis zu zwei beobachtete `nano_step87`-Schritte, keine Einzel-Token-Latenzen. Negative Zeitwerte bedeuten fehlende Teilmessung.
+- `comparison` zeigt die beobachteten neuen Positionen, die tatsächlichen Quellen beim ersten und erneuten BRAVO-Auftrag sowie Gleichheit von Ausgabe und Längen. 10, 19 oder 43 frische Positionen und ein RAM-Restore sind keine garantierten Ergebnisse. Die Sollantwort prüft vier Zahlengruppen und toleriert abweichende Leerzeichen. Zeitvergleiche nur bei identischer Ausgabe und gleichen Prompt- und Ausgabelängen auswerten. Kein Beleg für Logitgleichheit oder einen Geschwindigkeitsgewinn.
+- `measured` erfordert mindestens eine Folgefrage mit mindestens 128.000 wiederverwendeten Positionen. `no_deep_reuse` liefert die Messwerte ohne diesen Nachweis und Rückgabecode 2. Bei fehlerhafter oder unvollständiger Prüfung bleibt der Bericht auf `failed` oder `incomplete`. Abbruch, Modellwechsel, Bilder und längere freie Ausgaben sind eigene offene Versuche.
+
+Hostprüfung im Quellverzeichnis mit `python -B -Werror lab98/continuation/test_continuation.py`. Der echte Studio-Adapter leitet an eine lokale Test-Engine weiter. Die simulierten Zeiten und Cachewerte sind keine Hardwaremessungen. Die Negativläufe provozieren verlorene Trace-Schritte, eine alte Antwort, ein veraltetes langes Präfix und einen unerlaubten Treffer bei Neuberechnung.

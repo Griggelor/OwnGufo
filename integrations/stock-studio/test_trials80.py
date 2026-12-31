@@ -35,9 +35,9 @@ class FilterTrial(unittest.TestCase):
                 raise AssertionError(r["reasons"])
 
     def test_enable_only_in_filter_control(self):
-        for label,field,control,expected in ((p.config.NATIVE87,"1","single","0"),
-                                             (p.config.NATIVE87,"0","single",None),
-                                             (p.config.NATIVE87,"1","0",None),
+        for label,field,control,expected in ((p.config.NATIVE88,"1","single","0"),
+                                             (p.config.NATIVE88,"0","single",None),
+                                             (p.config.NATIVE88,"1","0",None),
                                              (p.config.NATIVE79,"1","single",None)):
             with patch.object(bridge,"require67"):
                 self.launch(label,env=dict(OWNGUFO_PREFILL80="0",OWNGUFO_FIELD_TEST=field,
@@ -80,7 +80,7 @@ class FilterTrial(unittest.TestCase):
             return r
         with patch.object(p,"ADAPTER", self.root),patch.object(p.config,"engine_home"), \
                 patch("pairs72.time.time_ns",side_effect=[i*200_000_000_000 for i in range(1,9)]), \
-                patch.object(p.config,"identity",return_value=(p.config.NATIVE87,"a"*64)), \
+                patch.object(p.config,"identity",return_value=(p.config.NATIVE88,"a"*64)), \
                 patch("driver79.version",return_value="1.2.3.4"),patch.object(p.pairs72,"power",return_value="balanced"), \
                 patch.object(p,"run",side_effect=run),redirect_stdout(StringIO()):
             try:
@@ -88,7 +88,7 @@ class FilterTrial(unittest.TestCase):
             except p.Stop:
                 code = 1
         name = "Host" if host else "Q8" if q8 else "Filter"
-        path, = self.root.glob(f"Nano-G87-{name}-*.json")
+        path, = self.root.glob(f"Nano-G88-{name}-*.json")
         data = json.loads(path.read_text())
         self.assertNotIn(str(self.root), path.read_text())
         path.unlink()
@@ -181,11 +181,11 @@ class FilterTrial(unittest.TestCase):
     def test_generation_and_host_arms(self):
         for opts in ({}, {"q8": True}, {"host": True}):
             _, trial = self.compare(**opts)
-            self.assertEqual(trial["generation"], 87)
+            self.assertEqual(trial["generation"], 88)
             self.assertEqual(trials80.check(trial), trial["summary"])
             for edit in (lambda r: r.pop("fast81"), lambda r: r.update(fast81=True),
                          lambda r: r.update(fast81=0), lambda r: r.update(generation=80),
-                         lambda r: r.update(generation=87.0), lambda r: r.update(adapter_revision="G82")):
+                         lambda r: r.update(generation=88.0), lambda r: r.update(adapter_revision="G82")):
                 wrong = deepcopy(trial)
                 edit(wrong["runs"][1])
                 with self.assertRaises(p.Stop):
@@ -287,9 +287,9 @@ class FilterTrial(unittest.TestCase):
     def test_studio_trace_is_independent_of_control_arms(self):
         with patch.object(bridge,"require67"):
             hostile = dict(OWNGUFO_BASE81="1", OWNGUFO_HOST_CONTROL81="original", OWNGUFO_TRACE73="1")
-            self.launch(p.config.NATIVE87,env=hostile)
+            self.launch(p.config.NATIVE88,env=hostile)
             self.assertNotIn("OWNGUFO_TRACE73", self.started[-1][1])
-            self.launch(p.config.NATIVE87,["--nano-trace"],env=hostile)
+            self.launch(p.config.NATIVE88,["--nano-trace"],env=hostile)
             _, env, cmd = self.started[-1]
             self.assertEqual(env["OWNGUFO_TRACE73"],"1")
             self.assertNotIn("--nano-trace",cmd)
@@ -297,14 +297,14 @@ class FilterTrial(unittest.TestCase):
             self.assertEqual(cmd,self.started[-2][2])
             for mode in ("--direct","--memory-check","--memory-plan"):
                 with self.assertRaisesRegex(ValueError,"nano-trace"):
-                    self.launch(p.config.NATIVE87,[mode,"--nano-trace"])
+                    self.launch(p.config.NATIVE88,[mode,"--nano-trace"])
             with self.assertRaisesRegex(ValueError,"nano-trace"):
                 self.launch(p.config.NATIVE80,["--nano-trace"])
 
     def test_host_control_isolation(self):
-        for label, field, control, expected in ((p.config.NATIVE87, "1", "original", "1"),
-                                                (p.config.NATIVE87, "0", "original", None),
-                                                (p.config.NATIVE87, "1", "1", None),
+        for label, field, control, expected in ((p.config.NATIVE88, "1", "original", "1"),
+                                                (p.config.NATIVE88, "0", "original", None),
+                                                (p.config.NATIVE88, "1", "1", None),
                                                 (p.config.NATIVE80, "1", "original", None)):
             with patch.object(bridge, "require67"):
                 self.launch(label, env=dict(OWNGUFO_FIELD_TEST=field, OWNGUFO_BASE81="1",
@@ -315,7 +315,7 @@ class FilterTrial(unittest.TestCase):
                 self.assertNotIn(name, env)
         for option, value in (("OWNGUFO_Q8_CONTROL80","original"), ("OWNGUFO_FILTER_CONTROL80","single")):
             with patch.object(bridge, "require67"), self.assertRaises(ValueError):
-                self.launch(p.config.NATIVE87, env={"OWNGUFO_FIELD_TEST":"1",
+                self.launch(p.config.NATIVE88, env={"OWNGUFO_FIELD_TEST":"1",
                             "OWNGUFO_HOST_CONTROL81":"original", option:value})
         with patch.object(p,"child") as proc:
             for opts in ({}, {"multimodal":True}, {"boundary":True}, {"switch_test":True},
@@ -353,9 +353,9 @@ class FilterTrial(unittest.TestCase):
             self.assertNotIn("summary",trial)
 
     def test_q8_control_isolation(self):
-        for label,field,control,expected in ((p.config.NATIVE87,"1","original","1"),
-                                             (p.config.NATIVE87,"0","original",None),
-                                             (p.config.NATIVE87,"1","1",None),
+        for label,field,control,expected in ((p.config.NATIVE88,"1","original","1"),
+                                             (p.config.NATIVE88,"0","original",None),
+                                             (p.config.NATIVE88,"1","1",None),
                                              (p.config.NATIVE79,"1","original",None)):
             with patch.object(bridge,"require67"):
                 self.launch(label,env=dict(OWNGUFO_Q8_BASE80="1", OWNGUFO_FIELD_TEST=field,

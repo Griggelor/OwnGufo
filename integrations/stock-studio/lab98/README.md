@@ -1,0 +1,93 @@
+# G88 · Was zu den 52 Aufgaben belegt ist
+
+[Start](../../../START_HERE.md) · [Testanleitung](../README.md) · [Ursprüngliche Prüfkriterien](../BACKLOG.md) · [Radeon-Basis G87](../lab97/README.md) · [Quellvergleich mit Crucible](../lab97/CRUCIBLE.md) · [Gufo](../lab97/GUFO.md) · [Sampling](../lab97/SAMPLING.md)
+
+Stand der Entwicklungsrunde vom 31.12.2026. **Jede Zeile hat einen nächsten überprüfbaren Schritt.** Die Kennzeichnung beschreibt den stärksten vorliegenden Nachweis. Sie ist kein Abschluss aller Abnahmekriterien. *Standard* bezeichnet eine Änderung im regulären Pfad. *Werkzeug* und *Versuch* benötigen einen ausdrücklichen Aufruf. *Host* bezeichnet echte Quelltests, synthetische Eingaben oder kontrollierte Rechenmodelle auf der CPU. *Zurückgestellt* markiert eine bewusste Abhängigkeit. Neue Radeon-Durchsatzwerte liegen für G88 noch nicht vor.
+
+## Messung und Freigabe
+
+| ID | Stand | Umsetzung und Nachweis | Rest und Entscheidung |
+|---|---|---|---|
+| A01 | Werkzeug | [Wiederherstellung](archives.py) bindet das gesicherte G87-Archiv an Projekt, Auftrag, Commit, Inhalt und neun einzelne Digests. Linux-Reproduktion des bisherigen ZIP aus den gesicherten Eingaben bytegleich. [Fehlerfälle](check_archives.py) prüfen auch Teilabbruch. | GitHub-Artefakte haben eine Lebensdauer. Die neun Eingaben weiter gesichert halten und nur nach erneuter Reproduktion neu binden. |
+| A02 | Werkzeug | [Serien](../series88.py) lesen vier Gewichte vor dem Vergleich vollständig, prüfen Dateizustand, Treiberversion, aktiven Energieplan, Reihenfolge, Engine und Arbeitsumfang. Fehlendes Profil sperrt die Wertung. | Der einfache Einzelstart prüft nur Dateimerkmale. GPU-Takt und Leistungsaufnahme fehlen. Die Prüfung umfasst keine erneute Vollhashung während der Messung. |
+| A03 | Werkzeug | [Versuchsplan](../profile88.py) trennt zwei Profilnachweise von vier Paaren in ABBA und BAAB. Eigene achtfache Kontrolle und Messung des Profilaufwands. Der [Vergleich](../series88.py) prüft die größte Kontrollabweichung bei Decode und Client. | G88 neu messen. Der G73-Schrittzähler bleibt im Feld aktiv. Die Paare enthalten frische Starts. Ein kompletter Vergleich ohne Feldinstrumentierung, gleiche thermische Ausgangslage und der Abgleich mit G87 bleiben offen. |
+| A04 | Versuch | [GPU-Profil](gpu/README.md) erfasst Rumpf und Kopf sowie je Zielschritt einen rotierenden Block mit separaten Zeitpunkten für Haupt-, Experten- und Indexstream. [Parser](../gpu88parse.py) und Feldprüfung gleichen Summen je Breite ab. | Zeitintervalle überlappen. Aus einem Block keinen Gesamtdurchsatz extrapolieren. Radeon-Ereignisse und Fehlerpfade messen. |
+| A05 | Versuch | [MTP](mtp/README.md) erfasst Vorentscheidung, tatsächliche Angebote, Wahl, Ablehnungsgrund, Erreichbarkeit, Annahme, EOS, Grenzfälle und lokalen Beobachtungsaufwand. Zahl der Schritte und Aufrufe gegen die ältere Quelle prüfen. | Abdeckung bei langen historischen Präfixen sowie Beobachtungskosten je Tiefe messen. Abgebrochene Vorschläge dürfen keine positive Wertung erhalten. |
+| A06 | Host | [Breiten](width/README.md) prüfen 1.008 Vergleiche R gegen R+1, 1.296 Übergänge und 4.608 Versuche mit zwei Folgeschritten. [Zeitvergleich](gpu/pairs.py) mit 28 passenden und 224 unpassenden synthetischen Paaren. | Die Hostprobe kontrolliert ausgewählte Lanes und echte Teilschritte. Für Grenzkosten gleiche vollständige GPU-Zustände, Routing und Folgearbeit erzwingen. |
+| A07 | Werkzeug | [Referenz](../compare87.py) erkennt G88-Einzelprofile und erzeugt die synthetische Aufgabe erneut. [Logvergleich](warm/README.md) trennt kalte und warme Arbeit. | Installierte Gufo-0.46-Binärdatei, Gewichte, Leistungsprofil und effektive Parameter auf dem Zielgerät unabhängig abgleichen. Keine Rangfolge aus Einzelanfragen. |
+| A08 | Werkzeug | [Aufgaben](../workloads88.py) für deutsche Rechensätze, Kopie, JSON und Code. [Fortsetzung](continuation/README.md) stellt den langen Gesprächsverlauf synthetisch nach. Die Programme speichern keine Antworttexte. | Dieselben Fälle unter beiden Engines und beide realen Chats messen. Die Zahl neuer Positionen wird ausgewiesen und kann von 10, 19 oder 43 abweichen. |
+| A09 | Host | [Exakte Verteilungen](mtp/exact.py), [Kopf](head/host.py), [Zustandswechsel](width/README.md), [Fehlerinjektion](prefill/README.md) sowie echte lokale HTTP-Strecken mit kontrollierten Antworten. | Geräte-Logits, bewegte Gewichte, EOS, Tool- und Visionverläufe sowie Langkontext-Rückruf auf der 8060S absichern. |
+| A10 | Werkzeug | [Archiv](../checks/archive73.py) und [Installation](../checks/installed67.py) prüfen G88-Marker, DLLs, Starter, Labore, isolierte Runtime und alte oder veränderte Dateien. [Paketstatus](../G88.md). | Nach dem Entpacken die zwei Nano-Proben und anschließend die Fortsetzung auf dem Zielrechner durchführen. |
+
+## MTP und Verifikation
+
+| ID | Stand | Umsetzung und Nachweis | Rest und Entscheidung |
+|---|---|---|---|
+| S01 | Versuch | Die bereits berechnete ungezogene Verteilung bleibt lokal im [einzelnen Schritt](../native88/mtp.inc). Überlappung nur bei erreichter Zielzeile. Erste und spätere verworfene Angebote getrennt. | Volle Zielzeile, ungültige Verteilung und unerreichte Positionen getrennt ausweisen. Keine Annahmequote für ungeprüfte Zeilen erfinden. |
+| S02 | Werkzeug | [Auswertung](../profile88.py) trennt pro Tiefe und Schätzklasse Aufruf, Ziehung, erreichbare Prüfung, getestete Annahme und vorhergesagte Wahrscheinlichkeit. | Verschiedene Sampler einzeln kalibrieren. Für neue Grenzen fehlen echte Mehrkosten und die Folgearbeit. |
+| S03 | Versuch | `worth` behält ausschließlich bereits bezahlte gültige Folgezeilen oberhalb R × p = 0,20 zusätzlich. Die erste Zeile bleibt unverändert. Tatsächliche `retain`-Fälle sind Pflicht für einen Nutzennachweis. | Getrennt vom G87-Erstzeilentest messen. Geänderte Arbeit und Beobachtungsaufwand ausschließen, bevor ein Standardwert geändert wird. |
+| S04 | Versuch | `next1`, `next2`, `next3` begrenzen die Vorauswahl getrennt vom nachgelagerten Test. [Hostfälle](mtp/host.py) prüfen Domäne und Rückfälle. | Den nach Tiefe vermiedenen bzw. zusätzlich ausgelösten Aufruf samt Replay messen. Keine automatische Tiefenwahl aus Akzeptanz allein. |
+| S05 | Versuch | [Gepaarte Rechnung](../native88/mtp.inc) berücksichtigt die Präsenzhistorie der Zielverteilung auf den 32 Kandidaten. Überlappungsdifferenz nur für dasselbe gültige Paar. | Zahl auswertbarer und zensierter Fälle, Sortierung, Verteilung und Kosten mit echten Logits prüfen. Die Beobachtung ändert die Ziehung nicht. |
+| S06 | Host | [Rationale Referenz](mtp/exact.py) prüft korrekte Kopplung, falsche Verteilungen und Rundung. | Erst nach positivem S05 und gemessenen Grenzkosten eine identische gezogene Verteilung bei Annahme und Restziehung verwenden. |
+| S07 | Host | Gegenbeispiel zur Interpretation eines Reservekandidaten als zusätzliche Ausgabe in [exact.py](mtp/exact.py). | Echten zweiten Kandidaten vor der Originalziehung festlegen und nur seinen kausal erreichbaren Nutzen messen. |
+| S08 | Host | Kleine Referenz für Masken, einziges Commit und linearen Sonderfall. | Erst bei positivem S07 einen Verzweigungsversuch mit echten Zuständen und Rücknahme bauen. |
+| S09 | Host | Blockrechnung auf festgelegter Kette und linearer Referenz. | Ein anderer gemeinsamer Akzeptanztest braucht einen separaten CPU- und GPU-Nachweis inklusive Restverteilung. Keine Aktivierung. |
+
+## GPU und Speicherverkehr
+
+| ID | Stand | Umsetzung und Nachweis | Rest und Entscheidung |
+|---|---|---|---|
+| K01 | Versuch | [MX](gpu/README.md) trennt Werte und Skalen für Einzelzeile, Gruppe und Down-Paar. 64 Masken, 1.024 residente Fälle, 512 Kontrollen für gestreamte Daten. Standardmaske 0. | Die eingereichten Bits belegen keine erzeugte Maschineninstruktion. ISA, Logits, Korrektheit und vollständige Laufzeit aller Einzelarme prüfen. |
+| K02 | Host | Vergleich geordneter Expertenlisten für 3.009 Fälle in [groups.cpp](gpu/groups.cpp). | Tatsächliche Wiederholungen und Kosten der Gruppierung bei zwei bis vier Zeilen messen. Einen gruppierten GPU-Pfad erst bei Vorteil einbauen. |
+| K03 | Host | [Teilung](width/README.md) bei fünf bis acht Zeilen. Eine Zusatzgruppe pro gemeinsamem Experten, geringere Kapazität möglich. | Identische, disjunkte und reale Verteilungen auf der GPU messen. Gruppenzahl und Zeitaufwand getrennt bewerten. |
+| K04 | Host | DSA-Pfad und Splits im Profil. [Referenz](gpu/index.py) prüft Masken, Gleichstände und Kapazitätsgrenzen. | Reale Splitwahl und alternative Geometrien mit identischer Trefferfolge und numerischem Vergleich prüfen. |
+| K05 | Versuch | Vorige Breite, übernommene Zeilen, Replay und Settle stehen in den [GPU-Buckets](../gpu88parse.py). [Zustandsprüfungen](width/README.md) erkennen auch Besitzfehler. | Folgekosten für gleiche Präfixe und Breiten auf der Radeon messen. |
+| K06 | Zurückgestellt | Der [Quelltest](width/README.md) findet bei voller Annahme weiterhin Replay, aber keinen Beleg für eine überflüssige komplette Bankkopie. | Vor einem Bankwechsel zuerst kopierte Bytes und reale Zeit belegen. Besitz über Abbruch, Fork und weitere zwei Schritte erhalten. |
+| K07 | Host | [Streamprüfung](streams/README.md) untersucht Nebenstrom und gleichzeitige Ausführung. | Windows-CU-Maske nur bei belegtem Laufzeitpfad, Rückfall und Vorteil für die komplette Antwort. |
+| K08 | Host | [Q8-Prüfung](gpu/README.md) deckt 80 Formen einschließlich des bisherigen gepolsterten Dreierpfads ab. Separater voller Q8-Kopftest ist im Paket. | Schmale Projektionen und Vorladen separat messen. Dreier- und Viererform numerisch prüfen. |
+| K09 | Host | [Router](gpu/router.py) prüft 65.024 BF16-Muster, Vorzeichen der Null, Ausnahmegrenzen und den nicht unterstützten 12-Byte-Zugriff. | Vor GPU-Integration Zeitgewinn gegenüber Umwandlungskosten und unveränderte Routing-Reihenfolge belegen. |
+| K10 | Zurückgestellt | [Abhängigkeiten](streams/README.md) und wechselnde Breiten sprechen für eine Prüfung pro Form. | Nur wiederkehrende Formen mit echter Hostlücke aufnehmen. Ein Graph braucht stabile Adressen, getrennte Zustände und expliziten Rückfall. |
+
+## Chat-Wörterbuch und Ausgabeprojektion
+
+| ID | Stand | Umsetzung und Nachweis | Rest und Entscheidung |
+|---|---|---|---|
+| L01 | Versuch | [Beobachtung](lookup/README.md) für 8–11, 12–15 und 16–32 passende Vorgängertokens. Erste Ablehnung, getestete Reichweite, Abstandsklasse und Quellabschnitt. | Nur erreichte, tatsächlich beurteilte Positionen zählen. Bei wenig Daten keine neue Standardgrenze setzen. |
+| L02 | Versuch | Bis zu 32 gleich lange Fundstellen gruppieren und Alternativen am späteren Verlauf prüfen. Die gewählte Kopie bleibt im Beobachtungsmodus unverändert. | Treffergewinn gegen zusätzliche Suchzeit, abgeschnittene Gruppen und Gleichstände abwägen. |
+| L03 | Versuch | `lookup` stellt nur die Klasse 12–15 bei passender Breite dem MTP-Pfad gegenüber. Versuch und ausgeführter Wechsel sind getrennte Zähler. [Bedingte Quoten](../profile88.py) ersetzen eine Pauschalannahme in der Auswertung. | Die beobachteten Arme können verschiedene Präfixe haben. Vor Änderung von `Found` dieselben Präfixe paaren und Kosten der Zielbreite hinzunehmen. |
+| L04 | Versuch | Bonus und spätere Ausgaben werden nach sieben erfolgreichen Vorschlägen mit bereits festgelegten historischen Positionen 8–15 verglichen. Überlappungen, fehlende Schritte und Abbrüche getrennt. | Zahl vollständiger, unterdrückter und abgeschnittener Fenster sowie echte zusätzliche Reichweite messen. |
+| L05 | Zurückgestellt | Die bisherige Acht-Zeilen-Grenze bleibt bestehen. [Zustandsprüfung](width/README.md) deckt aktuelle Breiten ab. | Nur nach positivem L04 und K05 die vollständige Kette mit mehr Zeilen einschließlich Rücknahme, Speicherkosten und Folgeschritten prüfen. |
+| L06 | Host | [Flüchtiger Index](index/README.md) mit 4.818 Fällen gegen Originalsuche und SSE2. 768 KiB zusätzlich bei 131.072 Positionen. Bei Fehlversuchen in zwei Hostmessungen erst nach rund 85 bzw. 97 Suchen amortisiert. | Kein Standardwechsel. Reale Suchlast bis zum Kontextlimit, frühe Treffer und gesonderte JSON-Escape-Variante mit Tokenizer prüfen. |
+| H01 | Werkzeug | [Kopfbericht](head/audit.py) für vollständige Einzelprofile. Mittelwerte je Breite und Quelle. Im Feldbericht zusätzlich Kopfanteil an Rumpf plus Kopf. | GPU-Projektion, Auswahl, Liste und Hostwartezeit nicht als disjunkte Laufzeiten addieren. Gegen den vollständigen Clientlauf messen. |
+| H02 | Host | [Echte Zielmethoden mit Testdoubles](head/host.py) liefern 480 identische Ziehungen samt RNG-Zustand, 128 Verifikationen einschließlich 64 Restziehungen und 128 Bonusproben. | Tatsächlich vermiedenen Transfer und Gewinn auf der Radeon nachweisen. Nur vollständige Listen, sonst volle Verteilung. |
+| H03 | Host | [Ganzzahliges Auswahlmodell](head/oracle.py) prüft 6.480 Fälle mit Obergrenzen. 1.568 sicher entscheidbar, 4.912 Vollrückfälle. | Grenzen für reale Q8-Rundung, Gleichstände, Temperatur, Strafen und Normalisierung beweisen. Keine Übertragung der Trefferquote auf Nano. |
+| H04 | Zurückgestellt | Eine Zwei-Bit-Vorauswahl allein begrenzt die fehlende Wahrscheinlichkeitsmasse der Zielverteilung nicht. | Neue konservative Schranke einschließlich Rundung und Sampling oder beim vollständigen Zielkopf bleiben. |
+
+## Prefill, Cache und Qwen4
+
+| ID | Stand | Umsetzung und Nachweis | Rest und Entscheidung |
+|---|---|---|---|
+| P01 | Host | [Pass- und Speicherplanung](prefill/README.md) mit sechs Plänen, drei Abdeckungen, sechs MTP-Schlussfällen und neun Wiederanläufen. Kalte und warme Arbeit sind getrennt. | Auf der Radeon 1.585, 16k, 32k und 128.000 frisch sowie 4.096 weitere Positionen messen. Planung ist keine Zeitmessung. |
+| P02 | Host | [Kachelzählung](prefill/passes.cpp) prüft Paarmöglichkeiten für benachbarte volle Kacheln. Bei synthetisch ausgeglichener Last sind in den kleinen Fällen keine vollständigen Paare verfügbar. | Echte Routen und letzte Teilblöcke messen. BF16-Reihenfolge, Bildgrenzen und erste Folge-Logits müssen gleich bleiben. |
+| P03 | Werkzeug | [Loganalyse](warm/README.md) trennt fehlgeschlagene Anfragen, Cache und erfolgreiche Fortsetzungen. Grenzfälle 131.071, 131.072 und 131.073 im Rechenmodell. | Für die Zuordnung mehrerer 400er zum selben Turn Client-Telemetrie und echte serverseitige Tokenzählung ergänzen. Keine automatische Kürzung. |
+| P04 | Versuch | [Sieben Anfragen](continuation/README.md) mit Kalibrierung, Fortsetzungen, früher Änderung, Rückkehr und angeforderter Neuberechnung. Das Labor prüft falsche Antworten, Präfixe und fehlende Messzeilen. | Live-Treffer, RAM-Restore, Abbruch, Modellwechsel und Bildzustand auf der Zielmaschine trennen. Ein kleiner gemeinsamer Anfang genügt nicht. |
+| P05 | Host | [Restore-Labor](checkpoint/README.md) verknüpft synthetische Gerätereihen mit echter Zustandslogik. Teildaten bleiben bis zur erfolgreichen Wiederherstellung gesperrt. | Kein neuer produktiver VRAM-Checkpoint. Erst messbaren Restore-Anteil, Platzreserve, Rücknahme nach Teilfehler und vollständigen Folgepfad belegen. |
+| Q01 | Versuch | [Q8-Kette](qwen/README.md) mit Prüfung der vier Dateien, DFlash2, BF16-Projektor, korrekter Engine, langem Text, separatem Bildchat, Folgefrage und erneutem Start. | Reale Q8-Gewichte bei 131.072 Positionen auf der 8060S ausführen. Kein Nachweis für ein Bild im selben 128k-Textpräfix. |
+| Q02 | Werkzeug | Q4-Revisionen trotz gleicher Dateinamen getrennt. Vier Aufgaben pro Sampler, Han-Zeichen je Antwortkanal. Offline-Vergleich bereinigter Berichte einschließlich optionalem Q4-MTP-Vergleich. | Ursachentrennung braucht echte Modellantworten und einen separat freigegebenen Pfad ohne Drafter. Zeichen zählen ersetzt keine Sprachbewertung. |
+| Q03 | Zurückgestellt | [Bestehende isolierte Q8-Kernelprobe](../labcheck92.py) und Sprachkontrolle sind verfügbar. Keine Änderung an Engram oder Router. | Erst nach Q01 und Q02 einzeln gegen stabilen Referenzlauf mit gleichem Projektor, Template und Drafter vergleichen. |
+
+## Speicher und spätere Optionen
+
+| ID | Stand | Umsetzung und Nachweis | Rest und Entscheidung |
+|---|---|---|---|
+| R01 | Standard | [Korrektur](../native88/scratch.py) für fehlende Freigabe von `lup` und Abbruch der Scratch-Konstruktion. Reproduktion mit G87, zehn Wiederanläufe, 70 Speicher- und drei weitere Fehlerfälle im [Hosttest](prefill/README.md). | Zuwachs, Shared-Nutzung, Ereignisse und Rückkehr zum Ruhewert unter Windows messen. Der Fund im regulären Gerätespeicher erklärt keinen früheren Modellabsturz allein. |
+| R02 | Versuch | [Bildbeobachtung](../media88.py) innerhalb einer Anfrage, maximal 64 eingebettete Bild-URIs, Vergleich geliehener Bereiche ohne vollständige Kopie. [Gegenproben](../test_media88.py) für Reihenfolge, Unterbrechung und geänderte Bytes. | Identische URIs sind ein Hinweis. Projektion erst nach Prüfung von Pixeln, Positionen, Geometrie, Projektor, Vorverarbeitung und Folgelogits wiederverwenden. |
+| R03 | Werkzeug | [Flash-Plan](../budget67.py) weist Rollback für Tiefen 1, 3 und 7 gesondert aus. [Quellgegenprobe](prefill/README.md) prüft Allokationsrundung und Wiederanlauf. | Flash Next bleibt offline. Keine belastbare Vollbilanz und keine geklärte Ursache des früheren Stillstands. |
+| R04 | Zurückgestellt | [Vergleich](../lab97/CRUCIBLE.md) zeigt arbeitsabhängige Rangfolgen. Für Nano bleibt MTP der unterstützte Weg. | Erst mit kompatiblem Drafter, identischer Quantisierung, vollständigem Speicherbudget und verifizierter Visionumschaltung wieder öffnen. |
+| R05 | Host | [NPU-Probe](streams/README.md) prüft tatsächliche Q8-Packung und Datenbewegung. Kleine unterschiedliche Eingabewerte können auf denselben gepackten Wert fallen. | Ohne unabhängige Aufgabe, belastbaren Genauigkeitsnachweis, Windows-Laufzeit und Endzeit inklusive Kopien und Synchronisation keine Verlagerung. |
+
+## Nachvollziehen
+
+Aus dem Studio-Verzeichnis den zusammengesetzten G87-Quellbaum an `ASAN_OPTIONS=detect_leaks=0 python3 -IB lab98/run.py /pfad/zu/G87` übergeben. Der Lauf erzeugt einen temporären G88-Baum und verändert die Vorlage nicht. [CI](../../../.github/workflows/studio-host.yml) beschreibt die vollständige Rekonstruktion ab dem Gufo-Commit. Im isolierten lokalen Executor konnte LeakSanitizer unter ptrace nicht laufen. ASan und UBSan in den dafür eingerichteten Teilprüfungen und die gesonderte Buchführung des Testheaps bleiben aktiv.
+
+Das Schema für neue Feldbelege ist in [G88](../G88.md) beschrieben. Beim nächsten Schub die Prüfkriterien aus dem [Backlog](../BACKLOG.md) zusammen mit dieser Tabelle verwenden. Ein bestandenes Labor ist keine Freigabe des zugehörigen Experiments.

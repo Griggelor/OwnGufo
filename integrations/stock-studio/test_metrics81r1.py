@@ -129,7 +129,7 @@ class Replay(unittest.TestCase):
 
     def test_control_requires_verified_environment(self):
         run = test_probe_long73.LongController().simulate("ok")
-        trial = dict(generation=87, adapter_revision="G87", experiment="Host", engine="a"*64, model="b"*64, id="c"*24)
+        trial = dict(generation=88, adapter_revision="G88", experiment="Host", engine="a"*64, model="b"*64, id="c"*24)
         run["run_info"] = dict(id="d"*24, series_id=trial["id"], model_stat=trial["model"],
                                engine=trial["engine"], unchanged=True, scheme="balanced",
                                scheme_end="balanced", started_ms=1000, ended_ms=181000)

@@ -12,6 +12,9 @@ on:
       - 'integrations/stock-studio/lab85/suffix85.py'
       - 'integrations/stock-studio/lab85/check_suffix.py'
       - 'integrations/stock-studio/lab90/**'
+      - 'integrations/stock-studio/native88/**'
+      - 'integrations/stock-studio/lab98/**'
+      - '!integrations/stock-studio/lab98/**/*.md'
       - 'integrations/stock-studio/native87/**'
       - 'integrations/stock-studio/lab96/**'
       - '!integrations/stock-studio/lab96/**/*.md'
@@ -35,7 +38,7 @@ permissions:
 jobs:
   host:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -158,6 +161,7 @@ jobs:
           python3 -IB "$studio/lab96/lookup/run.py" base --integrated trial87 --sanitize
           python3 -IB "$studio/lab96/verify/run.py" trial87
           python3 -IB "$studio/lab96/verify/sample.py" base trial87 --rust
+          python3 -IB "$studio/lab98/run.py" trial87
       - name: Reject mislabeled field series and recheck verification bounds
         run: |
           python3 -IB integrations/stock-studio/lab84/check_screen.py
