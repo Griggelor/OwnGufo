@@ -8,7 +8,7 @@
 
 **SHA-256** `7e4b9d13a5b854a283eb0105800c5d728c603e872903883d11651141435c4eb2`
 
-**Prüfstatus.** [G87](G87.md) ist als Windows-Testpaket gebaut und geprüft. Die 8060S-Abnahme mit Modell und der Vergleich gegen Lemonade mit Gufo 0.46 stehen aus.
+**Prüfstatus.** [G87](G87.md) ist als Windows-Testpaket gebaut und geprüft. Der [erste Test auf der 8060S](G87.md#feldmessung-auf-der-8060s) mit Modell ist bestanden. Der kontrollierte Vergleich gegen Lemonade mit Gufo 0.46 steht aus.
 
 - [Native Anwendung](https://github.com/Griggelor/OwnGufo/actions/runs/52970373497) mit Anwendungsprüfung und Paketbau, [Prüfung der nativen Marker und Laufzeiten](https://github.com/Griggelor/OwnGufo/actions/runs/52986382123), [separater HIP-Gerätetest als Windows-EXE gebaut](https://github.com/Griggelor/OwnGufo/actions/runs/52972645359). Die vollständigen separaten Upstream-CPU- und Rust-Suiten sind im Bundle-Lauf ausgelassen.
 - [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/52988400848) und lokale Regression mit jeweils 1.144 erfassten Tests, davon 1.138 bestanden und sechs Windows-Fälle ausgelassen. [Labor 96](lab96/README.md) dokumentiert die C++-Prüfung mit simulierten Gerätegrenzen und separatem produktivem Rust-Sampler. Der Linux-Workflow prüft auch Letzteren. Lokal lief der C++-Vergleich ohne Rust. 480 Ziehungen mit Token- und Zustandsvergleich, sechs Planerprozesse mit je 3.000 Vergleichen, Sanitizer und gezielte Fehlereinspeisung in den Dreierkopf.
@@ -21,7 +21,7 @@
 
 **Historische Berichte.** Der [zweite Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/52987532008) bestätigte die neuen G87-Tests einschließlich Rust und stoppte anschließend beim Vergleich älterer Berichte. Beide Auswertetests hatten einer synthetischen G86-Serie die Prüfsumme der neuen Engine zugeordnet. Die Ablehnung war korrekt. [Korrektur und G87-Unterstützung](https://github.com/Griggelor/OwnGufo/commit/f72961b81c0a7191a1ae38d7216e7309ddd10cc3) in den getrennten Offlinewerkzeugen. Je 13 gültige Serien, beide Richtungen des G86/G87-Tauschs und weitere beschädigte Berichte geprüft. 1.024 Suffixgrenzen und 4.096 Vergleiche mit ausdrücklich erzeugten Folgen bestanden. Die Änderungen nach dem Paketcommit lassen Engine und Paketdateien unverändert.
 
-Es liegt keine reale G87-Geschwindigkeit vor. [G86-Feldwerte](G86.md#feldmessung-auf-der-8060s) bleiben die Ausgangsbasis. Die optionalen Versuche verändern die Laufzeit oder den Verbrauch an Zufallszahlen. Keine Standardfreigabe aus den CPU- oder Archivprüfungen ableiten.
+Die [G87-Feldmessung](G87.md#feldmessung-auf-der-8060s) umfasst zehn verschiedene Modellläufe mit je 32 richtigen Feldern und einen bestandenen GPU-Vergleich. Standard kurz 74,8–74,9 Token/s und lang 69,8–69,9. Gegenüber den [G86-Feldwerten](G86.md#feldmessung-auf-der-8060s) ist kein stabiler Vorteil belegt. Die Langkombination erzeugte weniger Tokens bei 66,6 Token/s. Die drei Versuche bleiben optional.
 
 ## G86 · 31.12.2026 · Windows-Paket und erste Radeon-Läufe geprüft
 

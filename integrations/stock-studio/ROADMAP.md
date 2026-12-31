@@ -2,7 +2,20 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
-## G87 · 31.12.2026 · Entscheidungen nach dem Radeon-Test
+## Nach G87 · 31.12.2026 · Prioritäten für Nano
+
+[Messung auf der 8060S](G87.md#feldmessung-auf-der-8060s) · [Prüfstatus](STATUS.md) · [Vergleich mit Gufo 0.46](lab96/references/COMPARE.md)
+
+**G87 im Standard betreiben.** 69,8–69,9 Token/s bei 128.000 frischen Eingabetokens, 2.665,7–2.694,5 Token/s Prefill. Das Ziel von 100–130 Token/s Decode bleibt offen. Der kombinierte Versuch lieferte weniger Tokens je Zielschritt. Den Dreierkopf und die MTP-Schwelle vorerst optional lassen.
+
+1. **Rumpf zuerst.** Rund 80 % der Decodezeit entfallen auf den Abschnitt vor der Ausgabeprojektion. Zeitanteile von Attention, Expertenrechnung, Zustandsverarbeitung und Wartezeiten nach Breite trennen. Messaufwand in einem gepaarten Lauf mit und ohne Profil ermitteln. Die jeweiligen Anteile innerhalb des Rumpfs sind unbekannt.
+2. **Ausbeute je Zielschritt.** Zielgröße sind ausgegebene Tokens je Millisekunde bei gleicher Ergebnisqualität. Ausgangspunkt lang 2,46 Tokens pro Schritt bei 35,20 ms. Für 100 Token/s wären bei gleichem Zeitaufwand 3,52 Tokens nötig. Kosten zusätzlicher Zeilen einrechnen. MTP isoliert auch lang prüfen, mehrere Seeds und wechselnde Reihenfolge. Die 33 verworfenen Erstentwürfe kosteten direkt nur rund 44 ms von 10,28 s.
+3. **Wörterbuch.** Bestehende Siebenerkopien bei langen Treffern erhalten. 70/70 Annahmen sprechen für eine Untersuchung längerer Kopien bei genügend verfügbaren Folgetokens. Vorher Rollback, Inline-IDs und Speichergrenzen prüfen. Bei 12–15 übereinstimmenden Tokens die 7/42 Annahmen gegen MTP auf entsprechenden Präfixen untersuchen. Von der Gruppe 8–11 mit 58/78 Annahmen getrennt entscheiden.
+4. **Referenz und Robustheit.** Kurze und lange Aufgaben mit identischen Gewichten, Parametern, kaltem Cache und Energieprofil gegen Gufo 0.46. Danach Folgeanfragen aus echten langen Chats getrennt prüfen. Speicher und Antwortqualität neben Clientzeit, Zahl der generierten Tokens und Decodegeschwindigkeit berichten. Qwen4 Q8 und Sprachwechsel unter Q4 bleiben offen.
+
+Der Dreierkopf hat den numerischen Gerätetest bestanden. Im Kurzlauf ließ sich der kleine isolierte Zeitgewinn beim gesamten Decode nicht nachweisen. Die frühere 2-Bit-Idee bleibt zurückgestellt.
+
+## G87 · 31.12.2026 · Ursprüngliche Prüffragen
 
 [Alle sieben Arbeitsbereiche](G87.md) · [Tests](lab96/README.md) · [Vergleichsprojekte](lab96/references/README.md) · [Paket](PORTABLE.md)
 
