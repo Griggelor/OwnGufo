@@ -2,7 +2,7 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
-## G86 · 31.12.2026 · Windows-Paket geprüft, Modellmessung offen
+## G86 · 31.12.2026 · Windows-Paket und erste Radeon-Läufe geprüft
 
 [OwnGufo-G86-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250/artifacts/18292061218) · [Paketcommit 88faed85](https://github.com/Griggelor/OwnGufo/commit/88faed85ed95ad1050b46e87cf4f10951a2841dd) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52872025309) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250)
 
@@ -13,7 +13,7 @@
 - [Windows-Adapter](https://github.com/Griggelor/OwnGufo/actions/runs/52872025309) mit 1.067 bestandenen Tests und fünf MCP-Szenarien. Außerdem Speicher- und Rollbackprüfungen, Kontrolle der frisch entpackten Starter, Prüfprogramme, CLI und Versionsgrenzen. Die beiden neuen Starter für den langen Sampling-Lauf und den Kontrollversuch sind enthalten.
 - [Erneuter Paketbau](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250) aus den gebundenen Einzelarchiven. Das ZIP wurde bytegleich rekonstruiert. Anschließend die direkte Ausgabe nochmals unabhängig heruntergeladen, alle 502 Nutzdateien, CRC, Engine-Identität, HIP-Bindungen und die Bereitstellung aller neun Prüfprogramme aus dem entpackten Ordner kontrolliert. Auch Qwen4-Kernel fand manifest.json.
 
-Keine Modellgewichte und keine Radeon 8060S auf den Build-Hosts. Reale Ausführung, Speicherentwicklung, Aktivierungsraten und Durchsatz bleiben nach [G86](G86.md) auf dem Zielgerät zu prüfen.
+Die nachträgliche [Feldmessung](G86.md#feldmessung-auf-der-8060s) belegt fünf bestandene Nano-Einzeltests und acht vollständig beantwortete Studio-Anfragen. Bei der Langprobe mit 128.000 frischen Eingabetokens wurden alle 816 Zeilen wiederverwendet. Ein gepaarter Geschwindigkeitsnachweis für Argmax oder gegenüber Gufo 0.46 steht aus.
 
 ## G85 · 30.12.2026 · Windows-Paket, GPU-Abnahme offen
 
