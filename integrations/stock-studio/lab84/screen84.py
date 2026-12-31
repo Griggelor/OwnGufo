@@ -1,4 +1,4 @@
-"""Read one complete field series from G81R2 through G87. No model, no automatic policy edits."""
+"""Read one complete field series from G81R2 through G88. No model, no automatic policy edits."""
 import json
 from pathlib import Path
 import sys

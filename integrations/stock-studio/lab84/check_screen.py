@@ -104,8 +104,8 @@ def replay():
             sample=deepcopy(data)
             edit(sample)
             execute(json.dumps(sample),False)
-    check(passed==13)
-    print(passed, "synthetic series and", 7+2, "rejections PASS")
+    check(passed==14)
+    print(passed, "synthetic series and", 7+6, "rejections PASS")
 
 
 if __name__=="__main__":
