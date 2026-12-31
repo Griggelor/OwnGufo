@@ -2,6 +2,16 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G86 · 31.12.2026 · Windows x64, StrictVRAM
+
+[OwnGufo-G86-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250/artifacts/18292061218) · [Paketcommit 88faed85](https://github.com/Griggelor/OwnGufo/commit/88faed85ed95ad1050b46e87cf4f10951a2841dd) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52872025309) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250)
+
+**SHA-256** `deccbdc43dcc507c4b61f3ed139d8df5094a2b6e2908262d8c7f2ffc14b1d011`
+
+152181204 Bytes, 502 Nutzdateien und manifest.json. Das direkte Artefakt ist laut GitHub-Metadaten bis 2027-01-30 verfügbar. Es enthält die native Engine, Studio-Adapter, die HIP-Laufzeit mit separater Referenz und acht Laborordner mit neun Prüfprogrammen. Keine Modellgewichte.
+
+Vollständig in einen leeren Ordner entpacken. In Studio den Unterordner Adapter auswählen. Für Nano zuerst Nano-Studio.cmd, danach Nano-Studio-Lang.cmd, bei Bedarf Nano-Verifikation.cmd. [Messanleitung](G86.md) · [Prüfstatus](STATUS.md)
+
 ## G85 · 30.12.2026 · Windows x64, StrictVRAM
 
 [OwnGufo-G85-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52836797031/artifacts/18276278800) · [Paketcommit 8d15ecd0](https://github.com/Griggelor/OwnGufo/commit/8d15ecd0da8ab27cc0c42eee2579aabbfd79d92d) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52835410625) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52836797031)

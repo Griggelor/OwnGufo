@@ -2,6 +2,16 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G86 · 31.12.2026 · Nano unter echten Studio-Einstellungen
+
+[Änderungen](G86.md) · [Prüfungen](lab95/README.md) · [Quellvergleich](lab95/references/README.md) · [Paket](PORTABLE.md)
+
+1. **Feldmessung vor weiterer Umstellung.** Kurzer Sampling-Test und 128.000 frische Positionen. Zuerst 32 richtige Zahlen, stabile Speicherwerte und die Zähler für Top-32, vollständige Listen, Überlauf sowie tatsächlich genutzte Ziehungen prüfen. Den nicht geschätzten Ankeranteil bei Bedarf separat erfassen.
+2. **Verifikation.** Die zwei Paare in Nano-Verifikation.cmd auswerten. Bei ausbleibender Wiederverwendung zuerst Vokabulargröße und Listenüberläufe prüfen. Bei vergleichbarer Arbeit Hostwartezeit, Verifikationszeit und gesamte Decodezeit getrennt berichten.
+3. **MTP und Kopierentwürfe.** Top-8 separat gegen die bisherige Ein-Wave-Auswahl messen. Für Top-32 Startzahl, Registerdruck und Gesamtkosten prüfen. Kurze und lange Kopiertreffer nach vollständig akzeptierten Schritten je Millisekunde aufschlüsseln. Länge bei festem Seed erst nach Nachweis der Ausgabe- und RNG-Parität verändern.
+4. **Zielkopf.** Vollständige Q8-Projektion über ein bis acht Zeilen profilieren. Bei relevantem Anteil exakte gemeinsame Gewichtsnutzung für zwei bis vier Zeilen untersuchen. Für eine Vorauswahl mit Strafen sind sichere Restmassengrenzen und eine vollständige Rückfallmöglichkeit nötig. Nicht aus fremden 16er-Batches oder Wahrscheinlichkeitsgrenzen auf Nano schließen.
+5. **Stabilität und weitere Modelle.** Lange Bild- und Textchats mit G85 vergleichen. Qwen4 Q8 bei 131072 und Sprachwechsel von Q4 mit definierter deutscher Aufgabe und protokollierter Revision prüfen. Flash Next bleibt gesperrt. Gufo #2725 betrifft die von StrictVRAM umgangene Managed-Allokation. Vor dem nächsten Build die lab82-Artefaktbindung erneuern, falls abgelaufen.
+
 ## G85 · 30.12.2026 · Nano zuerst
 
 [Ausgangsmessung und Änderungen](G85.md) · [Projektvergleich](lab94/references/README.md) · [Testpaket](PORTABLE.md)

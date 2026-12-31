@@ -1,6 +1,17 @@
 # OwnGufo für Windows x64 bauen
 
-[Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G64.md) · [Prüfstatus](STATUS.md)
+[Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G86.md) · [Prüfstatus](STATUS.md)
+
+## G86 · 31.12.2026
+
+[OwnGufo-G86-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250/artifacts/18292061218) · [Paketcommit 88faed85](https://github.com/Griggelor/OwnGufo/commit/88faed85ed95ad1050b46e87cf4f10951a2841dd) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52872025309) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250)
+
+1. [Native Pipeline](../../.github/workflows/windows-g86.yml) am Commit 87d16e6b12ab5ba797f5f66950583ea7da5f8336 auf Gufo 4da5cd873eee8af0baa9ff267770fa9ea1119518. Die vorhandene Folge bis einschließlich G85 beibehalten. Die G86-Overlays in der Reihenfolge lookup, mtp und verify anwenden. Die Kandidatenprüfung erwartet ausdrücklich den bereits geänderten Suchcode. [Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/52863192239).
+2. [Artefaktprüfung](../../.github/workflows/studio-g86-digests.yml) vergleicht Herkunft, Archivhash, HIP und EXE-Marker. Engine SHA-256 `a9aac5f463dca0576e224249734a2e5b4975801861315494a7648b67c02b7da9`. Der Pin in [engine67.json](engine67.json) bindet auch die vorhandenen Labore und die Kontrolllaufzeit. Das früheste Ablaufdatum betrifft lab82 am 03.01.2027. Vor einem späteren Neuaufbau dessen Verfügbarkeit prüfen. Das vollständige G86-Paket enthält das gebundene Programm bereits.
+3. [Hostprüfungen](lab95/README.md) auf einem G85-Quellbaum. Der [Adapter-Workflow](../../.github/workflows/studio-adapter.yml) auf Commit 88faed85ed95ad1050b46e87cf4f10951a2841dd erstellt beide Starter und prüft das neu entpackte Windows-Paket.
+4. [Reproduktion](../../.github/workflows/studio-g86-reproduce.yml) bezieht Adapter, Engine, Referenz, Labore und Vergleichs-ZIP getrennt. Das rekonstruierte ZIP muss denselben SHA-256 erreichen. Aus dem entpackten Vollpaket ist die Hülle auch nach Ablauf der einzelnen CI-Eingaben mit `python3 -IB lab83/repack.py /pfad/zum/frischen/G86` prüfbar. Vorher kein Modell und keine Diagnose starten, damit keine zusätzlichen Dateien entstehen.
+
+**SHA-256** `deccbdc43dcc507c4b61f3ed139d8df5094a2b6e2908262d8c7f2ffc14b1d011`
 
 ## G85 · 30.12.2026
 

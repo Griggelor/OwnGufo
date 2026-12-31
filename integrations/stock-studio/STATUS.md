@@ -1,6 +1,19 @@
-# OwnGufo · Stand 30.12.2026
+# OwnGufo · Stand 31.12.2026
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
+
+## G86 · 31.12.2026 · Windows-Paket geprüft, Modellmessung offen
+
+[OwnGufo-G86-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250/artifacts/18292061218) · [Paketcommit 88faed85](https://github.com/Griggelor/OwnGufo/commit/88faed85ed95ad1050b46e87cf4f10951a2841dd) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52872025309) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250)
+
+**SHA-256** `deccbdc43dcc507c4b61f3ed139d8df5094a2b6e2908262d8c7f2ffc14b1d011`
+
+- [Windows-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52863192239) mit Anwendungstest, Plattformdiagnose, Tests für Warteschlangen, Bandbreitendiagnose und Allokationsbenchmark, Paketvalidierung und [Prüfung der nativen Marker](https://github.com/Griggelor/OwnGufo/actions/runs/52871948200). Der Bundle-Job überspringt die getrennten vollständigen Upstream-CPU- und Rust-Suiten.
+- [Paketstand auf dem Linux-Host](https://github.com/Griggelor/OwnGufo/actions/runs/52872025379) mit 1.061 bestandenen Tests und sechs ausgelassenen Windows-Fällen. Lokal 1.067 Tests, davon 1.061 bestanden und sechs Windows-Prüfungen ausgelassen. [Labor 95](lab95/README.md) dokumentiert den separaten Test gegen den produktiven Rust-Sampler, CPU-Simulationen der HIP-Kernel, Sanitizer und G85-Vergleich.
+- [Windows-Adapter](https://github.com/Griggelor/OwnGufo/actions/runs/52872025309) mit 1.067 bestandenen Tests und fünf MCP-Szenarien. Außerdem Speicher- und Rollbackprüfungen, Kontrolle der frisch entpackten Starter, Prüfprogramme, CLI und Versionsgrenzen. Die beiden neuen Starter für den langen Sampling-Lauf und den Kontrollversuch sind enthalten.
+- [Erneuter Paketbau](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250) aus den gebundenen Einzelarchiven. Das ZIP wurde bytegleich rekonstruiert. Anschließend die direkte Ausgabe nochmals unabhängig heruntergeladen, alle 502 Nutzdateien, CRC, Engine-Identität, HIP-Bindungen und die Bereitstellung aller neun Prüfprogramme aus dem entpackten Ordner kontrolliert. Auch Qwen4-Kernel fand manifest.json.
+
+Keine Modellgewichte und keine Radeon 8060S auf den Build-Hosts. Reale Ausführung, Speicherentwicklung, Aktivierungsraten und Durchsatz bleiben nach [G86](G86.md) auf dem Zielgerät zu prüfen.
 
 ## G85 · 30.12.2026 · Windows-Paket, GPU-Abnahme offen
 
