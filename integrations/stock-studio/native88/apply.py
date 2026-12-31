@@ -12,7 +12,7 @@ BASE = Path("src/models/nemochonk_nano")
 def apply(root):
     sys.path.insert(0, str(HERE))
     try:
-        import mtp, lookup, gpu
+        import mtp, lookup, gpu, scratch
     finally:
         sys.path.pop(0)
     pins = json.loads((HERE / "sources.json").read_bytes())
@@ -30,7 +30,7 @@ def apply(root):
             target = stage / BASE / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(canonical)
-        for module in (mtp, lookup, gpu):
+        for module in (mtp, lookup, gpu, scratch):
             module.apply(stage)
         for name, pair in pins.items():
             if hashlib.sha256((stage / BASE / name).read_bytes()).hexdigest() != pair[1]:
