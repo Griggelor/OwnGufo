@@ -1,0 +1,17 @@
+name: OwnGufo G88 native
+on:
+  push:
+    branches: [studio]
+    paths:
+      - '.github/workflows/studio-g88.yml'
+      - '.github/workflows/windows-g88.yml'
+      - 'integrations/stock-studio/native88/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    uses: ./.github/workflows/windows-g88.yml
+    with:
+      part: bundle

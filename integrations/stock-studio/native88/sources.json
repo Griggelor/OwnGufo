@@ -1,0 +1,30 @@
+{
+  "hip/nemochonk_kernels.hip": [
+    "e8fedfad3a5f3ad21a1bb2edfb778bf94e0d405c8f9432ee457d803524ea0990",
+    "1cadf02345be8226e971a12e5a1d4b294762bcbdc743730d9693495701711878"
+  ],
+  "hip/nemochonk_kernels.hpp": [
+    "cc4cf5bca229e01e12310458972cfa42721f93d4934accc15afe64552304bae9",
+    "1bcfe082ffad5f9fe89211bca85f23b29a041f7f6561cc90041da0e929b8a4d5"
+  ],
+  "nemochonk_engine.cpp": [
+    "4447a6ff9d538b295aa22ee75198a41ba7881ff2f61ab301e30b17aaeaed5b31",
+    "30a6042ee39597c4089fa4ffc5eb1419ee502ee6eed868ff867151efe872316d"
+  ],
+  "nemochonk_engine.hpp": [
+    "4ed9fb8be87cc986f367d7eb95b66d23a4e1b0a8ba25b1d6577687fb095d3aa8",
+    "10dbc78bba9aa9dfbebd45d6d03bbd87ce933ad2a455b7c6b8751a503b2defd4"
+  ],
+  "nemochonk_runner.cpp": [
+    "6338ec61dd404c6f8a5bf0e9b48469b974cb7e1e517a5140ef510f97291cecf0",
+    "2b9dd31b904eb5a26a0feaa7ee968fb0bf2e082f7daa0805f5f92f9273292b09"
+  ],
+  "nemochonk_speculative.cpp": [
+    "fc9ff9bd6ddb978c2ef39e59c52d8d3fba25e319f63e5f2066371ca7668bb13e",
+    "1dd6185e3a662443c9d8a56a3d3501e4e087db38385b2e50e8497c8a5c5cb8a5"
+  ],
+  "nemochonk_speculative.hpp": [
+    "9a987e6aecb6ebad15c72df84c002be8b660753bd411a5765cae1a4c94bda343",
+    "4fbfa3e2e068035e17de3d481f09e590e84bcffb3a7532d75e6f794552527f31"
+  ]
+}
