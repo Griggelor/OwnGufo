@@ -10,6 +10,8 @@
 
 **[G87 auf der Radeon 8060S](integrations/stock-studio/G87.md#feldmessung-auf-der-8060s).** Der Gerätetest und zehn Modellläufe bestanden. Standard kurz 74,8–74,9 Token/s, lang 69,8–69,9 bei 128.000 frischen Eingabetokens. Kombination lang 66,6 bei kürzerer Ausgabe. Standard beibehalten. Als Nächstes den Modellrumpf mit rund 80 % der Decodezeit aufschlüsseln und die Ausgabetokens je Zielschritt erhöhen. [Lemonade mit Gufo 0.46](integrations/stock-studio/lab96/references/COMPARE.md) steht als kontrollierter Vergleich aus. Qwen4 Q8 im Feld und der Sprachwechsel unter Q4 bleiben offen. Flash Next bleibt offline.
 
+**Nächste Entwicklungsrunde.** [Aktive Roadmap](integrations/stock-studio/ROADMAP.md) · [52 priorisierte Aufgaben](integrations/stock-studio/BACKLOG.md) · [Neue Auswertung und Referenzprojekte](integrations/stock-studio/lab97/README.md). G88 ist geplant. Zuerst den gesicherten Ersatz für Labor 82 vor dem nächsten Paketbau testen (A01), dann Messaufwand, Rumpf und bereits bezahlte MTP-Folgezeilen zusammen prüfen. Das erste Einzelarchiv läuft am 03.01.2027 ab. Das bestehende G87-Paket ist davon unabhängig.
+
 **Anschluss.** [Stand](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bauanleitung](integrations/stock-studio/BUILD.md) · [Tests](integrations/stock-studio/lab96/README.md) · [Vergleichsprojekte](integrations/stock-studio/lab96/references/README.md)
 
 ### Ausgangsstand G86

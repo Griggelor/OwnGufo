@@ -2,6 +2,14 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## 31.12.2026 · Auswertung nach dem G87-Feldtest
+
+[Backlog](BACKLOG.md) · [Aktive Roadmap](ROADMAP.md) · [Rechnung und Quellvergleich](lab97/README.md)
+
+52 offene Aufgaben, davon 8 Voraussetzungen für den nächsten belastbaren Teststand, 23 vorrangige und 15 bedingte Untersuchungen sowie 6 zurückgestellte Optionen. Der rekonstruierte G87-Quellstand, die vorhandenen zehn Modellläufe und drei technische Detailprüfungen bilden die Basis. Die Berichtspaare ergeben bei 281 vergleichbaren Schritten rund 0,71–0,76 s Differenz im Rumpf. Für 100 Token/s fehlen im langen Serienlauf insgesamt 3,10 s. Bei 66 von 69 weiteren MTP-Aufrufen nach mindestens einem Vorschlag war die nächste Position rechnerisch erreichbar. Die Annahme der zusätzlichen Zeile ist unbekannt.
+
+Die neue Dokumentation enthält eine reproduzierbare Feldrechnung, isolierte Hostprüfungen und Vorschläge für Geräteversuche. Kein geänderter Laufzeitpfad, kein neues Paket und keine neu gemessene Leistung auf der Radeon. G87 Standard bleibt aktuell.
+
 ## G87 · 31.12.2026 · Windows x64, StrictVRAM
 
 [OwnGufo-G87-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310/artifacts/18338369563) · [Paketcommit f17b5a2b](https://github.com/Griggelor/OwnGufo/commit/f17b5a2b36645fdfffdd810c3e04b49aea147e9d) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52986839112) · [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/52988400848) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310)

@@ -2,6 +2,38 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## Aktive Planung nach der Referenzprüfung vom 31.12.2026
+
+[52 offene Aufgaben mit Prüfkriterien](BACKLOG.md) · [Feldanalyse und Reproduktion](lab97/README.md) · [Crucible](lab97/CRUCIBLE.md) · [Gufo](lab97/GUFO.md) · [MTP und Kopierverfahren](lab97/SAMPLING.md)
+
+**G87 Standard bleibt der letzte gebaute und auf der 8060S vermessene Stand.** G88 und spätere Nummern sind Planungsvorschläge. Die nachfolgenden historischen Abschnitte halten die Entscheidungen der jeweiligen Generation fest. Für neue Arbeit haben dieser Abschnitt und das Backlog Vorrang.
+
+### G88 · Kosten und nutzbare Vorschläge zusammen messen
+
+1. **Baufähigkeit zuerst.** A01 prüft die bereits gesicherten Laborarchive vor dem nächsten Paketbau. Für das erste Original endet die Aufbewahrung am 03.01.2027. A02, A03 und A09 stellen einen verlässlichen Zeit- und Qualitätsvergleich her. A10 ist die Kontrolle vor der Paketübergabe.
+2. **Kosten je Zeile.** A04 und A06 trennen Modellrechnung, Wartezeiten und Folgekosten. Den Unterschied zwischen sieben und acht Zielzeilen gesondert untersuchen. Nicht gleichzeitig die Kopierbreite erhöhen. Den ersten gezielten Vergleich der noch fehlenden MXFP4-Ladepfade K01 hinter einem Schalter vorbereiten.
+3. **Ertrag je Zeile.** A05, S01 und S02 prüfen anhand bereits angefallener Arbeit, wie viele Ausgaben eine weitere Verifikationszeile erwarten lässt. Bei 66 von 69 zusätzlichen MTP-Aufrufen nach einem Vorschlag wurde das bisherige Präfix ganz angenommen. Das ist eine Chance für eine Messung mit der Bonusverteilung. S05 untersucht daneben den Einfluss der Präsenzstrafe ohne geänderte Ziehung.
+4. **Wörterbuch.** L01 und L04 prüfen die erste Abweichung und die Fortsetzung nach sieben Treffern. Bei 12–15 gleichen Vorgängertokens scheitern im langen Standard mindestens 7 von 14 Kopien am ersten Vorschlag. Die kürzere Gruppe und die erfolgreichen Siebenerfenster getrennt erhalten.
+5. **Vergleich.** A07, A08 und P03 bereiten einen fairen Vergleich mit Gufo 0.46 vor. Kurze und lange frische Eingaben, warmer Folgeturn, freie längere Antwort sowie die Zeit über Fehlversuche hinweg getrennt melden. G87 Standard und gezielte Schalter in einem Paket bevorzugen.
+
+**Ausgang von G88.** Für jede häufige Form liegen Kosten mit und ohne Profil, Messunsicherheit, tatsächliche Pfadwahl, Folgezustand und eine begründete Aussage über den Nutzen einer weiteren Zeile vor oder die konkrete Datenlücke ist benannt. Die erste isolierte Optimierung wird nur bei positiver Gegenprobe übernommen. Ein günstiger Mikrotest genügt nicht.
+
+### G89 · Über den größten gemessenen Verlust entscheiden
+
+| Wenn G88 zeigt … | Dann zuerst | Bei negativem Befund |
+|---|---|---|
+| Ungeprüfte Folgezeilen haben genügend Überlappung | S03 für bezahlte Zeilen und S04 für neue Aufrufe einzeln prüfen. S06 nur nach S05. | Kostenmodell unverändert lassen. Kandidatenauswahl L02/L03 oder Rumpf vorziehen. |
+| Expertendaten und wiederholte Gruppenbildung bestimmen die Zeit | K01 und K02 mit den realen Routen vergleichen. | DSA K04 oder GDP K05 passend zum gemessenen Engpass. |
+| Der Aufpreis langer Anfragen sitzt in der Auswahl der Attention-Schlüssel | K04 mit allen vorhandenen Pfaden und denselben Positionen messen. | Keinen zweiten allgemeinen Split-Pfad bauen. Gemeinsame Kosten kurzer und langer Anfragen priorisieren. |
+| Gleichlautende Präfixe haben mehrere Fortsetzungen | L02 und L03 vor der Ziehung. | Bestehende Wahl behalten. L05 nur nach belastbarem L04 und K05. |
+| Frische große Eingaben dominieren die Nutzerzeit | P01 und P02 mit 128.000 echten Eingaben. | P03 und P04 für Wiederverwendung und Wartezeit im Alltag. |
+
+### G90 und später · Größere Eingriffe nach Einzelnachweis
+
+Erst bewährte Änderungen gemeinsam gegen den unveränderten Stand messen. H01 prüft, ob der Anteil des vollen Q8-Kopfes neu zu bewerten ist. Breitere Kopien, Baumverifikation, VRAM-Checkpoints und zusätzliche Bildwiederverwendung brauchen jeweils eigene Zustands- und Rückfalltests. Qwen4 Q8 und der Sprachwechsel unter Q4 bleiben eigenständig prüfbar (Q01–Q03). Flash Next bleibt offline. Priorität und Auslöser für die übrigen zurückgestellten Optionen stehen unter R01–R05.
+
+**Zielprüfung.** 718 Ausgaben in 7,18 s entsprechen 100 Token/s. Die aktuelle Lücke beträgt rund 3,10 s. Unabhängig davon müssen die langen freien Antworten, der kalte Prefill, die Antwortqualität und die Speichergrenzen bestehen. Die bereits erreichten 2.665,7–2.694,5 Token/s bei frischem Lang-Prefill erhalten.
+
 ## Nach G87 · 31.12.2026 · Prioritäten für Nano
 
 [Messung auf der 8060S](G87.md#feldmessung-auf-der-8060s) · [Prüfstatus](STATUS.md) · [Vergleich mit Gufo 0.46](lab96/references/COMPARE.md)
