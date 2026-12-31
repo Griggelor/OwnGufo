@@ -20,7 +20,7 @@ import compare71
 import pairs72
 import long73
 from smoke71 import Stop
-from field70 import evaluate, CHAT, COUNT, CACHE_EVIDENCE, REUSE, MISSES
+from field70 import evaluate, summary86, CHAT, COUNT, CACHE_EVIDENCE, REUSE, MISSES
 from gufo_model import first_split, resolve
 from win_guard import child, owns_listener
 
@@ -32,10 +32,10 @@ BODY = json.dumps(dict(model="gufo-nano", stream=False, max_tokens=96, temperatu
                        chat_template_kwargs={"enable_thinking": False})).encode()
 
 
-def studio_payload():
+def studio_payload(rows=None, tags=0):
     # Keep the greedy series intact. Exercise the actual Studio sampler and
     # require all 32 fields of a non-contiguous extraction, without a grammar.
-    data = json.loads(compare71.payload(compare71.records()[:96], 0))
+    data = json.loads(compare71.payload(compare71.records()[:96] if rows is None else rows, tags))
     del data["reasoning_budget_tokens"]
     data.update(temperature=1, top_k=0, top_p=1, min_p=0.01, presence_penalty=1,
                 repeat_penalty=1, frequency_penalty=0, reasoning_effort="high", seed=85,
@@ -76,13 +76,13 @@ def select_model(*, flash=False, check=False, qwen=False):
     api.GetOpenFileNameW.restype = w.BOOL
     name = c.create_unicode_buffer(32768)
     d = Dialog(size=c.sizeof(Dialog), file=c.cast(name, w.LPWSTR), limit=len(name),
-               title="G85 - Nano 95B UD-Q4_K_XL (Teil 1 von 2)",
+               title="G86 - Nano 95B UD-Q4_K_XL (Teil 1 von 2)",
                filter="Nano 95B\0*Nano*00001-of-00002.gguf\0\0", index=1, flags=0x81808)
     if qwen:
-        d.title = "G85 - Qwen4 35B UD-Q4_K_XL oder UD-Q8_K_XL (Teil 1 von 2)"
+        d.title = "G86 - Qwen4 35B UD-Q4_K_XL oder UD-Q8_K_XL (Teil 1 von 2)"
         d.filter = "Qwen4 Q4 oder Q8\0*Qwen4*UD-Q4_K_XL-00001-of-00002.gguf;*Qwen4*UD-Q8_K_XL-00001-of-00002.gguf\0\0"
     if flash:
-        d.title = "G85 - Flash Next Offline-Plan (Teil 1 von 4)"
+        d.title = "G86 - Flash Next Offline-Plan (Teil 1 von 4)"
         d.filter = "Flash Next\0*Flash-Next*00001-of-00004.gguf\0\0"
     if check:
         return
@@ -171,8 +171,8 @@ def now_ms():
 def idle_start(lines):
     # CPython <3.13 on Windows can lag the embedded 3.14 clock by
     # one timer tick. Wait for a measured timestamp, never backdate it.
-    anchor = next((re.fullmatch(r"G85 event=chat_end unix_ms=([0-9]{1,20})", s)
-                   for s in reversed(lines) if s.startswith("G85 event=chat_end ")), None)
+    anchor = next((re.fullmatch(r"G86 event=chat_end unix_ms=([0-9]{1,20})", s)
+                   for s in reversed(lines) if s.startswith("G86 event=chat_end ")), None)
     if anchor:
         for _ in range(10):
             t = now_ms()
@@ -244,7 +244,7 @@ def chat(proc, port, key, state, step, body):
     # CPython 3.12 on Windows may read the same coarse monotonic tick
     # before and after the entire loopback exchange. Keep timeouts separate.
     started = time.perf_counter_ns()
-    data = request(proc, port, key, body=body, cancel=step == "cancel", long_chat=step in long73.STEPS)
+    data = request(proc, port, key, body=body, cancel=step == "cancel", long_chat=step in long73.STEPS or step == "studio_long")
     row = dict(step=step, client_ms=round((time.perf_counter_ns() - started)/1_000_000, 3))
     # HTTP usage.gufo times are not present in the native completion log.
     # Never retain the server's whole object, IDs, strings or unbounded numbers.
@@ -323,6 +323,8 @@ def evidence(lines, state, *, live=False):
         return evaluate(lines.copy(), context=8192, measure=True, cancel_index=0, prefill_cancel=True,
                         calibration=len(state["cancel_calibration"].get("counts", ())))
     calibration = len(state["comparison"].get("counts", ())) if "comparison" in state else None
+    if "studio_calibration" in state:
+        calibration = len(state["studio_calibration"].get("counts", ()))
     report = evaluate(lines.copy(), context=state.get("requested_context", 8192), live=live,
                       cancel_index=state.get("cancel_index"), calibration=calibration,
                       measure=True, long_test=state.get("long_test"), studio85=bool(state.get("studio_sample")))
@@ -365,7 +367,7 @@ def evidence(lines, state, *, live=False):
 
 
 def check_plus(report, errors, expected):
-    if (errors or report["verdict"] != "pass" or report.get("generation") != 85
+    if (errors or report["verdict"] != "pass" or report.get("generation") != 86
             or report["chats"] != expected):
         raise Stop("plus_gate")
     check_growth(report)
@@ -381,7 +383,7 @@ def wait_idle(proc, lines, start):
     deadline = time.monotonic() + 6
     while time.monotonic() < deadline and proc.poll() is None:
         batch = lines[start:]
-        if (any(line.startswith("G85 event=chat_end ") for line in batch)
+        if (any(line.startswith("G86 event=chat_end ") for line in batch)
                 and any("event=completed " in line and "path="+CHAT+" " in line for line in batch)
                 and any("event=memory " in line and " phase=idle " in line for line in batch)):
             return
@@ -460,7 +462,7 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
             raise Stop("prefill_cancel")
         # Never mistake the interrupted first chat's end for the recovery end.
         deadline = time.monotonic() + 6
-        while sum(s.startswith("G85 event=chat_end ") for s in lines[start:]) < 2:
+        while sum(s.startswith("G86 event=chat_end ") for s in lines[start:]) < 2:
             if time.monotonic() >= deadline or proc.poll() is not None:
                 raise Stop("recovery_end")
             time.sleep(.025)
@@ -505,8 +507,17 @@ def exercise(proc, port, key, lines, ended, idle, state, errors):
         state["comparison"]["answer_verified"] = True
     elif state.get("studio_sample"):
         print("Nano bereit. Pruefe 32 Zahlen mit Studio-Sampling und MTP.", flush=True)
-        stage(state, "studio_sample")
-        studio_answer(chat(proc, port, key, state, "studio_sample", studio_payload()))
+        if "studio_calibration" in state:
+            stage(state, "studio_calibration")
+            trial = state["studio_calibration"]
+            payload = long73.calibrate(count, trial, payload=studio_payload, target=long73.STUDIO_TARGET)
+            trial.update(fixture=86, max_tokens=2048)
+            state["studio_sample"]["fixture_digest"] = trial["fixture_digest"]
+            stage(state, "studio_long")
+            studio_answer(chat(proc, port, key, state, "studio_long", payload))
+        else:
+            stage(state, "studio_sample")
+            studio_answer(chat(proc, port, key, state, "studio_sample", studio_payload()))
         state["studio_sample"]["verified_fields"] = 32
     elif not state.get("prefill_cancel"):
         print("Nano bereit. Pruefe eine Textantwort.", flush=True)
@@ -558,7 +569,7 @@ def score_image_run(report, observed):
         at_least_2000_70=prefill >= 2000 and decode >= 70,
         at_least_2500_100=prefill >= 2500 and decode >= 100,
         at_least_3000_130=prefill >= 3000 and decode >= 130)
-    if report.get("generation") in (81, 82, 83, 84, 85) and row.get("finish") != "cancelled":
+    if report.get("generation") in (81, 82, 83, 84, 85, 86) and row.get("finish") != "cancelled":
         import metrics79
         budget = metrics79.time_budget81(row, http, report.get("fast81"))
         if budget is not None:
@@ -573,7 +584,9 @@ def field_env(key):
 
 
 def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192, journal=None,
-        long_test=False, multimodal=False, switch_test=False, prefill_cancel=False, boundary=False, single=False, q8_base=False, host_base=False, studio_sample=False):
+        long_test=False, multimodal=False, switch_test=False, prefill_cancel=False, boundary=False, single=False, q8_base=False, host_base=False, studio_sample=False, argmax_original=False):
+    if argmax_original and (not studio_sample or context != 8192):
+        raise Stop("exclusive_mode")
     if (single or q8_base or host_base) and (not long_test or boundary or multimodal or switch_test
                                              or sum(map(bool, (single, q8_base, host_base))) > 1):
         raise Stop("exclusive_mode")
@@ -583,20 +596,24 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
         raise Stop("exclusive_mode")
     if ((multimodal or switch_test) and not long_test) or (multimodal and switch_test):
         raise Stop("exclusive_mode")
-    if (long_test and context != long73.CONTEXT) or (context != 8192 and (context != 131072 or not (compare or long_test))):
+    if (long_test and context != long73.CONTEXT) or (context != 8192 and (context != 131072 or not (compare or long_test or studio_sample))):
         raise Stop("context")
     state = dict(_journal=journal, plus=plus, requested_context=context, temperature=0, reasoning_budget_tokens=0)
     if studio_sample:
-        if plus or compare or long_test or prefill_cancel or context != 8192:
+        if plus or compare or long_test or prefill_cancel:
             raise Stop("exclusive_mode")
         state.pop("reasoning_budget_tokens")
+        state["argmax_original"] = argmax_original
+        if context == long73.CONTEXT:
+            state["studio_calibration"] = {}
+            argv = [*argv, "--cache-ram-mib", "0"]
         state.update(temperature=1, studio_sample=dict(seed=85, top_p=1, top_k=0, min_p=.01,
                      presence_penalty=1, reasoning_effort="high", max_tokens=2048,
-                     fixture_digest=hashlib.sha256(studio_payload()).hexdigest()))
+                     fixture_digest=hashlib.sha256(studio_payload()).hexdigest() if context == 8192 else None))
     if prefill_cancel:
         state.update(prefill_cancel=True, cancel_calibration={})
         argv = [*argv, "--cache-ram-mib", "0"]
-    if compare or long_test or prefill_cancel:
+    if compare or long_test or prefill_cancel or "studio_calibration" in state:
         if plus or (compare and long_test):
             raise Stop("exclusive_mode")
         if argv.count("-c") != 1 or ("-c", str(context)) not in zip(argv, argv[1:]):
@@ -613,6 +630,8 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
         argv = [*argv, "--cache-ram-mib", "0"]
     key = secrets.token_urlsafe(32)
     env = field_env(key)
+    if argmax_original:
+        env["OWNGUFO_CONTROL86"] = "original"
     if single:
         env["OWNGUFO_FILTER_CONTROL80"] = "single"
     if host_base:
@@ -633,7 +652,7 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
                         continue
                     line = data.decode("utf-8", "replace").strip()
                     lines.append(line)
-                    if line.startswith("G85 event=chat_end "):
+                    if line.startswith("G86 event=chat_end "):
                         ended.set()
         except OSError:
             errors.add("log_read")
@@ -677,6 +696,13 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
         errors.add("host81_mode")
     if (q8_base or "q8_dispatch80" in report) and report.get("q8_dispatch80", {}).get("split") != int(not q8_base):
         errors.add("q8_mode")
+    if studio_sample and report["verdict"] == "pass":
+        if report["native86"].get("launch_top32") != 1:
+            errors.add("mtp32_unverified")
+        if argmax_original and report["native86"]["total"]["reuse"]:
+            errors.add("verify86_control")
+        if context == long73.CONTEXT and not pairs72.growth_ok(report):
+            errors.add("shared_growth")
     if long_test and report["verdict"] == "pass":
         # A peak after the last reply must still disqualify the measurement,
         # even when there will be no further stage to protect.
@@ -685,8 +711,8 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
         import trials80
         if not trials80.q8_evidence(report, int(not q8_base), cold=False):
             errors.add("q8_dispatch")
-    if (report.get("generation") != 85 or report["chats"] != (len(smoke71.STEPS) if plus else len(long73.STEPS) if long_test else 2 if prefill_cancel else 1) or
-            lines.count("G85 event=field_stopped") != 1 or
+    if (report.get("generation") != 86 or report["chats"] != (len(smoke71.STEPS) if plus else len(long73.STEPS) if long_test else 2 if prefill_cancel else 1) or
+            lines.count("G86 event=field_stopped") != 1 or
             sum("event=memory_summary " in line for line in lines) != 1):
         errors.add("incomplete_run")
     if errors:
@@ -771,9 +797,9 @@ def confirm_long_run(multimodal=False, switch_test=False):
             return False
     if multimodal:
         print("Zusaetzlich ein synthetisches Bild und ein isolierter lokaler Schreibtest mit Ruecklesen.")
-    print("G85 mit 130000 frischen Eingabepositionen und zwei Folgefragen. Mehrere Minuten GPU-Last.")
+    print("G86 mit 130000 frischen Eingabepositionen und zwei Folgefragen. Mehrere Minuten GPU-Last.")
     try:
-        answer = input("Nano-Plus, Nano-6001 und Nano-131k mit G85 auf demselben Geraet bestanden "
+        answer = input("Nano-Plus, Nano-6001 und Nano-131k mit G86 auf demselben Geraet bestanden "
                        "und jetzt den Langtest starten? [ja/Nein] ")
     except EOFError:
         return False
@@ -781,9 +807,9 @@ def confirm_long_run(multimodal=False, switch_test=False):
 
 
 def confirm_long_context():
-    print("G85: 131072 Kontextplaetze, weiterhin nur 6001 frische Eingabepositionen.")
+    print("G86: 131072 Kontextplaetze, weiterhin nur 6001 frische Eingabepositionen.")
     try:
-        answer = input("Nano-Plus und Nano-6001 mit G85 auf demselben Geraet bestanden "
+        answer = input("Nano-Plus und Nano-6001 mit G86 auf demselben Geraet bestanden "
                        "und jetzt den groesseren Kontext starten? [ja/Nein] ")
     except EOFError:
         return False
@@ -791,7 +817,7 @@ def confirm_long_context():
 
 
 def confirm_series():
-    print("G85 startet nacheinander Plus, 6001, 131k, Lang und Agent mit einem lokalen Nano-Modell.")
+    print("G86 startet nacheinander Plus, 6001, 131k, Lang und Agent mit einem lokalen Nano-Modell.")
     print("Fuenf Modellstarts, insgesamt 6 x 65 s Leerlauf, zweimal 130000 Eingabepositionen, Testbild und isolierter Schreibtest.")
     print("Andere Modelle vorher entladen. Bei Fehlern oder auffaelligem Shared-Anstieg stoppt die Reihe.")
     try:
@@ -805,8 +831,8 @@ def series(model, digest):
     if profile.name != "gufo-nano":
         raise Stop("nano_only")
     sequence = dict(id=secrets.token_hex(12), model=pairs72.model_stat(resolve(str(first), studio=True)),
-                    generation=85, adapter_revision=config.ADAPTER_REVISION, verdict="incomplete", runs=[])
-    path = ADAPTER / (time.strftime("Nano-G85-Serie-%Y%m%d-%H%M%S-") + sequence["id"][:12] + ".json")
+                    generation=86, adapter_revision=config.ADAPTER_REVISION, verdict="incomplete", runs=[])
+    path = ADAPTER / (time.strftime("Nano-G86-Serie-%Y%m%d-%H%M%S-") + sequence["id"][:12] + ".json")
     path.touch(exist_ok=False)
     print("Sammelbericht", path.name, flush=True)
     for i, (step, context, plus, compare, long_test, agent) in enumerate((
@@ -849,12 +875,12 @@ def filter_trial(model, digest, *, q8=False, host=False):
     if profile.name != "gufo-nano":
         raise Stop("nano_only")
     sequence = dict(id=secrets.token_hex(12), model=pairs72.model_stat(resolve(str(first), studio=True)),
-                    display_driver=driver79.version(), engine=digest, generation=85, order="ABBA",
+                    display_driver=driver79.version(), engine=digest, generation=86, order="ABBA",
                     adapter_revision=config.ADAPTER_REVISION,
                     verdict="incomplete", runs=[])
     label = "Host" if host else "Q8" if q8 else "Filter"
     sequence["experiment"] = label
-    path = ADAPTER / (time.strftime(f"Nano-G85-{label}-%Y%m%d-%H%M%S-") + sequence["id"][:12] + ".json")
+    path = ADAPTER / (time.strftime(f"Nano-G86-{label}-%Y%m%d-%H%M%S-") + sequence["id"][:12] + ".json")
     path.touch(exist_ok=False)
     print(label, "Vergleich", path.name, flush=True)
     for i, mode in enumerate(trials80.ORDER, 1):
@@ -890,6 +916,86 @@ def filter_trial(model, digest, *, q8=False, host=False):
     return 0
 
 
+def compare_winners86(records, sequence):
+    """Two independent paired deltas. Only meaningful with matching observed work."""
+    if len(records) != 4:
+        raise Stop("verify86_incomplete")
+    baseline = None
+    ids, order, times = set(), [], []
+    previous = -1
+    for report, reference in zip(records, (True, False, False, True)):
+        check_plus(report, set(), 1)
+        row, = report["requests"]
+        info = report["run_info"]
+        fixture = report["studio_sample"]
+        paths = report["native86"]
+        counts = paths["total"]
+        if (info["id"] in ids or info["series_id"] != sequence["id"] or info["engine"] != sequence["engine"]
+                or info["model_stat"] != sequence["model"] or not info["unchanged"]
+                or info["scheme"] == "unknown" or info["scheme"] != info["scheme_end"]
+                or not previous <= info["started_ms"] < info["ended_ms"]
+                or report["requested_context"] != 8192 or report["adapter_revision"] != "G86"
+                or report["argmax_original"] is not reference or not pairs72.clock_valid(row)
+                or row["cache"] != "miss" or row["cached_tokens"] or row["prefill_tokens"] != row["prompt_tokens"]
+                or fixture["fixture_digest"] != hashlib.sha256(studio_payload()).hexdigest()
+                or fixture["verified_fields"] != 32 or paths.get("launch_top32") != 1
+                or not counts["listed"] or bool(counts["reuse"]) == reference
+                or counts["reuse"] > counts["listed"] or not summary86(paths)):
+            raise Stop("verify86_proof")
+        previous = info["ended_ms"]
+        ids.add(info["id"])
+        # Costs include zero-proposal passes. Compare identical shape, source and work.
+        work = (fixture, info["scheme"], row["prompt_tokens"], row["generated_tokens"],
+                {k:{name:v[name] for name in ("rounds", "accepted", "proposed")}
+                 for k,v in row["verify_costs"].items()},
+                {k:{name:n for name,n in v.items() if name not in ("reuse", "reused_passes")}
+                 for k,v in paths["sources"].items()})
+        if baseline is not None and work != baseline:
+            raise Stop("verify86_work")
+        baseline = work
+        verify_us = sum(v["verify_us"] for v in row["verify_costs"].values())
+        if not verify_us or not row["decode_ms"]:
+            raise Stop("verify86_clock")
+        order.append("original" if reference else "reuse")
+        times.append(dict(verify_us=verify_us, decode_ms=row["decode_ms"],
+                          generated=row["generated_tokens"], avoided_calls=counts["reused_passes"]))
+    if times[1]["avoided_calls"] != times[2]["avoided_calls"]:
+        raise Stop("verify86_coverage")
+    return dict(order=order, samples=times, saved_pct=[
+        {key:round(100*(1-times[b][key]/times[a][key]), 3) for key in ("verify_us", "decode_ms")}
+        for a,b in ((0,1),(3,2))])
+
+
+def verify_trial86(model, digest):
+    first, profile = first_split(model)
+    if profile.name != "gufo-nano":
+        raise Stop("nano_only")
+    seq = dict(id=secrets.token_hex(12), model=pairs72.model_stat(resolve(str(first), studio=True)),
+               engine=digest, generation=86, adapter_revision=config.ADAPTER_REVISION, verdict="incomplete", runs=[])
+    path = ADAPTER / (time.strftime("Nano-G86-Verifikation-%Y%m%d-%H%M%S-") + seq["id"][:12] + ".json")
+    path.touch(exist_ok=False)
+    print("Sammelbericht", path.name, flush=True)
+    try:
+        for i, original in enumerate((True, False, False, True), 1):
+            pairs72.replace_report(path, seq)
+            print("Messung", i, "von 4", "Original" if original else "Wiederverwendung", flush=True)
+            if launch(first, digest, 8192, False, False, False, False, sequence=seq,
+                      studio_sample=True, argmax_original=original):
+                raise Stop("verify86_launch")
+            row = seq["runs"][-1]
+            if bool(row.get("native86", {}).get("total", {}).get("reuse")) == original:
+                raise Stop("verify86_no_contrast")
+        result = compare_winners86(seq["runs"], seq)
+        seq.update(verdict="pass", comparison=result)
+        print("Eingesparte Zeit in Prozent je Paar", result["saved_pct"])
+        return 0
+    except Stop as exc:
+        seq.update(verdict="fail", reasons=[str(exc)])
+        raise
+    finally:
+        pairs72.replace_report(path, seq)
+
+
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
     arg = parser.add_mutually_exclusive_group()
@@ -901,6 +1007,7 @@ def main():
     mode.add_argument("--switch-test", action="store_true")
     mode.add_argument("--boundary", action="store_true")
     mode.add_argument("--prefill-cancel", action="store_true")
+    mode.add_argument("--verify-trial", action="store_true")
     mode.add_argument("--studio-sample", action="store_true")
     mode.add_argument("--qwen-budget", action="store_true")
     mode.add_argument("--filter-trial", action="store_true")
@@ -912,8 +1019,8 @@ def main():
     mode.add_argument("--compare-6001", action="store_true")
     parser.add_argument("--long-context", action="store_true")
     args = parser.parse_args()
-    if args.long_context and not args.compare_6001:
-        parser.error("--long-context erfordert --compare-6001")
+    if args.long_context and not (args.compare_6001 or args.studio_sample):
+        parser.error("--long-context erfordert --compare-6001 oder --studio-sample")
     if args.flash_plan:
         if args.check_install:
             select_model(flash=True, check=True)
@@ -923,7 +1030,7 @@ def main():
         if not model:
             return 0
         data = flash_plan(model)
-        name = time.strftime("Flash-G85-%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
+        name = time.strftime("Flash-G86-%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ".json"
         with (ADAPTER / name).open("x", encoding="utf-8") as output:
             json.dump(data, output, indent=2, allow_nan=False)
         print("Flash bleibt gesperrt. Offline-Plan ohne GPU-Start.", data["verdict"], name)
@@ -938,15 +1045,15 @@ def main():
         print("Referenz 92 GiB GPU und 24 GiB Host nach Reserve. Teilwerte sind keine Startfreigabe.")
         return 0
     if os.name != "nt" or not (ADAPTER / "llama-server.exe").is_file():
-        raise Stop("matching_G85_required")
+        raise Stop("matching_G86_required")
     label, digest = config.identity(config.engine_home(ADAPTER))
-    if label != config.NATIVE85:
-        raise Stop("matching_G85_required")
+    if label != config.NATIVE86:
+        raise Stop("matching_G86_required")
     if args.qwen_budget:
         import qwen80
         if args.check_install:
             select_model(qwen=True, check=True)
-            print("G85 install OK")
+            print("G86 install OK")
             return 0
         try:
             ok = input("Qwen4 Q4 oder Q8 mit acht kurzen Budgetversuchen und 65 s Leerlauf starten? [ja/Nein] ").strip().casefold() == "ja"
@@ -959,18 +1066,31 @@ def main():
         return qwen80.launch(sys.modules[__name__], model, digest) if model else 0
     if args.check_install:
         select_model(check=True)
-        print("G85 install OK")
+        print("G86 install OK")
         return 0
-    if args.studio_sample:
+    if args.verify_trial:
         try:
-            ok = input("Nano mit Studio-Sampling, 8192 Kontext und 65 s Leerlauf starten? [ja/Nein] ").strip().casefold() == "ja"
+            ok = input("Vier Nano-Studio-Starts im Wechsel mit je 65 s Leerlauf fuer den Argmax-Vergleich? [ja/Nein] ").strip().casefold() == "ja"
         except EOFError:
             ok = False
         if not ok:
             print("Abgebrochen. Kein Modellstart.")
             return 0
         model = args.model or select_model()
-        return launch(model, digest, 8192, False, False, False, False, studio_sample=True) if model else 0
+        return verify_trial86(model, digest) if model else 0
+    if args.studio_sample:
+        context = long73.CONTEXT if args.long_context else 8192
+        if args.long_context:
+            print("128000 frische Eingabepositionen mit aktivem Denken. Mehrere Minuten GPU-Last.")
+        try:
+            ok = input(f"Nano mit Studio-Sampling, {context} Kontext und 65 s Leerlauf starten? [ja/Nein] ").strip().casefold() == "ja"
+        except EOFError:
+            ok = False
+        if not ok:
+            print("Abgebrochen. Kein Modellstart.")
+            return 0
+        model = args.model or select_model()
+        return launch(model, digest, context, False, False, False, False, studio_sample=True) if model else 0
     if args.filter_trial or args.q8_trial or args.host_trial:
         try:
             ok = input("Nach bestandener Serie 4 x 130000 frische Positionen mit Neustart und je 65 s Leerlauf? [ja/Nein] ").strip().casefold() == "ja"
@@ -1021,38 +1141,40 @@ def main():
                   switch_test=args.switch_test, **({"prefill_cancel": True} if args.prefill_cancel else {"boundary": True} if args.boundary else {}))
 
 
-def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequence=None, switch_test=False, prefill_cancel=False, boundary=False, single=False, q8_base=False, host_base=False, studio_sample=False):
+def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequence=None, switch_test=False, prefill_cancel=False, boundary=False, single=False, q8_base=False, host_base=False, studio_sample=False, argmax_original=False):
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
     argv = command(model, port, context=context)
-    prefix = "Nano-G85-Plus-" if plus else "Nano-G85-"
+    prefix = "Nano-G86-Plus-" if plus else "Nano-G86-"
     if studio_sample:
-        prefix = "Nano-G85-Studio-"
+        prefix = "Nano-G86-Studio-Lang-" if context == long73.CONTEXT else "Nano-G86-Studio-"
         if argv[-2:] != ["--reasoning", "off"]:
             raise Stop("reasoning")
         argv[-1] = "on"
+    if argmax_original:
+        prefix = "Nano-G86-Argmax-"
     if single:
-        prefix = "Nano-G85-Einzeln-"
+        prefix = "Nano-G86-Einzeln-"
     elif host_base:
-        prefix = "Nano-G85-HostBasis-"
+        prefix = "Nano-G86-HostBasis-"
     elif q8_base:
-        prefix = "Nano-G85-Q8Basis-"
+        prefix = "Nano-G86-Q8Basis-"
     elif long_test:
-        prefix = "Nano-G85-Agent-" if multimodal else "Nano-G85-Lang-"
+        prefix = "Nano-G86-Agent-" if multimodal else "Nano-G86-Lang-"
     if boundary:
-        prefix = "Nano-G85-Grenze-"
+        prefix = "Nano-G86-Grenze-"
     if prefill_cancel:
-        prefix = "Nano-G85-Abbruch-"
+        prefix = "Nano-G86-Abbruch-"
     if switch_test:
-        prefix = "Nano-G85-Wechsel-"
+        prefix = "Nano-G86-Wechsel-"
     if compare:
-        prefix = "Nano-G85-131k-" if context == 131072 else "Nano-G85-6001-"
+        prefix = "Nano-G86-131k-" if context == 131072 else "Nano-G86-6001-"
     name = prefix + time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json"
     parts = resolve(str(argv[2]), studio=True)
     if sequence is not None:
         if (pairs72.model_stat(parts) != sequence["model"] or
-                config.identity(config.engine_home(ADAPTER)) != (config.NATIVE85, digest)):
+                config.identity(config.engine_home(ADAPTER)) != (config.NATIVE86, digest)):
             raise Stop("series_changed")
     journal = pairs72.Journal(ADAPTER / name, context, digest, parts)
     if sequence is not None:
@@ -1062,13 +1184,18 @@ def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequ
         print("Plus nach bestandener Kurzpruefung, danach nochmals 65 Sekunden Leerlauf.", flush=True)
     report = run(argv, ADAPTER, port, plus=plus, compare=compare, context=context, journal=journal,
                  long_test=long_test, multimodal=multimodal, switch_test=switch_test,
-                 **({"studio_sample": True} if studio_sample else {"prefill_cancel": True} if prefill_cancel else {"boundary": True} if boundary else {"single": True} if single else
+                 **({"studio_sample": True, "argmax_original": argmax_original} if studio_sample else {"prefill_cancel": True} if prefill_cancel else {"boundary": True} if boundary else {"single": True} if single else
                     {"q8_base": True} if q8_base else {"host_base": True} if host_base else {}))
     baseline = sequence["runs"][0]["run_info"]["scheme"] if sequence and sequence["runs"] else None
     journal.finish(report, series_scheme=baseline)
     if sequence is not None:
         sequence["runs"].append(report)
     print(report["verdict"].upper(), name, *report.get("preflight", ()), *report["reasons"])
+    if head := summary86(report.get("native86", {})):
+        print("Verifikation. Argmax-Aufrufe gespart", head["avoided_argmax_calls"],
+              "Zeilen wiederverwendet", head["reused_argmax_rows"],
+              "Listenueberlauf", head["overflow_rows"])
+        print("Sampling inkl. Bonus. Kompakt", head["compact"], "Voll", head["full"])
     if "stop_details" in report:
         print("Stopp", report["stop_details"])
     if "post_exit_stop" in report:

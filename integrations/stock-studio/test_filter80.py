@@ -40,7 +40,7 @@ class FilterEvidence(unittest.TestCase):
         for generation in (73, 79, 80, 81, 82, 83, 84):
             report = dict(fixture(), generation=generation)
             self.assertEqual(cache73.summarize_switch(report)["status"], "observed")
-        for generation in (81.0, "81", 82.0, "82", 83.0, "83", 84.0, "84", 85.0, "85", 86):
+        for generation in (81.0, "81", 82.0, "82", 83.0, "83", 84.0, "84", 85.0, "85", 86.0, "86", 87):
             report = dict(fixture(), generation=generation)
             self.assertEqual(cache73.summarize_switch(report)["status"], "inconsistent")
 

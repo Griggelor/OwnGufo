@@ -318,7 +318,7 @@ def main():
         require(os.name=="nt", "windows_required")
         if not check:
             prefix = "OwnGufo" if trial in ("paths", "vram", "qwen") else "Nano"
-            reserved = ROOT/"Adapter"/(time.strftime(f"{prefix}-G85-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
+            reserved = ROOT/"Adapter"/(time.strftime(f"{prefix}-G86-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
             reserved.touch(exist_ok=False)
             path = reserved
             pairs72.replace_report(path, report)

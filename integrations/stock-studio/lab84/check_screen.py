@@ -65,17 +65,17 @@ def replay():
             return result
         current=screen84.audit.read(HERE.parent/"engine67.json")["exe_sha256"]
         archived=screen84.audit.ENGINE82
-        revisions=("G85","G84","G83","G82R3","G82R2","G81R2","G81R3","G81R4","G81R5","G82","G82R1")
+        revisions=("G86","G85","G84","G83","G82R3","G82R2","G81R2","G81R3","G81R4","G81R5","G82","G82R1")
         passed=0
         for revision in revisions:
-            g=85 if revision=="G85" else 84 if revision=="G84" else 83 if revision=="G83" else 82 if revision.startswith("G82") else 81
+            g=86 if revision=="G86" else 85 if revision=="G85" else 84 if revision=="G84" else 83 if revision=="G83" else 82 if revision.startswith("G82") else 81
             data=series(g,HistoricalComparison.cases,HistoricalComparison.short)
             data["adapter_revision"]=revision
-            digest=current if revision=="G85" else screen84.audit.ENGINE84 if revision=="G84" else screen84.audit.ENGINE83 if revision=="G83" else screen84.audit.ENGINE82R3 if revision=="G82R3" else screen84.audit.ENGINE82R2 if revision=="G82R2" else archived if g==82 else screen84.audit.ENGINE81
+            digest=current if revision=="G86" else screen84.audit.ENGINE85 if revision=="G85" else screen84.audit.ENGINE84 if revision=="G84" else screen84.audit.ENGINE83 if revision=="G83" else screen84.audit.ENGINE82R3 if revision=="G82R3" else screen84.audit.ENGINE82R2 if revision=="G82R2" else archived if g==82 else screen84.audit.ENGINE81
             for run in data["runs"]:
                 run["adapter_revision"]=revision
                 run["run_info"]["engine"]=digest
-            if revision=="G85" and current in (archived, screen84.audit.ENGINE84, screen84.audit.ENGINE83, screen84.audit.ENGINE82R3):
+            if revision=="G86" and current in (archived, screen84.audit.ENGINE85, screen84.audit.ENGINE84, screen84.audit.ENGINE83, screen84.audit.ENGINE82R3):
                 # A pre-build checkout must reject a relabelled archive.
                 execute(json.dumps(data),False)
                 continue

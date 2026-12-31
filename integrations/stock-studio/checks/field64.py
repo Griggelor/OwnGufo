@@ -8,7 +8,7 @@ import sys
 # interpreter already points at Adapter/runtime. Never use a log's directory.
 if __name__ == "__main__" and Path(__file__).name == "field64.py":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from field70 import NATIVE_EVENTS, record_native, q8_marker, observe83, observe84, observe85
+from field70 import NATIVE_EVENTS, record_native, q8_marker, observe83, observe84, observe85, observe86, summary86
 from filter80 import COUNTERS, LAYERS, WIDTH, RECOVERY
 from retention80 import Retention
 from metrics79 import HOST81
@@ -293,7 +293,7 @@ def _record82(event, fields, report):
 
 def summarize(lines):
     native82 = {}
-    native83, native85, studio85 = {}, {}, {}
+    native83, native85, studio85, native86 = {}, {}, {}, {}
     native84, studio84 = {}, {}
     placements, chats, errors, stats = [], [], {}, []
     model_needs = []
@@ -318,7 +318,7 @@ def summarize(lines):
     extrema = [("min_" if i < 2 else "max_") + k for i,k in enumerate(memory_fields)]
     phases = ("load","ready","prepare","chat","idle","direct")
     for line in lines:
-        if line.startswith(("G81 engine=", "G82 engine=", "G83 engine=", "G84 engine=", "G85 engine=")):
+        if line.startswith(("G81 engine=", "G82 engine=", "G83 engine=", "G84 engine=", "G85 engine=", "G86 engine=")):
             revisions.add(int(line[1:3]))
         if "streaming routed experts" in line:
             placement_evidence.add("stream")
@@ -340,6 +340,7 @@ def summarize(lines):
         observe83(pairs, native83)
         observe84(pairs, native84)
         observe85(pairs, native85)
+        observe86(pairs, native86)
         if any(k == "event" and v in ("qwen_head85", "media_detail85") for k,v in pairs):
             key = "invalid"
             if pairs == [("event", "qwen_head85"), ("target", "bf16"), ("draft", "q8_0")]:
@@ -444,7 +445,7 @@ def summarize(lines):
                         issues.add("verify_cost_marker")
                         continue
                     if present:
-                        native["generation"] = 85 if revisions == {85} else 84 if revisions == {84} else 83 if revisions == {83} else 82 if revisions == {82} else 81
+                        native["generation"] = 86 if revisions == {86} else 85 if revisions == {85} else 84 if revisions == {84} else 83 if revisions == {83} else 82 if revisions == {82} else 81
                 record_native(event, f, {}, native, issues)
         elif event in ("adapter_incomplete", "adapter_drain_timeout"):
             transport_errors += 1
@@ -728,6 +729,10 @@ def summarize(lines):
         result["studio84"] = dict(scope="log", **studio84)
     if studio85:
         result["studio85"] = dict(scope="log", **studio85)
+    if native86:
+        result["native86"] = dict(scope="log", **native86)
+        if summary := summary86(native86):
+            result["sampling86"] = summary
     if native85:
         result["native85"] = dict(scope="log", **native85)
     if native84:
@@ -759,7 +764,7 @@ def summarize(lines):
         for row in native.get("draft_sources", {}).values():
             row["acceptance_pct"] = round(100 * row["accepted"] / row["proposed"], 2)
             row["mean_round_us"] = round(row["us"] / row["rounds"], 2)
-        if not issues and native.get("generation") in (81, 82, 83, 84, 85) and native.get("verify_costs"):
+        if not issues and native.get("generation") in (81, 82, 83, 84, 85, 86) and native.get("verify_costs"):
             # Scope is the observed lines of this whole file, not a paired
             # request. Never infer a matched HTTP response from log order.
             groups = native["verify_costs"]

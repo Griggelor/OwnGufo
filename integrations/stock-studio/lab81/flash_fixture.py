@@ -1,7 +1,7 @@
-"""Model-free Flash G85 CLI regression. Run with Python 3.12+ from the checkout.
+"""Model-free Flash G86 CLI regression. Run with Python 3.12+ from the checkout.
 
 python -I -B lab81/flash_fixture.py [path/to/unpacked/Adapter/runtime] [--g81]
-The current revision must be G85. Use --g81 only for the historical G81 build.
+The current revision must be G86. Use --g81 only for the historical G81 build.
 Compare stdout against flash_fixture.csv. All amounts in bytes. Empty cells
 mean unavailable or inapplicable. These synthetic subsets are not measurements.
 """
@@ -18,7 +18,7 @@ import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
-REVISION = "G85"
+REVISION = "G86"
 if sys.argv[-1] == "--g81":
     sys.argv.pop()
     REVISION = "G81"

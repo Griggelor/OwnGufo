@@ -17,8 +17,8 @@ import bridge
 import compare71 as compare
 import memory_watch
 import probe70 as probe
-from test_field70 import run85
-from test_evidence73 import DRAFTS, prefill85 as prefill
+from test_field70 import run86
+from test_evidence73 import DRAFTS, prefill86 as prefill
 from test_probe70 import free_port
 
 
@@ -47,10 +47,11 @@ def response(data, generated=140):
 
 
 def serve(port, scenario):
+    studio = scenario == "studio-long"
     context = int(sys.argv[5])
     assert context in (8192, 131072)
     assert sys.argv[4:] == ["-c", str(context), "--cache-ram-mib", "0"]
-    for line in run85(requested=0, selected=0):
+    for line in run86(requested=0, selected=0):
         if context == 131072:
             line = line.replace("context=8192", "context=131072").replace("context_tokens=8192", "context_tokens=131072")
         if "event=adapter_input" in line:
@@ -96,9 +97,15 @@ def serve(port, scenario):
             if cancellation and self.server.sent:
                 self.recover(raw, body)
                 return
-            assert body["stream"] is False and body["temperature"] == 0 and body["max_tokens"] == 320
-            assert body["chat_template_kwargs"]["enable_thinking"] is False
-            assert body["reasoning_budget_tokens"] == 0
+            assert body["stream"] is False and body["temperature"] == int(studio)
+            assert body["chat_template_kwargs"]["enable_thinking"] is studio
+            if studio:
+                assert context == 131072 and body["max_tokens"] == 2048
+                assert body["seed"] == 85 and body["reasoning_effort"] == "high"
+                assert body["min_p"] == .01 and body["top_k"] == 0 and body["top_p"] == 1
+                assert body["presence_penalty"] == 1 and "reasoning_budget_tokens" not in body
+            else:
+                assert body["max_tokens"] == 320 and body["reasoning_budget_tokens"] == 0
             if self.path == bridge.COUNT:
                 assert not self.server.sent
                 self.server.counted.append(raw)
@@ -108,7 +115,7 @@ def serve(port, scenario):
             else:
                 assert self.path == bridge.CHAT and not self.server.sent
                 # Last calibration, the adapter's own count, actual inference.
-                assert self.server.counted[-2:] == [raw, raw] and count_tokens(raw) == 6001
+                assert self.server.counted[-2:] == [raw, raw] and count_tokens(raw) == (128000 if studio else 6001)
                 self.server.sent = True
                 if cancellation:
                     # No status line, headers or body. Release only once the
@@ -136,21 +143,38 @@ def serve(port, scenario):
                 if scenario == "missing":
                     del obj["usage"]["gufo"]["prefill_tokens"]
                 print("event=nano_lookup hit=1" if scenario == "lookup_only" else "event=nano_mtp source=lanes")
-                print(prefill(5632))
-                print(prefill(369, pos=5632))
+                if studio:
+                    obj["usage"].update(prompt_tokens=128000, total_tokens=128140)
+                    obj["usage"]["gufo"].update(prefill_tokens=128000, prefill_ms=64000, prefill_chunks=4, ttft_ms=64100)
+                    print("event=nano_wide result=allocated bytes=10000000000")
+                    print("event=nano_minp85 result=compact")
+                    print("event=nano_mtp86 k=32 phase=launch")
+                    pos = 0
+                    for n in (32768, 32768, 32768, 29696):
+                        print(prefill(n, True, pos=pos))
+                        pos += n
+                else:
+                    print(prefill(5632))
+                    print(prefill(369, pos=5632))
                 print("event=nano_wait final_us=7")
                 for i in range(80):
                     depth = 1 + (i < 48)
+                    if studio:
+                        print(f"event=nano_verify86 source=mtp rows={depth+1} listed={depth+1} overflow=0 "
+                              f"reuse={depth+1} compact={1+int(i<48)} full=0 bonus_compact={int(48<=i<60)} bonus_full=0")
                     print(f"event=nano_cost79 source=mtp proposed={depth} accepted={int(i<60)} rows={depth+1} "
                           f"depth={depth} draft_us=20 wait_us=10 verify_us=60 round_us=100 mode=0 "
                           f"direct={depth} inline_ids=1 fast81=1 probe81=0 skip81=0 greedy81=0 guided81=0 possible81=0")
                     print(f"event=nano_drafts source=mtp proposed={1+(i<48)} accepted={int(i<60)} us=100 expanded=0")
                 sample("chat", 100750)
                 clock.ms = 101000
-                print("event=completed method=POST path=/v1/chat/completions status=200 outcome=completed "
+                done = ("event=completed method=POST path=/v1/chat/completions status=200 outcome=completed "
                       "prompt_tokens=6001 prefill_tokens=6001 generated_tokens=140 finish=stop "
                       "cache=miss cached_tokens=0 cache_restore_ms=0.0 acceptance_pct=46.9 draft_rounds=80 draft_proposed=128 draft_accepted=60 "
                       "duration_ms=5655.2 ttft_ms=3100.2 prefill_tps=2000.0 decode_tps=57.1")
+                if studio:
+                    done = done.replace("=6001 ", "=128000 ").replace("5655.2", "66650.2").replace("3100.2", "64100.0")
+                print(done)
             self.answer(obj)
 
         def recover(self, raw, body):
@@ -192,7 +216,7 @@ def serve(port, scenario):
 
     sample("load", 100000)
     sample("ready", 100250)
-    args = SimpleNamespace(port=port, ctx_size=context, chat_template_kwargs={"enable_thinking": False},
+    args = SimpleNamespace(port=port, ctx_size=context, chat_template_kwargs={"enable_thinking": studio},
                            reasoning_budget=None)
     with http.server.HTTPServer(("127.0.0.1", 0), Native) as native, \
             bridge.StudioServer(args, os.environ["LLAMA_API_KEY"]) as adapter:
@@ -208,7 +232,7 @@ def serve(port, scenario):
         assert input() == "field-stop"
         adapter.drain_post()
         assert native.sent and (not cancellation or native.recovered)
-        print("G85 event=field_stopped")
+        print("G86 event=field_stopped")
         watch.flush_window()
         clock.ms = 166002
         watch.emit("idle", watch.extrema, summary=True)
@@ -289,12 +313,23 @@ class Comparison(unittest.TestCase):
     def simulate(self, scenario, context=8192):
         port = free_port()
         cmd = [sys.executable, "-B", "-u", Path(__file__).resolve(), "--serve", str(port), scenario, "-c", str(context)]
-        with patch.object(probe.time, "perf_counter_ns", side_effect=[0,5_800_000_000]), \
+        studio = scenario == "studio-long"
+        with patch.object(probe.time, "perf_counter_ns", side_effect=[0,67_000_000_000 if studio else 5_800_000_000]), \
                 patch.object(probe, "now_ms", side_effect=[101001,166001]):
-            result = probe.run(cmd, Path(__file__).resolve().parent, port, idle=.1, compare=True, context=context)
+            result = probe.run(cmd, Path(__file__).resolve().parent, port, idle=.1, compare=not studio, studio_sample=studio, context=context)
         for private in ("secret", "private", "pid", "719406", "RUSH", "manifest", "Authorization"):
             self.assertNotIn(private, json.dumps(result, allow_nan=False))
         return result
+
+    def test_studio_long_86(self):
+        report = self.simulate("studio-long", 131072)
+        self.assertEqual(report["verdict"], "pass", report["reasons"])
+        self.assertEqual(report["studio_sample"]["verified_fields"], 32)
+        self.assertEqual(report["studio_calibration"]["counts"][-1], 128000)
+        self.assertEqual(report["studio_calibration"]["fixture_digest"], report["studio_sample"]["fixture_digest"])
+        self.assertEqual(report["native86"]["total"]["reused_passes"], 80)
+        self.assertEqual(report["native86"]["total"]["reuse"], 208)
+        self.assertEqual(report["requests"][0]["native86"]["total"]["bonus_compact"], 12)
 
     def test_calibrated_prefill_cancel_and_recovery(self):
         port = free_port()
@@ -304,7 +339,7 @@ class Comparison(unittest.TestCase):
             r = probe.run(cmd, Path(__file__).resolve().parent, port,
                           idle=.1, prefill_cancel=True, context=8192)
         self.assertEqual(r["verdict"], "pass", r)
-        self.assertEqual((r["generation"], r["context"], r["chats"], r["generated_tokens"]), (85, 8192, 2, 1))
+        self.assertEqual((r["generation"], r["context"], r["chats"], r["generated_tokens"]), (86, 8192, 2, 1))
         counts = r["cancel_calibration"]["counts"]
         self.assertEqual(counts[-1], 6001)
         self.assertEqual((r["calibration_requests"], r["count_completions"]), (len(counts), len(counts)+2))

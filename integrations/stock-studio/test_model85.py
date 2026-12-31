@@ -85,7 +85,7 @@ class Integrity(unittest.TestCase):
 
     def test_identity_mix(self):
         report = dict(profile="gufo-qwen4-q8", draft="dflash2", engine="a"*64)
-        line = "G85 engine=OwnGufo-G85-4da5cd87 sha256="+"a"*16+" profile=gufo-qwen4-q8 draft=dflash2, context=8192"
+        line = "G86 engine=OwnGufo-G86-4da5cd87 sha256="+"a"*16+" profile=gufo-qwen4-q8 draft=dflash2, context=8192"
         qwen80.Evidence(report).observe(line)
         for bad in (line.replace("q8", "q4"), line.replace("dflash2", "mtp"), line+" profile=gufo-qwen4-q8"):
             with self.assertRaisesRegex(qwen80.Stop, "qwen_identity"):

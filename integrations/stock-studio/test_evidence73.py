@@ -208,4 +208,8 @@ def run85(*args, **kwargs):
     return [s.replace("G84", "G85") for s in run84(*args, **kwargs)]
 
 
-prefill85 = prefill84
+def run86(*args, **kwargs):
+    return [s.replace("G85", "G86") for s in run85(*args, **kwargs)]
+
+
+prefill86 = prefill85 = prefill84

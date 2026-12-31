@@ -8,6 +8,7 @@ from smoke71 import Stop, body, reply, user
 
 CONTEXT = 131072
 TARGET = 130000
+STUDIO_TARGET = 128000
 BOUNDARY = 65536
 BOUNDARY_TARGET = BOUNDARY - 8
 LIMIT = 64
@@ -50,7 +51,7 @@ def _payload(rows, tags):
 
 def calibrate(count, result, *, payload=_payload, target=TARGET):
     """Count only. The last counted body is the exact body sent for inference."""
-    if type(target) is not int or target not in (TARGET, BOUNDARY_TARGET):
+    if type(target) is not int or target not in (TARGET, BOUNDARY_TARGET, STUDIO_TARGET):
         raise Stop("long_target")
     started = time.monotonic()
     counts = []
