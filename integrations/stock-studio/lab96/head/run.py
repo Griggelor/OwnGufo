@@ -1,4 +1,5 @@
 """Probe the overlay from a G86 tree without modifying it. Linux + C++20."""
+from hashlib import sha256
 from pathlib import Path
 import os
 import subprocess
@@ -9,7 +10,7 @@ HERE = Path(__file__).resolve().parent
 STUDIO = HERE.parents[1]
 sys.path.insert(0, str(STUDIO))
 sys.dont_write_bytecode = True
-from native87 import head
+from native87 import head, verify
 
 
 def cut(text, start, end):
@@ -20,8 +21,13 @@ def cut(text, start, end):
 def generate(root, tmp):
     model = tmp / head.BASE
     (model / "hip").mkdir(parents=True)
-    for name in head.PINS:
+    # The overlay also edits the engine. Bind both its original source and
+    # the exact bytes that the following verifier overlay consumes.
+    inputs = {**head.PINS, head.ENGINE: "b28e4d788f8c437d3ec80866cfd384b3fad5501f464e49100267563842f250c2"}
+    for name, digest in inputs.items():
         src = (root / head.BASE / name).read_text()
+        if sha256(src.encode()).hexdigest() != digest:
+            raise ValueError(f"G87 head fixture drift {name}")
         (model / name).write_bytes(src.replace("\n", "\r\n").encode())
 
     def reject():
@@ -39,8 +45,9 @@ def generate(root, tmp):
     reject()
     common.write_bytes(original)
     head.apply(tmp)
+    assert sha256((model / head.ENGINE).read_text().encode()).hexdigest() == verify.PINS["engine.cpp"]
     reject()
-    for name in head.PINS:
+    for name in inputs:
         assert b"\n" not in (model / name).read_bytes().replace(b"\r\n", b"")
     sim = (STUDIO / "lab95/mtp/probe.cpp").read_text()
     lanes = sim[:sim.index("static unsigned __float_as_uint")]
