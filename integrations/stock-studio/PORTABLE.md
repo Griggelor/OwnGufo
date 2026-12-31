@@ -2,6 +2,16 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G87 · 31.12.2026 · Windows x64, StrictVRAM
+
+[OwnGufo-G87-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310/artifacts/18338369563) · [Paketcommit f17b5a2b](https://github.com/Griggelor/OwnGufo/commit/f17b5a2b36645fdfffdd810c3e04b49aea147e9d) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52986839112) · [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/52988400848) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310)
+
+**SHA-256** `7e4b9d13a5b854a283eb0105800c5d728c603e872903883d11651141435c4eb2`
+
+152222458 Bytes, 510 Nutzdateien und manifest.json. GitHub meldet als Ablaufdatum 2027-01-30. Enthalten sind Engine, beide Starter mit eingebettetem Python, 35 Befehlsdateien, HIP-Laufzeit mit separater Kontrolle und zehn Prüfprogramme in neun Laborordnern. Modellgewichte sind separat erforderlich.
+
+Das ZIP vollständig in einen leeren Ordner entpacken und in Unsloth Studio `Adapter` wählen. `manifest.json`, `Adapter`, `gufo`, Referenz und Laborordner zusammenlassen. Keine alten DLLs oder Starter übernehmen. [Startreihenfolge](README.md) · [G87](G87.md) · [Vergleich mit Lemonade](lab96/references/COMPARE.md).
+
 ## G86 · 31.12.2026 · Windows x64, StrictVRAM
 
 [OwnGufo-G86-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250/artifacts/18292061218) · [Paketcommit 88faed85](https://github.com/Griggelor/OwnGufo/commit/88faed85ed95ad1050b46e87cf4f10951a2841dd) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52872025309) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250)

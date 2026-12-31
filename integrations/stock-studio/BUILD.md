@@ -1,6 +1,15 @@
 # OwnGufo für Windows x64 bauen
 
-[Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G86.md) · [Prüfstatus](STATUS.md)
+[Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G87.md) · [Prüfstatus](STATUS.md)
+
+## G87 · 31.12.2026
+
+[OwnGufo-G87-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310/artifacts/18338369563) · [Paketcommit f17b5a2b](https://github.com/Griggelor/OwnGufo/commit/f17b5a2b36645fdfffdd810c3e04b49aea147e9d) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52986839112) · [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/52988400848) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310)
+
+1. [Native Pipeline](../../.github/workflows/windows-g87.yml) auf Commit `da6b427b1a2edaf914718b5d339f3f2665e8b6fd` mit Upstream `4da5cd873eee8af0baa9ff267770fa9ea1119518`. Nach allen G86-Schritten folgen die drei Dateien in [native87](native87) in der Reihenfolge lookup, head, verify. [Windows-Build](https://github.com/Griggelor/OwnGufo/actions/runs/52970373497) und [Kontrolle von Herkunft, HIP und EXE](https://github.com/Griggelor/OwnGufo/actions/runs/52986382123). Engine SHA-256 `7ac6af460f32e319ba5a0c01f2bebb16ec5d2e98fed66e3d19b2b962452bddd0`.
+2. Der [isolierte Kopftest](../../.github/workflows/studio-head96.yml) verwendet denselben Kernelquelltext wie der Enginevergleich. [Build](https://github.com/Griggelor/OwnGufo/actions/runs/52972645359) auf Commit `8641519927431ff9b8fb4bfceed3f4ff855105be`. Die gebundene EXE hat SHA-256 `3482efc190dba2b4d9094914df8f4b0078fda40e53a1d0ad33f292e27b34227f`. [Hostprüfungen samt Rust](lab96/README.md).
+3. [Adapter](../../.github/workflows/studio-adapter.yml) am Paketcommit `f17b5a2b36645fdfffdd810c3e04b49aea147e9d` bauen. [engine67.json](engine67.json) bindet Engine, HIP-Kontrolle und die neun Labore. Die [unabhängige Reproduktion](../../.github/workflows/studio-g87-reproduce.yml) baut aus diesen Eingaben und dem Adapter das ZIP erneut. [repack.py](lab83/repack.py) kann an einem frisch entpackten, unveränderten Paket die gleiche Bytefolge prüfen.
+4. Das ursprüngliche Laborarchiv 82 läuft am 03.01.2027 ab. [G87-lab-inputs](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310/artifacts/18340026236) bewahrt die neun geprüften Laborarchive bis 2027-03-31 auf. SHA-256 des Sammelarchivs `cad3a6a0dd9648b4dc9609da3454c40a71361b03ad57d57071555c057e417e96`. Für einen späteren Neuaufbau nach Verfall der Einzelartefakte die Herkunft des Sammelarchivs am Reproduktionslauf prüfen, die inneren Dateien mit den neun `lab*_zip_sha256` des Paketcommits abgleichen und anschließend die bestehenden EXE-Prüfungen verwenden. Die aktuellen Workflows laden weiterhin die ursprünglichen IDs. Der Betrieb des fertigen Pakets benötigt keine GitHub-Artefakte.
 
 ## G86 · 31.12.2026
 

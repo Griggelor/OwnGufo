@@ -2,6 +2,27 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## G87 · 31.12.2026 · Windows x64, StrictVRAM
+
+[OwnGufo-G87-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310/artifacts/18338369563) · [Paketcommit f17b5a2b](https://github.com/Griggelor/OwnGufo/commit/f17b5a2b36645fdfffdd810c3e04b49aea147e9d) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52986839112) · [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/52988400848) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310)
+
+**SHA-256** `7e4b9d13a5b854a283eb0105800c5d728c603e872903883d11651141435c4eb2`
+
+**Prüfstatus.** [G87](G87.md) ist als Windows-Testpaket gebaut und geprüft. Die 8060S-Abnahme mit Modell und der Vergleich gegen Lemonade mit Gufo 0.46 stehen aus.
+
+- [Native Anwendung](https://github.com/Griggelor/OwnGufo/actions/runs/52970373497) mit Anwendungsprüfung und Paketbau, [Prüfung der nativen Marker und Laufzeiten](https://github.com/Griggelor/OwnGufo/actions/runs/52986382123), [separater HIP-Gerätetest als Windows-EXE gebaut](https://github.com/Griggelor/OwnGufo/actions/runs/52972645359). Die vollständigen separaten Upstream-CPU- und Rust-Suiten sind im Bundle-Lauf ausgelassen.
+- [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/52988400848) und lokale Regression mit jeweils 1.144 erfassten Tests, davon 1.138 bestanden und sechs Windows-Fälle ausgelassen. [Labor 96](lab96/README.md) dokumentiert die C++-Prüfung mit simulierten Gerätegrenzen und separatem produktivem Rust-Sampler. Der Linux-Workflow prüft auch Letzteren. Lokal lief der C++-Vergleich ohne Rust. 480 Ziehungen mit Token- und Zustandsvergleich, sechs Planerprozesse mit je 3.000 Vergleichen, Sanitizer und gezielte Fehlereinspeisung in den Dreierkopf.
+- [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52986839112) mit 1.144 bestandenen Adaptertests und fünf MCP-Szenarien. Speicher- und Rollbackprüfungen, beide Starter, entpackte CLI, isolierte Laufzeit und Archivprüfung.
+- [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310) mit erneutem Zusammenbau und bytegleichem Ergebnis. Anschließend das direkte ZIP separat heruntergeladen, CRC, alle 510 Nutzdateien, Manifest, Engine, HIP, Startdateien und die Bereitstellung aller zehn Prüfprogramme kontrolliert. Auch die lokale Reproduktion ergab dieselbe SHA-256. Der frühere Fehler beim Auffinden des Manifests ist im entpackten G87-Verzeichnis für Qwen4 und Nano nicht aufgetreten.
+
+**Prüfung am ausgelieferten Archiv.** Aus dem frisch entpackten Ordner wurden die sieben Module für Start, Konfiguration, Messungen, Geräteprüfung und Vergleich geladen. Die Tests aus [test_profile87.py](test_profile87.py), [test_head96.py](test_head96.py) und [test_compare87.py](test_compare87.py) bestanden dort erneut. Diese 17 Fälle sind in der Gesamtsuite enthalten. In einer unvollständigen Kopie wurde ein fehlendes Manifest erkannt. Eine absichtlich veränderte Versionsbindung des Head-Programms stoppte vor dem Kopieren. Alle neun Archive der zusätzlichen Laborsicherung stimmten mit den Eingabeprüfsummen überein.
+
+**Korrektur am Prüfaufbau.** Der [erste Linux-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/52986839103) brach beim isolierten Dreierkopf ab. Die lokale Quelldateiliste umfasste auch die Engine, im eingecheckten Overlay wurde diese separat geladen. Das Labor kopierte daher auf GitHub nur die drei Kerneldateien. Der Fehler ließ sich mit dem eingecheckten Stand lokal reproduzieren. Die [Testkorrektur](https://github.com/Griggelor/OwnGufo/commit/510bcaeb60a5af2b4d0e1b72631f47e84845a8ec) prüft die vier Eingaben und die Prüfsumme der geänderten Engine vor der Übergabe an das nächste Overlay. Der resultierende Nano-Quellbaum war bytegleich. Die Korrektur betrifft ausschließlich das Testprogramm des Linux-Laufs.
+
+**Historische Berichte.** Der [zweite Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/52987532008) bestätigte die neuen G87-Tests einschließlich Rust und stoppte anschließend beim Vergleich älterer Berichte. Beide Auswertetests hatten einer synthetischen G86-Serie die Prüfsumme der neuen Engine zugeordnet. Die Ablehnung war korrekt. [Korrektur und G87-Unterstützung](https://github.com/Griggelor/OwnGufo/commit/f72961b81c0a7191a1ae38d7216e7309ddd10cc3) in den getrennten Offlinewerkzeugen. Je 13 gültige Serien, beide Richtungen des G86/G87-Tauschs und weitere beschädigte Berichte geprüft. 1.024 Suffixgrenzen und 4.096 Vergleiche mit ausdrücklich erzeugten Folgen bestanden. Die Änderungen nach dem Paketcommit lassen Engine und Paketdateien unverändert.
+
+Es liegt keine reale G87-Geschwindigkeit vor. [G86-Feldwerte](G86.md#feldmessung-auf-der-8060s) bleiben die Ausgangsbasis. Die optionalen Versuche verändern die Laufzeit oder den Verbrauch an Zufallszahlen. Keine Standardfreigabe aus den CPU- oder Archivprüfungen ableiten.
+
 ## G86 · 31.12.2026 · Windows-Paket und erste Radeon-Läufe geprüft
 
 [OwnGufo-G86-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250/artifacts/18292061218) · [Paketcommit 88faed85](https://github.com/Griggelor/OwnGufo/commit/88faed85ed95ad1050b46e87cf4f10951a2841dd) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52872025309) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250)

@@ -2,6 +2,20 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G87 · 31.12.2026 · Entscheidungen nach dem Radeon-Test
+
+[Alle sieben Arbeitsbereiche](G87.md) · [Tests](lab96/README.md) · [Vergleichsprojekte](lab96/references/README.md) · [Paket](PORTABLE.md)
+
+1. **Verifikation und Zielkopf trennen.** Für Standard und volle Einzelzeile in den Kurzläufen Warteersparnis, kompakte Ziehungen, Überläufe, Rumpfzeit und Zeit der Ausgabeprojektion dokumentieren. Pro vollständiger Antwort messen. Fehlende Ereignisse zuerst klären.
+2. **Dreierkopf.** Auf der 8060S zuerst alle 24 Durchgänge des synthetischen Tests auf exakte Übereinstimmung prüfen. Danach reale Dreierfälle und Zeitanteil im Langlauf erfassen. Bei abweichenden Werten oder verschlechterter Endzeit beim bisherigen Viererpfad bleiben.
+3. **Schritte ohne Vorschlag.** Die rechnerische Lücke der G86-Feldmessung durch neue Beobachtungen eingrenzen. Direkte Schritte, Budget, ungültige Kandidaten, bezahlte und anschließend verworfene Entwürfe getrennt auswerten. Keinen Prozentsatz aus der alten Lücke als Kostenanteil übernehmen.
+4. **Wörterbuch.** Treffergruppen 8–11 und 12–15 getrennt beurteilen. Bei seltenen Treffern auf den zweiten Chat ausweiten. Erst bei genügend langen, vollständig akzeptierten Kopien über sieben Vorschläge hinausgehen. Dazu Zeilenspeicher, Inline-IDs, Rollback und Kostenmodell gemeinsam ändern.
+5. **MTP.** Den Versuch mit der ersten Verteilung bei geschätzten 20 bis 30 Prozent isoliert messen. Zeit je ausgegebenem Token und Antwortqualität entscheiden. Bei ausreichender Datenmenge eine vor dem MTP-Aufruf ansetzende Regel aus den vorherigen Laufzeiten prüfen.
+6. **Exakte Auswahl.** Eine ungeprüfte 2-Bit-Grenze bleibt aus. Bei hohem gemessenem Kopfanteil zunächst vollständige Projektion und Kandidatenauswahl zusammenführen. Jede Vorauswahl braucht eine belastbare Fehlerschranke für den verwendeten Sampler und eine vollständige Ausweichrechnung.
+7. **Gufo 0.46.** Gleiche kurze und lange Aufgabe, jeweils frischer Cache, ein Slot, gleicher Modellstand und gleiches Energieprofil. Endzeit, Denk- und Ausgabelänge, abgewiesene Versuche und die 32 Pflichtfelder auswerten. Erfolgversprechende Varianten in wechselnder Reihenfolge wiederholen.
+
+Qwen4 Q8 im Feld und der Sprachwechsel unter Q4 bleiben offen. Flash Next bleibt bis zur getrennten Prüfung von Speicherbedarf und Korrektheit gesperrt.
+
 ## G86 · 31.12.2026 · Nano unter echten Studio-Einstellungen
 
 [Änderungen](G86.md) · [Prüfungen](lab95/README.md) · [Quellvergleich](lab95/references/README.md) · [Paket](PORTABLE.md)

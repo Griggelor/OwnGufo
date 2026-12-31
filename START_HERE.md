@@ -2,7 +2,19 @@
 
 **Arbeitszweig [studio](https://github.com/Griggelor/OwnGufo/tree/studio).** Dieser Fork enthält das vollständige Projekt für Windows, die Studio-Integration, die eigene Gufo-Engine, Prüfszenarien, Build-Workflows und Messhistorie. Zur Fortsetzung reicht dieses Repo. Vorherige Chats, lokale Pfade und das frühere Entwicklungsrepo sind entbehrlich. Private Gewichte, der reale Chatverlauf sowie Feldlogs bleiben außerhalb des Repos.
 
-**31.12.2026 · [G86](integrations/stock-studio/G86.md)** ist das aktuelle portable Windows-Testpaket für die Radeon 8060S. [OwnGufo-G86-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250/artifacts/18292061218) · [Paketcommit 88faed85](https://github.com/Griggelor/OwnGufo/commit/88faed85ed95ad1050b46e87cf4f10951a2841dd) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52872025309) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250)
+**31.12.2026 · [G87](integrations/stock-studio/G87.md)** ist das aktuelle portable Windows-Testpaket für die Radeon 8060S.
+
+[OwnGufo-G87-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310/artifacts/18338369563) · [Paketcommit f17b5a2b](https://github.com/Griggelor/OwnGufo/commit/f17b5a2b36645fdfffdd810c3e04b49aea147e9d) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52986839112) · [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/52988400848) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310)
+
+**Nano 95B hat Vorrang.** Im Standardpfad spart die Engine unter geprüften Bedingungen eine zweite Warteoperation und nutzt vollständige Min-p-Listen für die Einzelziehung. Der volle Q8-Kopf bleibt erhalten. Der Dreierkopf, die geänderte Auswahl zwischen Wörterbuch und MTP und die zusätzliche Verifikation der ersten MTP-Zeile sind einzeln oder zusammen zuschaltbar. Details und Rückfallpfade stehen in [G87](integrations/stock-studio/G87.md).
+
+**Nächster Lauf.** Alle Modelle entladen, dann im neuen Paket `Adapter/Nano-Head.cmd` und `Adapter/Nano-Studio.cmd`. Nach Erfolg `Nano-Studio-Lang.cmd` mit 128.000 frischen Eingabetokens. G86 erreichte dort 70,4 Token/s beim Decode und 2.668,7 Token/s beim Prefill. G87 hat noch keine Feldmessung. [Vergleich mit Lemonade 0.46](integrations/stock-studio/lab96/references/COMPARE.md). Die freie Unterhaltung mit Präfixtreffern liefert keine kontrollierte Vergleichsbasis. Bei Speicherstopp keine höhere Last. Qwen4 Q8 und die Sprachwechsel unter Q4 bleiben im Backlog. Flash Next bleibt offline.
+
+**Anschluss.** [Stand](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bauanleitung](integrations/stock-studio/BUILD.md) · [Tests](integrations/stock-studio/lab96/README.md) · [Vergleichsprojekte](integrations/stock-studio/lab96/references/README.md)
+
+### Ausgangsstand G86
+
+**31.12.2026 · [G86](integrations/stock-studio/G86.md)** war das vorherige portable Windows-Testpaket für die Radeon 8060S. [OwnGufo-G86-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250/artifacts/18292061218) · [Paketcommit 88faed85](https://github.com/Griggelor/OwnGufo/commit/88faed85ed95ad1050b46e87cf4f10951a2841dd) · [Windows-Prüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/52872025309) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52873519250)
 
 **Hauptmodell Nano.** G86 prüft die exakte Wiederverwendung des besten Tokens aus einer synchronisierten Liste, sortiert die lineare Auswahl einmal und parallelisiert die MTP-Auswahl für 8 und 32 Kandidaten. Das Wörterbuch sucht auf geeigneten x64-Prozessoren mit AVX2. G84 erreichte 48,2 Token/s bei einer langen Antwort und 2.554,6 Token/s bei 118.317 frischen Eingabepositionen. Die [G86-Feldmessung](integrations/stock-studio/G86.md#feldmessung-auf-der-8060s) erreichte 70,4 Token/s im kontrollierten 128k-Test und 48,0 Token/s bei der längsten freien Nano-Antwort. Ein A/B-Vorteil der Argmax-Wiederverwendung bleibt offen.
 
