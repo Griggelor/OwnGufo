@@ -172,7 +172,7 @@ class Offline(unittest.TestCase):
             self.assertEqual(report["verdict"],"pass")
             report["run_info"] = make(index)["run_info"]
             self.assertGreater(report["requests"][0]["client_ms"],0)
-            self.save(index, report, generation=86)
+            self.save(index, report, generation=87)
         result = pairs.analyze(self.root)
         self.assertEqual(result["pairs"],1,result)
         self.assertEqual(result["metrics"]["decode_tps"]["median_change_pct"],0)
@@ -180,7 +180,7 @@ class Offline(unittest.TestCase):
         self.assertEqual(result["output_tokens"],140)
         with patch.object(pairs,"ADAPTER", self.root):
             self.assertEqual(pairs.main(),0)
-        output, = self.root.glob("Vergleich-G86-*.json")
+        output, = self.root.glob("Vergleich-G87-*.json")
         self.assertEqual(json.loads(output.read_text()), result)
         self.assertNotIn("719406", output.read_text())
 
@@ -226,9 +226,9 @@ class Offline(unittest.TestCase):
             p.touch()
         path = self.root / "report.json"
         journal = pairs.Journal(path,8192,"a"*64,parts)
-        self.assertIn(pairs.power(), (*pairs.SCHEMES.values(), "unknown"))
+        self.assertTrue(pairs.valid_scheme(pairs.power()))
         self.assertEqual(pairs.read(path)["last_stage"],"load")
-        self.assertEqual(pairs.read(path)["generation"],86)
+        self.assertEqual(pairs.read(path)["generation"],87)
         journal.stage("vision")
         with self.assertRaises(FileExistsError):
             pairs.Journal(path,8192,"a"*64,parts)
@@ -241,3 +241,79 @@ class Offline(unittest.TestCase):
         journal.finish(dict(verdict="pass",reasons=[]))
         final = pairs.read(path)
         self.assertEqual((final["verdict"], final["reasons"]), ("fail", ["model_changed"]))
+
+
+class PowerScheme(unittest.TestCase):
+    def setUp(self):
+        import ctypes
+        from unittest.mock import Mock
+        from uuid import UUID
+        self.UUID = UUID
+        self.raw = ctypes.create_string_buffer(16)
+        self.api = Mock()
+        self.addr = ctypes.addressof(self.raw)
+        def get(root, dest):
+            self.assertIsNone(root)
+            ctypes.cast(dest, ctypes.POINTER(ctypes.c_void_p))[0] = self.addr
+            return 0
+        self.api.PowerGetActiveScheme.side_effect = get
+        self.enterContext(patch.object(pairs.c, "WinDLL", create=True, return_value=self.api))
+        self.enterContext(patch.object(pairs, "os", SimpleNamespace(name="nt", getpid=lambda: 1)))
+        self.enterContext(patch.object(pairs, "_custom_labels", {}))
+
+    def test_windows_guid_byte_order_and_lifetime(self):
+        # Fixed native byte order of the standard balanced scheme.
+        self.raw.raw = bytes.fromhex("22421b3894f6f0419685ff5bb260df2e")
+        self.assertEqual(pairs.power(), "balanced")
+        self.api.LocalFree.reset_mock()
+        for guid, label in pairs.SCHEMES.items():
+            self.raw.raw = self.UUID(guid).bytes_le
+            self.assertEqual(pairs.power(), label)
+            self.api.LocalFree.assert_called_once()
+            self.assertEqual(self.api.LocalFree.call_args.args[0].value, self.addr)
+            self.api.LocalFree.reset_mock()
+        self.raw.raw = bytes(16)
+        self.assertEqual(pairs.power(), "unknown")
+        self.api.LocalFree.assert_called_once()
+
+    def test_process_scoped_custom_and_changes(self):
+        def read(n):
+            self.raw.raw = self.UUID(int=n).bytes_le
+            return pairs.power()
+        a = read(1)
+        self.assertTrue(pairs.known_scheme(a))
+        self.assertRegex(a, r"^custom-[a-f0-9]{24}$")
+        self.assertNotEqual(a, read(2))
+        self.assertEqual(a, read(1))
+        pairs.os.getpid = lambda: 2
+        self.assertNotEqual(a, read(1))
+        for bad in (None, 0, "unknown", "custom", "custom-" + "0"*23,
+                    "custom-" + "g"*24, a+"0", a+"\n", str(self.UUID(int=1))):
+            self.assertFalse(pairs.known_scheme(bad))
+        self.assertTrue(pairs.valid_scheme("unknown"))
+
+    def test_journal_never_persists_private_guid(self):
+        import os
+        with tempfile.TemporaryDirectory() as d, patch.object(pairs, "model_stat", return_value="b"*64), \
+                patch.object(pairs.os, "replace", os.replace, create=True), \
+                patch.object(pairs.os, "fsync", os.fsync, create=True):
+            path = Path(d)/"report.json"
+            self.raw.raw = self.UUID(int=123).bytes_le
+            log = pairs.Journal(path, 8192, "c"*64, None)
+            self.raw.raw = self.UUID(int=124).bytes_le
+            log.finish(dict(verdict="pass", reasons=[]))
+            value = pairs.read(path)
+            self.assertEqual(value["reasons"], ["power_changed"])
+            for key in ("scheme_status", "scheme_end_status"):
+                self.assertEqual(value["run_info"][key], "custom")
+            for n in (123,124):
+                self.assertNotIn(str(self.UUID(int=n)), path.read_text())
+
+    def test_failure_is_not_a_custom_profile(self):
+        for code, reason in ((0, "query_failed"), (1, "query_failed"), (OSError, "unavailable")):
+            self.api.PowerGetActiveScheme.side_effect = OSError if code is OSError else None
+            self.api.PowerGetActiveScheme.return_value = code
+            name = pairs.power()
+            self.assertEqual(name, "unknown")
+            self.assertEqual(pairs._status(name), reason)
+            self.api.LocalFree.assert_not_called()

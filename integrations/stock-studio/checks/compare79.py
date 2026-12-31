@@ -3,7 +3,7 @@
 Run python3 -B checks/compare79.py G73.json G79.json or
 python3 -B checks/compare79.py G79.json G80.json or
 python3 -B checks/compare79.py G80.json G81.json or
-python3 -B checks/compare79.py G85.json G86.json from stock-studio.
+python3 -B checks/compare79.py G86.json G87.json from stock-studio.
 Use normal grouped series, without host controls. Deltas are newer minus older. Exit 1
 means no comparable long stage. A paired stage does not prove token parity.
 """
@@ -36,8 +36,9 @@ ENGINE82 = "2071dbf0253dcf6fcf12f687ff0d9b853750a69371decc6f9d2c95cf28fc7597"
 ENGINE82R3 = "08cd512090cfd205e0d6b30d611afa5040d26fac3e2dfa2008e28d2cafde9a42"
 ENGINE82R2 = "37d22e485f388852c9b2fc10590d6539de376c0898897897d7927ba935cf02f6"
 ENGINE83 = "fb9a05d8aae78d972e9112d1e61330f71459e5bd5513f9e750077369b7199aa6"
-ENGINE85 = "33b8cd1a2b0b2393ecd555333f3dd168ff1b53182c29a9471d3d9cbbcfe267af"
 ENGINE84 = "c5a1b8e3d3423cf436291e66a946847047f367760ab55d3bbd86d7d80b1afe3b"
+ENGINE85 = "33b8cd1a2b0b2393ecd555333f3dd168ff1b53182c29a9471d3d9cbbcfe267af"
+ENGINE86 = "a9aac5f463dca0576e224249734a2e5b4975801861315494a7648b67c02b7da9"
 RUNTIME = "1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16"
 MAX = 4 << 20
 
@@ -82,7 +83,7 @@ def grouped(run, long_stage):
             rows = sum(number(v[key], integer=True) for v in passes.values())
             # Restore the original partition by group. Some rows from
             # overflowed groups may have kept their exact filtered result.
-            if run["generation"] in (84, 85, 86):
+            if run["generation"] in (84, 85, 86, 87):
                 retained = number(value.get("retained84"), integer=True)
                 rows += retained if key == "fallback_rows" else -retained
             require(chunks <= rows <= chunks*512, "filter80_rows")
@@ -184,13 +185,15 @@ def stages(data, g, engine, ids):
         ids.add(info["id"])
         begin = number(info["started_ms"], max(1,end),10**14,integer=True)
         end = number(info["ended_ms"],begin+60000,10**14,integer=True)
-        if g in (81, 82, 83, 84, 85, 86):
+        if g in (81, 82, 83, 84, 85, 86, 87):
             verified81(run, i, capacity, end-begin)
         if i==0:
             scheme, start = info["scheme"], begin
             require(run["plus"] is True and run["readback"] is True and run["tool_cleanup"] is True, "plus")
         elif i<3:
             require(run["comparison"]["answer_verified"] is True and run["comparison"]["target"]==6001, "capacity")
+        # Separate engine generations require separate controllers. A custom
+        # label has process-local scope and cannot establish equal settings.
         require(scheme in (*SCHEMES.values(), "unknown") and info["scheme"]==info["scheme_end"]==scheme, "power")
     return start, end, scheme
 
@@ -222,7 +225,7 @@ def long_case(run, image):
             and not test.get("boundary79") and not test.get("switch_test")
             and test["answers_verified"]==3 and test["reuse_verified"] is True
             and re.fullmatch("[a-f0-9]{64}", test["fixture_digest"]), "fixture")
-    if run["generation"] in (81, 82, 83, 84, 85, 86):
+    if run["generation"] in (81, 82, 83, 84, 85, 86, 87):
         limits = agent73.LIMITS if image else (long73.LIMIT,) * 3
         require(test.get("target") == long73.TARGET and test.get("max_tokens") == limits[0]
                 and tuple(r.get("step") for r in run["requests"]) == long73.STEPS
@@ -231,7 +234,7 @@ def long_case(run, image):
     if image:
         require(test["codes_verified"]==32 and test.get("vision_answer") is True
                 and test["readback"] is True and test["tool_cleanup"] is True, "tool")
-        if run["generation"] in (81, 82, 83, 84, 85, 86):
+        if run["generation"] in (81, 82, 83, 84, 85, 86, 87):
             require(re.fullmatch("[a-f0-9]{64}", test.get("cold_image_answer_digest", "")), "image_answer")
     elif run["generation"] >= 80 or "answer_digests" in test:
         digests = test.get("answer_digests")
@@ -250,7 +253,7 @@ def long_case(run, image):
         require(pairs72.rate_valid(row, phase, tokens), "timing")
     if image:
         sample = run["cold_image_sample"]
-        if run["generation"] in (81, 82, 83, 84, 85, 86):
+        if run["generation"] in (81, 82, 83, 84, 85, 86, 87):
             check_image81(run, row, sample)
         require(row["vision_encoded"]==1 and sample["fresh"]==130000 and sample["generated"]==output
                 and all(abs(number(sample[k])-stats[k])<=.050001 for k in ("ttft_ms","prefill_tps","decode_tps")), "image")
@@ -261,7 +264,7 @@ def long_case(run, image):
     setup = (test["fixture_digest"], output, number(run["load"]["draft_limit"],1,integer=True),
              number(run["trunk_bytes"],1,2**64,integer=True),number(run["mtp_bytes"],1,2**64,integer=True))
     # For images only the cold answer has a digest, starting with G81.
-    answers = test.get("cold_image_answer_digest") if image and run["generation"] in (81, 82, 83, 84, 85, 86) else None
+    answers = test.get("cold_image_answer_digest") if image and run["generation"] in (81, 82, 83, 84, 85, 86, 87) else None
     return setup, stats, answers if image else test.get("answer_digests")
 
 
@@ -280,6 +283,8 @@ def engine82(revision, pin=None):
 
 def current(revision, pin, generation):
     require(revision == f"G{generation}", "revision")
+    if pin is None and generation == 86:
+        return ENGINE86
     if pin is None and generation == 85:
         return ENGINE85
     if pin is None and generation == 84:
@@ -293,6 +298,7 @@ def current(revision, pin, generation):
             and pin.get("hip_sha256") == RUNTIME, "engine_pin")
     digest = pin.get("exe_sha256")
     require(isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest)
+            and ((generation == 86) == (digest == ENGINE86))
             and ((generation == 85) == (digest == ENGINE85))
             and ((generation == 84) == (digest == ENGINE84))
             and ((generation == 83) == (digest == ENGINE83))
@@ -304,9 +310,12 @@ def current(revision, pin, generation):
 def compare(a, b, pin=None):
     ids=set()
     ga, gb = a["generation"], b["generation"]
-    require(type(ga) is type(gb) is int and (ga, gb) in ((73,79),(79,80),(80,81),(81,82),(82,83),(83,84),(84,85),(85,86)), "generation_pair")
+    require(type(ga) is type(gb) is int and (ga, gb) in ((73,79),(79,80),(80,81),(81,82),(82,83),(83,84),(84,85),(85,86),(86,87)), "generation_pair")
     engines = {73: ENGINE73, 79: ENGINE79, 80: ENGINE80}
-    if gb == 86:
+    if gb == 87:
+        engines[86] = current(a.get("adapter_revision"), None, 86)
+        engines[87] = current(b.get("adapter_revision"), pin, 87)
+    elif gb == 86:
         engines[85] = current(a.get("adapter_revision"), None, 85)
         engines[86] = current(b.get("adapter_revision"), pin, 86)
     elif gb == 85:
@@ -324,7 +333,7 @@ def compare(a, b, pin=None):
     elif gb == 81 or (gb == 80 and pin is not None):
         if pin is None:
             pin = read(ROOT/"engine67.json")
-            if gb == 81 and pin.get("generation") in (82, 83, 84, 85, 86):
+            if gb == 81 and pin.get("generation") in (82, 83, 84, 85, 86, 87):
                 pin = dict(generation=81, native=True, hip_sha256=RUNTIME, exe_sha256=ENGINE81)
         digest = pin.get("exe_sha256")
         require(type(pin.get("generation")) is int and pin["generation"] == gb
@@ -351,7 +360,7 @@ def compare(a, b, pin=None):
         if known and old_answers != new_answers:
             out[key] = dict(status="different_answers")
             continue
-        if gb in (82, 83, 84, 85, 86):
+        if gb in (82, 83, 84, 85, 86, 87):
             left, right = a["runs"][i], b["runs"][i]
             before, after = cache73.budget_key82(left), cache73.budget_key82(right)
             reason = ("budget_unverified" if before is None or after is None else
@@ -368,12 +377,12 @@ def compare(a, b, pin=None):
         out[key] = dict(status="paired", generated=old[1], answer_digests_equal=True if known else None, metrics={
             name: {f"g{ga}": x[name], f"g{gb}": y[name], f"g{gb}_minus_g{ga}": round(y[name]-x[name],5)}
             for name in x})
-        if gb in (81, 82, 83, 84, 85, 86):
+        if gb in (81, 82, 83, 84, 85, 86, 87):
             out[key]["host81"] = metrics79.handoff81(b["runs"][i]["requests"][0])
         if gb >= 80:
             evidence = b["runs"][i]["requests"][0]["filter80"]
             out[key]["filter80"] = {k: evidence[k] for k in ("enabled", *FILTER_FIELDS)}
-            if gb in (84, 85, 86):
+            if gb in (84, 85, 86, 87):
                 out[key]["filter80"].update({k: evidence[k] for k in filter80.RECOVERY})
     if all(out[k]["status"]!="paired" for k in ("text","image")):
         out["status"]="no_pair"
@@ -382,7 +391,7 @@ def compare(a, b, pin=None):
 
 if __name__=="__main__":
     try:
-        require(len(sys.argv)==3,"usage_G73_G79_or_G79_G80_or_G80_G81_or_G81_G82_or_G82_G83_or_G83_G84_or_G84_G85_or_G85_G86")
+        require(len(sys.argv)==3,"usage_G73_G79_or_G79_G80_or_G80_G81_or_G81_G82_or_G82_G83_or_G83_G84_or_G84_G85_or_G85_G86_or_G86_G87")
         result=compare(read(Path(sys.argv[1])),read(Path(sys.argv[2])))
     except (Invalid,probe70.Stop) as exc:
         result=dict(status="no_pair",reason=str(exc))

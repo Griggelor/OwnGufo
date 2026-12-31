@@ -54,7 +54,7 @@ def series(g, cases, short=None):
         run.update(generation=g,run_info=dict(started_ms=start,ended_ms=start+180000,
                     series_id=sid,id=f"{g*100+i:024x}", unchanged=True, scheme="balanced",scheme_end="balanced",
                     model_stat="b"*64,engine={73:diff.ENGINE73,79:diff.ENGINE79,80:PIN80["exe_sha256"],
-                    81:PIN81["exe_sha256"],82:PIN82["exe_sha256"],83:diff.ENGINE83,84:diff.ENGINE84,85:diff.ENGINE85,86:"e"*64}[g]))
+                    81:PIN81["exe_sha256"],82:PIN82["exe_sha256"],83:diff.ENGINE83,84:diff.ENGINE84,85:diff.ENGINE85,86:diff.ENGINE86,87:"e"*64}[g]))
         if g >= 80:
             run.update(adapter_revision="G80R2" if g == 80 else f"G{g}")
         else:
@@ -136,6 +136,28 @@ class HistoricalComparison(unittest.TestCase):
                     target=target[k]
                 target[key]=value
                 self.compute()
+
+    def test_generation87_pinned_pair(self):
+        old, ref, now = (series(g, self.cases, self.short) for g in (85, 86, 87))
+        pin = dict(generation=87, exe_sha256="e"*64, native=True, hip_sha256=diff.RUNTIME)
+        with patch.object(diff, "read", return_value=pin) as read:
+            self.assertEqual(diff.compare(old,ref)["text"]["status"], "paired")
+            read.assert_not_called()
+            result = diff.compare(ref,now)
+            read.assert_called_once_with(diff.ROOT/"engine67.json")
+        for key in ("image", "text"):
+            self.assertEqual(result[key]["status"], "paired")
+            self.assertEqual(result[key]["metrics"]["prefill_ms"]["g87_minus_g86"], 0)
+        for digest in (diff.ENGINE86, diff.ENGINE85, diff.ENGINE82R3):
+            with self.assertRaisesRegex(diff.Invalid, "engine_pin"):
+                diff.compare(ref, now, dict(pin, exe_sha256=digest))
+        for bad in (dict(pin, generation=87.0), dict(pin, generation=86), dict(pin, native=False),
+                    dict(pin, hip_sha256="0"*64)):
+            with self.assertRaisesRegex(diff.Invalid, "engine_pin"):
+                diff.compare(ref, now, bad)
+        ref["runs"][1]["run_info"]["engine"] = diff.ENGINE85
+        with self.assertRaisesRegex(diff.Invalid, "identity"):
+            diff.compare(ref, now, pin)
 
     def test_generation80_pair(self):
         c = series(80, self.cases)

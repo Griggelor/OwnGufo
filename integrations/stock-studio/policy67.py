@@ -1,11 +1,11 @@
 """A request to disable expert streaming is weaker than a strict allocator."""
 from pathlib import Path
 from budget67 import qwen_limit
-from adapter_config import NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, PINNED, NATIVES, COUNTED, CAPACITY, native_hash
+from adapter_config import NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, NATIVE87, PINNED, NATIVES, COUNTED, CAPACITY, native_hash
 
 def has_index82():
     # Offline preview only. Launch and --memory-check verify the binary and HIP.
-    return any(Path(__file__).with_name(f"native{g}.index").is_file() for g in (82, 83, 84, 85, 86))
+    return any(Path(__file__).with_name(f"native{g}.index").is_file() for g in (82, 83, 84, 85, 86, 87))
 
 
 def configure(args, parts, label, note):
@@ -25,7 +25,7 @@ def configure(args, parts, label, note):
         if parts.mode not in (("mtp", "dflash2") if q4 else ("dflash2",)):
             required = "MTP or DFlash2" if q4 else "DFlash2"
             raise ValueError(f"Strict VRAM {profile} requires {required}.")
-        limit = qwen_limit(parts, NATIVE86 if args.memory_plan else label)
+        limit = qwen_limit(parts, NATIVE87 if args.memory_plan else label)
         if not 8192 <= args.ctx_size <= limit:
             allowed = f"8192..{limit}" if limit > 8192 else "8192 only (131072 is for Q4)"
             source = getattr(args, "ctx_source", "unknown")
@@ -33,20 +33,20 @@ def configure(args, parts, label, note):
                              f"source={source} requires {allowed}. Set Studio context length to "
                              f"{limit} (--ctx-size {limit}).")
         if parts.mode == "dflash2" and not args.memory_plan and label not in CAPACITY:
-            raise ValueError("Strict Qwen4 DFlash2 requires G71, G72, G73, G79, G80, G81, G82, G83, G84, G85 or G86. Older strict profiles only support Q4 MTP.")
+            raise ValueError("Strict Qwen4 DFlash2 requires G71, G72, G73, G79, G80, G81, G82, G83, G84, G85, G86 or G87. Older strict profiles only support Q4 MTP.")
         if label not in COUNTED and not args.memory_plan:
-            raise ValueError("Strict Qwen4 pre-upload checks require the matching G69/G70/G71/G72/G73/G79/G80/G81/G82/G83/G84/G85/G86 engine.")
+            raise ValueError("Strict Qwen4 pre-upload checks require the matching G69/G70/G71/G72/G73/G79/G80/G81/G82/G83/G84/G85/G86/G87 engine.")
     if strict and nano and mode != "resident":
         raise ValueError("Strict VRAM requires --expert-mode resident.")
     if mode != "auto" and not nano:
         raise ValueError("--expert-mode resident/stream applies only to Nano in this adapter.")
     if not args.memory_plan and not args.memory_check:
         if nano and label not in NATIVES and native_hash() and args.expert_mode is None:
-            raise ValueError("G68/G69/G70/G71/G72/G73/G79/G80/G81/G82/G83/G84/G85/G86 engine changed. Restore it or explicitly request --expert-mode auto with stock.")
+            raise ValueError("G68/G69/G70/G71/G72/G73/G79/G80/G81/G82/G83/G84/G85/G86/G87 engine changed. Restore it or explicitly request --expert-mode auto with stock.")
         if strict and label not in NATIVES:
-            raise ValueError("Strict VRAM requires the matching G68/G69/G70/G71/G72/G73/G79/G80/G81/G82/G83/G84/G85/G86 engine. No fallback to a stock allocator.")
+            raise ValueError("Strict VRAM requires the matching G68/G69/G70/G71/G72/G73/G79/G80/G81/G82/G83/G84/G85/G86/G87 engine. No fallback to a stock allocator.")
         if mode != "auto" and not pinned:
-            raise ValueError("This Gufo build has no verified expert mode switch. Use the complete G67, G68 or G69/G70/G71/G72/G73/G79/G80/G81/G82/G83/G84/G85/G86 engine.")
+            raise ValueError("This Gufo build has no verified expert mode switch. Use the complete G67, G68 or G69/G70/G71/G72/G73/G79/G80/G81/G82/G83/G84/G85/G86/G87 engine.")
     args.strict_vram = strict
     if strict:
         if args.cache_ram_mib is not None and args.cache_ram_mib > 2048:
@@ -54,7 +54,7 @@ def configure(args, parts, label, note):
         if args.cache_reserve_mib is not None and args.cache_reserve_mib < 8192:
             raise ValueError("Strict VRAM requires --cache-reserve-mib >= 8192.")
     qwen = parts.profile.name in ("gufo-qwen4-q4", "gufo-qwen4-q8")
-    if qwen and (label in (NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86) or (args.memory_plan and has_index82() and native_hash())):
+    if qwen and (label in (NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, NATIVE87) or (args.memory_plan and has_index82() and native_hash())):
         # G82R1: every long Qwen prefill can refill the shared, registered
         # backing pool. A short chat can precede a large request in one process.
         # Apply after strict validation. Never change context or the live slot.

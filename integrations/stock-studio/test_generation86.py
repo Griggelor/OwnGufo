@@ -81,7 +81,7 @@ class Evidence(unittest.TestCase):
         from test_baseline79 import HistoricalComparison as H, series
         H.setUpClass()
         ref, now = (series(g, H.cases, H.short) for g in (85, 86))
-        pin = dict(generation=86, exe_sha256="e"*64, native=True, hip_sha256=compare79.RUNTIME)
+        pin = dict(generation=86, exe_sha256=compare79.ENGINE86, native=True, hip_sha256=compare79.RUNTIME)
         out = compare79.compare(ref, now, pin)
         for key in ("image", "text"):
             self.assertEqual(out[key]["status"], "paired")
@@ -100,9 +100,10 @@ class Control(unittest.TestCase):
     launch = test_g66.Launch.launch
 
     def test_isolation(self):
-        for label, field, control, expected in ((probe70.config.NATIVE86, "1", "original", "1"),
-                                                (probe70.config.NATIVE86, "0", "original", None),
-                                                (probe70.config.NATIVE86, "1", "1", None),
+        for label, field, control, expected in ((probe70.config.NATIVE87, "1", "original", "1"),
+                                                (probe70.config.NATIVE87, "0", "original", None),
+                                                (probe70.config.NATIVE87, "1", "1", None),
+                                                (probe70.config.NATIVE86, "1", "original", "1"),
                                                 (probe70.config.NATIVE85, "1", "original", None)):
             with patch.object(bridge, "require67"):
                 self.launch(label, env=dict(OWNGUFO_FIELD_TEST=field, OWNGUFO_ARGMAX86="1",
@@ -113,7 +114,7 @@ class Control(unittest.TestCase):
         for option, value in (("OWNGUFO_Q8_CONTROL80","original"), ("OWNGUFO_FILTER_CONTROL80","single"),
                               ("OWNGUFO_HOST_CONTROL81", "original")):
             with patch.object(bridge, "require67"), self.assertRaises(ValueError):
-                self.launch(probe70.config.NATIVE86, env={"OWNGUFO_FIELD_TEST":"1",
+                self.launch(probe70.config.NATIVE87, env={"OWNGUFO_FIELD_TEST":"1",
                             "OWNGUFO_CONTROL86":"original", option:value})
         with patch.object(probe70,"child") as proc:
             for opts in ({}, {"studio_sample":True, "context":131072}, {"studio_sample":True, "plus":True}):
@@ -141,14 +142,26 @@ class Control(unittest.TestCase):
             return r
         tick = iter(range(1000, 1100))
         with patch.object(p,"ADAPTER",self.root), patch.object(p, "run",side_effect=simulated), \
-                patch.object(p.config,"engine_home",return_value=self.root), patch.object(p.config,"identity",return_value=(p.config.NATIVE86,"a"*64)), \
+                patch.object(p.config,"engine_home",return_value=self.root), patch.object(p.config,"identity",return_value=(p.config.NATIVE87,"a"*64)), \
                 patch.object(p.pairs72,"power",return_value="balanced"), \
                 patch.object(p.time, "time_ns",side_effect=lambda: next(tick)*10**6):
             self.assertEqual(p.verify_trial86(self.base[1], "a"*64), 0)
-        path, = self.root.glob("Nano-G86-Verifikation-*.json")
+        path, = self.root.glob("Nano-G87-Verifikation-*.json")
         seq = json.loads(path.read_text())
         self.assertEqual(seq["comparison"]["order"], ["original","reuse","reuse","original"])
         self.assertEqual(seq["comparison"]["saved_pct"], [dict(decode_ms=10, verify_us=-100)]*2)
+        custom = deepcopy(seq["runs"])
+        for run in custom:
+            run["run_info"].update(scheme="custom-"+"a"*24, scheme_end="custom-"+"a"*24)
+        self.assertEqual(p.compare_winners86(custom,seq)["order"], seq["comparison"]["order"])
+        custom[1]["run_info"].update(scheme="custom-"+"b"*24, scheme_end="custom-"+"b"*24)
+        with self.assertRaises(p.Stop):
+            p.compare_winners86(custom,seq)
+        for other in ("custom-invalid", "unknown"):
+            for run in custom:
+                run["run_info"].update(scheme=other, scheme_end=other)
+            with self.assertRaises(p.Stop):
+                p.compare_winners86(custom,seq)
         for bad in (lambda r:r["run_info"].update(engine="c"*64),
                     lambda r:r["native86"]["total"].update(reuse=0),
                     lambda r:r.update(argmax_original=True),

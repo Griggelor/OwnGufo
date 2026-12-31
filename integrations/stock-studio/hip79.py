@@ -20,7 +20,7 @@ PIN = "Adapter/runtime/hip71.sha256"
 ENGINE = "gufo/gufo.exe"
 ORDER = "ABBA"
 VERSIONS = {"A": "10.1", "B": "10.2"}
-REPORT = re.compile(r"Nano-G86-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
+REPORT = re.compile(r"Nano-G87-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
 # Startup (390 s), one response (120 s), idle (65 s), shutdown and reporting.
 SECONDS = 630
 
@@ -95,13 +95,13 @@ def _manifest(root, *, include_info=False):
     _require(not path.is_symlink() and path.stat().st_size <= 16 << 20, "manifest")
     info = json.loads(path.read_bytes(), object_pairs_hook=_unique)
     files = info["sha256"]
-    _require(info["adapter"] == "G86" and type(info["native_generation"]) is int
-             and info["native_generation"] == 86 and isinstance(files, dict),
+    _require(info["adapter"] == "G87" and type(info["native_generation"]) is int
+             and info["native_generation"] == 87 and isinstance(files, dict),
              "generation")
     _require(files[ENGINE] == info["engine_exe_sha256"] and files[DEFAULT] == info["hip_runtime_sha256"]
              and files[REFERENCE] == info["hip_reference_sha256"] and files[DEFAULT] != files[REFERENCE],
              "binding")
-    _require({PIN, "Adapter/runtime/native86.index", "Adapter/runtime/native68.sha256",
+    _require({PIN, "Adapter/runtime/native87.index", "Adapter/runtime/native68.sha256",
               "Adapter/runtime/adapter_config.py", "Adapter/runtime/probe70.py", "Adapter/runtime/python.exe",
               "Adapter/llama-server.exe", "Adapter/runtime/hip79.py"} <= files.keys(), "incomplete_package")
     seen = set()
@@ -120,7 +120,7 @@ def _manifest(root, *, include_info=False):
         identity = config.identity(config.engine_home(root / "Adapter"))
     except (OSError, ValueError):
         raise Invalid("engine_identity") from None
-    _require(identity == (config.NATIVE86, files[ENGINE]), "engine_identity")
+    _require(identity == (config.NATIVE87, files[ENGINE]), "engine_identity")
     # Staging uses the metadata and file bindings from one validated read.
     return info if include_info else files
 
@@ -233,7 +233,7 @@ def _extract(data, engine, expected, variant, model_stat):
     import probe70
 
     _require(data["verdict"] == "pass" and data["reasons"] == [] and type(data["generation"]) is int
-             and data["generation"] == 86 and data.get("adapter_revision") == config.ADAPTER_REVISION
+             and data["generation"] == 87 and data.get("adapter_revision") == config.ADAPTER_REVISION
              and data["plus"] is False and data["chats"] == 1 and len(data["requests"]) == 1
              and data["capacity_check"] is True and data["hip_runtime_verified"] is True
              and data["idle_ms"] >= 60000 and not data.get("wide_attempts", {}).get("failed"), "short_probe")
@@ -248,7 +248,7 @@ def _extract(data, engine, expected, variant, model_stat):
     _require(data.get("loaded_hip_sha256") == expected, "loaded_module")
     _require(info["engine"] == engine and info["unchanged"] is True and info["model_stat"] == model_stat
              and re.fullmatch("[a-f0-9]{24}", info["id"]), "identity")
-    _require(info["scheme"] == info["scheme_end"] and info["scheme"] in (*pairs72.SCHEMES.values(), "unknown"),
+    _require(info["scheme"] == info["scheme_end"] and pairs72.valid_scheme(info["scheme"]),
              "power")
     _require(data["requested_context"] == data["context"] == load["context_tokens"] == 8192
              and data["temperature"] == data["reasoning_budget_tokens"] == 0
@@ -304,10 +304,10 @@ def series(root, model, model_stat):
     import driver79
     from smoke71 import Stop
 
-    path = root / "Adapter" / (time.strftime("Nano-G86-ROCm-%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json")
+    path = root / "Adapter" / (time.strftime("Nano-G87-ROCm-%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json")
     path.touch(exist_ok=False)
     runs = []
-    summary = dict(verdict="incomplete", generation=86, adapter_revision=config.ADAPTER_REVISION,
+    summary = dict(verdict="incomplete", generation=87, adapter_revision=config.ADAPTER_REVISION,
                    order=ORDER, hip=VERSIONS, runs=runs, stage="manifest",
                    clocks_verified=False)
     pairs72.replace_report(path, summary)
@@ -320,16 +320,24 @@ def series(root, model, model_stat):
             print(f"Nano ROCm {i}/4: HIP {VERSIONS[variant]}", flush=True)
             summary.update(stage="copy", attempt=i)
             pairs72.replace_report(path, summary)
-            with tempfile.TemporaryDirectory(prefix="G86-") as temp:
+            with tempfile.TemporaryDirectory(prefix="G87-") as temp:
                 folder = Path(temp)
                 expected = _copy(root, folder, files, variant)
                 summary.update(stage="short_probe")
                 pairs72.replace_report(path, summary)
                 _require(_model_stat(model) == model_stat, "model_changed")
                 _require(driver79.version() == driver, "driver_changed")
+                outer_scheme = pairs72.power()
                 data = _short(folder, model)
                 _require(driver79.version() == driver, "driver_changed")
                 run = _extract(data, files[ENGINE], expected, variant, model_stat)
+                if run["power"].startswith("custom-"):
+                    # Each isolated child has a different opaque label. It has
+                    # already checked its own endpoints. Compare the parent's
+                    # endpoints across launches, never labels between processes.
+                    _require(outer_scheme.startswith("custom-") and outer_scheme == pairs72.power(),
+                             "conditions_changed")
+                    run["power"] = outer_scheme
             if runs:
                 _require(all(run["id"] != old["id"] for old in runs)
                          and run["start_ms"] >= runs[-1]["end_ms"], "duplicate_or_overlap")

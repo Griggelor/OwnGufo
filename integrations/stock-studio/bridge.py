@@ -26,7 +26,7 @@ from adapter_config import (EFFORTS, engine_home, identity, memory_options,
                             request_settings, safe_build, queue_policy, verify_version, FIXED_LABEL, EngineMismatch)
 from memory_watch import monitor
 from policy67 import configure
-from adapter_config import ADAPTER_REVISION, PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, NATIVE80, NATIVE81, NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, CAPACITY
+from adapter_config import ADAPTER_REVISION, PINNED, NATIVES, COUNTED, NATIVE70, NATIVE79, NATIVE80, NATIVE81, NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, NATIVE87, CAPACITY
 from budget67 import plan67, require67
 from win_guard import child, child_cpu_seconds, device_lines, owns_listener
 
@@ -55,11 +55,13 @@ HELP = f"""Gufo Studio adapter {ADAPTER_REVISION} for Nano, Flash-Next and Qwen4
 --reasoning-effort LEVEL     none, minimal, low, medium, high, xhigh or max
 --reasoning-budget N         default thinking token budget, -1 unlimited
 --gufo-native-loading        explicitly delegate llama.cpp loading policies to Gufo
---nano-trace                 log Nano draft counters in G86 Studio for offline diagnosis
+--nano-trace                 log Nano draft counters in G87 Studio for offline diagnosis
+--nano-trial87 MODE          Nano StrictVRAM MTP only. profile, dense, head, mtp, lookup or combined
+                             mtp, lookup and combined can change seeded output
 --nano-queues auto|inherit|3  default engine policy, 3 only for stock 0.45 Nano MTP diagnosis
 --memory-plan                validate local components and print estimates without starting Gufo
 --cache-ram-mib N            checkpoint cap in MiB, 0 disables RAM checkpoints
-                             pinned G86 Qwen4 always disables optional checkpoints
+                             pinned G87 Qwen4 always disables optional checkpoints
 --cache-reserve-mib N        host reserve in MiB, pair with explicit cap
 --cache-ram N                Studio MiB alias, auto uses profile default, 0 disables checkpoints
 --expert-mode MODE           auto, resident or stream for supported Nano engines
@@ -74,7 +76,7 @@ VERSION = f"version: Gufo Studio {ADAPTER_REVISION}, MTP, DFlash2 and vision"
 
 
 def note(message):
-    sys.stderr.write("G86 " + message + "\n")
+    sys.stderr.write("G87 " + message + "\n")
     sys.stderr.flush()
 
 
@@ -792,7 +794,7 @@ def native_count85(server, original, client):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GufoStudioG86"
+    server_version = "GufoStudioG87"
     protocol_version = "HTTP/1.1"
     pair = None
     probed = False
@@ -1174,7 +1176,7 @@ def check_loaded_hip(proc, home, *, field):
         time.sleep(.05)
     note(f"event=hip_module status={module['status']} sha256={module['sha256']}")
     if module["status"] in ("mismatch", "multiple"):
-        raise EngineMismatch("Unexpected HIP runtime loaded. Restore the complete G86 package.")
+        raise EngineMismatch("Unexpected HIP runtime loaded. Restore the complete G87 package.")
     if field and (module["status"] != "verified" or not module["match"]):
         raise EngineMismatch("Unable to confirm the loaded HIP runtime before the field test.")
 
@@ -1201,7 +1203,7 @@ def run_studio(args, key, build, env, home):
                             if not watch.admits():
                                 raise guard_error82(watch, "Windows memory guard stopped this engine.")
                             cpu_report(proc, "load", load_start)
-                            if args.engine_label in (NATIVE79, NATIVE80, NATIVE81, NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86) and os.name == "nt":
+                            if args.engine_label in (NATIVE79, NATIVE80, NATIVE81, NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, NATIVE87) and os.name == "nt":
                                 check_loaded_hip(proc, home, field=os.environ.get("OWNGUFO_FIELD_TEST") == "1")
                             watch.phase("ready")
                             server.live.set()
@@ -1274,10 +1276,20 @@ def main(argv, home, direct=False):
         note("event=memory_guard ram_floor_mib=8192 commit_floor_mib=8192 shared_stop_mib=4096")
     args.prepared_ids = label == "OwnGufo-G64"
     extra = configure(args, parts, label, note)
-    if args.nano_trace and (label not in (NATIVE81, NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86) or parts.profile.name != "gufo-nano" or
+    trial87 = args.nano_trial87
+    field87 = os.environ.get("OWNGUFO_FIELD_TEST") == "1"
+    if field87 and os.environ.get("OWNGUFO_TRIAL87"):
+        if trial87 or any(os.environ.get(k) for k in ("OWNGUFO_CONTROL86", "OWNGUFO_FILTER_CONTROL80",
+                                                       "OWNGUFO_HOST_CONTROL81", "OWNGUFO_Q8_CONTROL80")):
+            raise ValueError("Isolate the G87 Nano trial")
+        trial87 = os.environ["OWNGUFO_TRIAL87"]
+    if trial87 and (label != NATIVE87 or parts.profile.name != "gufo-nano" or parts.mode != "mtp"
+                    or not args.strict_vram or args.direct or args.memory_check or args.memory_plan):
+        raise ValueError("--nano-trial87 requires G87 Studio Nano MTP with StrictVRAM")
+    if args.nano_trace and (label not in (NATIVE81, NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, NATIVE87) or parts.profile.name != "gufo-nano" or
                             parts.mode != "mtp" or not args.strict_vram):
-        raise ValueError("--nano-trace requires G86 Studio Nano MTP with StrictVRAM")
-    if label in (NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86) and args.strict_vram and parts.profile.name == "gufo-nano":
+        raise ValueError("--nano-trace requires G87 Studio Nano MTP with StrictVRAM")
+    if label in (NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, NATIVE87) and args.strict_vram and parts.profile.name == "gufo-nano":
         # A blocked preflight must still print the effective plan for Studio
         # and --memory-check. Keep the historical event order elsewhere.
         try:
@@ -1300,17 +1312,17 @@ def main(argv, home, direct=False):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("LLAMA_", "GUFO_", "OWNGUFO_"))}
     if args.strict_vram:
         env["OWNGUFO_STRICT_VRAM"] = "1"
-        if label in (NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86) and parts.profile.name == "gufo-nano":
+        if label in (NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, NATIVE87) and parts.profile.name == "gufo-nano":
             env["OWNGUFO_NANO_CACHE82"] = str(args.cache_ram_mib)
         if args.nano_trace:
             env["OWNGUFO_TRACE73"] = "1"
             note("event=nano_trace81 scope=log counters=1")
-        elif label in (NATIVE80, NATIVE81, NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86) and not args.direct and os.environ.get("OWNGUFO_FIELD_TEST") == "1":
+        elif label in (NATIVE80, NATIVE81, NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, NATIVE87) and not args.direct and os.environ.get("OWNGUFO_FIELD_TEST") == "1":
             env["OWNGUFO_TRACE73"] = "1"
             # The field launcher sanitizes the environment. The normal
             # Studio path never inherits a reference mode from the shell.
-            host_base = label in (NATIVE81, NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86) and os.environ.get("OWNGUFO_HOST_CONTROL81") == "original"
-            if label == NATIVE86 and parts.profile.name == "gufo-nano" and os.environ.get("OWNGUFO_CONTROL86") == "original":
+            host_base = label in (NATIVE81, NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, NATIVE87) and os.environ.get("OWNGUFO_HOST_CONTROL81") == "original"
+            if label in (NATIVE86, NATIVE87) and parts.profile.name == "gufo-nano" and os.environ.get("OWNGUFO_CONTROL86") == "original":
                 if host_base or os.environ.get("OWNGUFO_FILTER_CONTROL80") == "single" or os.environ.get("OWNGUFO_Q8_CONTROL80") == "original":
                     raise ValueError("Isolate the Nano verification trial")
                 env["OWNGUFO_ARGMAX86"] = "1"
@@ -1323,9 +1335,13 @@ def main(argv, home, direct=False):
                 env["OWNGUFO_PREFILL80"] = "0"
             elif os.environ.get("OWNGUFO_Q8_CONTROL80") == "original":
                 env["OWNGUFO_Q8_BASE80"] = "1"
+    if label == NATIVE87 and (trial87 or args.nano_trace):
+        import profile87
+        env.update(profile87.flags(trial87 or "profile", profile=field87 or args.nano_trace or trial87 == "profile"))
+        note(f"event=trial87 mode={trial87 or 'profile'} profile={int('OWNGUFO_PROFILE87' in env)}")
     note(queue_policy(label, parts.profile.name, parts.mode, args.nano_queues, env))
     if label == "Gufo-v0.45.0" and parts.profile.name == "gufo-nano" and args.nano_queues == "auto":
-        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G86 engine or 0.44.0.")
+        note("Stock 0.45.0 has a known Nano MTP queue collision. Use the fixed G66 or G87 engine or 0.44.0.")
     def build(port):
         cmd = command(exe, parts, port, args.alias, args.ctx_size)
         if label in ("Gufo-v0.45.0", FIXED_LABEL, *PINNED):

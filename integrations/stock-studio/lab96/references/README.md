@@ -1,0 +1,25 @@
+# G87 · Nano auf gfx1151
+
+Stand 31.12.2026. Ergänzungen zu [Labor 95](../../lab95/references/README.md). Die Quellprüfung erklärt mögliche Pfade. Ihre Häufigkeit auf Windows bleibt zu messen.
+
+## Warum MTP arbeiten kann, ohne einen Vorschlag zu liefern
+
+[Gufo 0.46.0](https://github.com/gufo-org/gufo/commit/bfb658d4fc406042e2bac270613df935a41678f9) ist als Tag abrufbar. Beim Vergleich des Tags mit [b387f12d](https://github.com/gufo-org/gufo/commit/b387f12d00ceb542526f845b05637919d6102f38) sind die Git-Blobs von `nemochonk_runner.cpp` und `nemochonk_speculative.cpp` identisch. Beide unterscheiden sich vom [G86-Ausgangsstand](https://github.com/gufo-org/gufo/commit/4da5cd873eee8af0baa9ff267770fa9ea1119518). Der Abschnitt mit Kosten je Zusatzzeile, Annahmeschätzung und `Worth` blieb über alle drei Upstream-Stände gleich. Eigene Patches und die tatsächlich geladene Lemonade-Binärdatei sind davon getrennt zu prüfen.
+
+1. Der [Runner](https://github.com/gufo-org/gufo/blob/v0.46.0/src/models/nemochonk_nano/nemochonk_runner.cpp#L1044-L1107) kann direkt ein Token verarbeiten oder nach dem Anker ohne Restbudget fortfahren. [Finish](https://github.com/gufo-org/gufo/blob/v0.46.0/src/models/nemochonk_nano/nemochonk_runner.cpp#L1187-L1189) zählt nur Runden mit positivem Entwurfsumfang.
+2. Im [Samplingpfad](https://github.com/gufo-org/gufo/blob/v0.46.0/src/models/nemochonk_nano/nemochonk_speculative.cpp#L830-L901) entscheidet zunächst `Next` über den MTP-Aufruf. Erst nach `MtpDraftLanes` prüft der Code die Kandidaten und den erwarteten Nutzen. Die [Annahmeschätzung](https://github.com/gufo-org/gufo/blob/v0.46.0/src/models/nemochonk_nano/nemochonk_speculative.cpp#L730-L765) verwendet die beiden größten Wahrscheinlichkeiten vor der Filterung. Sie ist keine gemessene Annahmerate.
+3. Bei einer Sitzung und freiem Platz verlangt [Worth](https://github.com/gufo-org/gufo/blob/v0.46.0/src/models/nemochonk_nano/nemochonk_coupled.cpp#L765-L873) für die erste Zeile `8 × p > 2,4`, also mehr als 30 Prozent geschätzte Annahme. Später zählt zusätzlich die Wahrscheinlichkeit, diese Tiefe zu erreichen. Eine gültige erste Zeile kann deshalb vor der Zufallsziehung entfallen. Ungültige Zeilen, fehlendes Budget und diesen Kostenentscheid getrennt erfassen. Bereits gezogene Vorschläge müssen geprüft werden.
+
+Die 104 rechnerisch übrigen Tokens der letzten [G86-Antwort](../../G86.md) lassen sich keinem dieser Fälle einzeln zuordnen. Für einen Versuch die zusätzliche Verifikationszeit je Zeile gegen den tatsächlichen Zeitwert eines ausgegebenen Tokens prüfen. Bereits angefallene MTP-Zeit gehört in die Gesamtbilanz und in die Entscheidung vor dem nächsten Start.
+
+## Zielkopf und Wörterbuch
+
+- [Gufo 0.46](https://github.com/gufo-org/gufo/blob/v0.46.0/src/models/nemochonk_nano/nemochonk_engine.cpp#L1826-L1873) übergibt die Zeilenzahl beim vollständigen Kopf an GemvQ8. [llama.cpp #33448](https://github.com/ggml-org/llama.cpp/commit/fda623ac3b302a1b92824e5abaf1974954935e7c) wechselt bei Q8_0 erst oberhalb von fünf Spalten auf MMQ und gilt für Vega20 mit Qwen3.8. Für Nano auf gfx1151 die Formen 1 bis 8 getrennt messen. Die G86-Verifikationszeit einschließlich Warten verrät den Anteil des Kopfes nicht.
+- **Korrektur zu Labor 95.** [Crucible #698](https://github.com/jaedync/crucible-strix-halo/commit/8ddb28ac3c1686445d2f6f3401d055be52beee57) nahm #672 wegen fehlender Quellenzuordnung zurück. Der Benchmark ist historisch. Die Rücknahme belegt keinen Rechenfehler.
+- [Basalt 8d458785](https://github.com/jesdga95/basalt/commit/8d458785a41d4885dc9d551e918e38157c757a3f) trennt einen allein laufenden Slot mit 16 verfügbaren Zeilen von gemeinsam laufenden Slots mit vier. [e4a12b7c](https://github.com/jesdga95/basalt/commit/e4a12b7cc935bf2ac3f31b0777b4bd0e417d7e45) weitet die Kopiersuche im Tensorbetrieb gezielt für freies Greedy aus. Für OwnGufo sind reale Belegung und Restplatz zu prüfen. Gufo setzt in `Found` je Kopierschritt pauschal 0,88 an. Kurze und lange Treffer nach gleicher Präfixlänge und tatsächlicher Zeit pro Ausgabetoken gegen MTP vergleichen, bevor die Kopierlänge geändert wird.
+
+## Wieso G87 keine zusätzliche 2-Bit-Grenze einschaltet
+
+[Basalt #4079](https://github.com/jesdga95/basalt/pull/4079) misst bei einer Vierergruppe auf dem dortigen System 491 gegenüber 178 Mikrosekunden. Der Beitrag beschreibt zugleich ein synthetisches Gegenbeispiel für frühere Grenzwerte sowie schlechtere Laufzeit bei flachen Verteilungen. Die Reserve ist empirisch. Eine Prüfung einer begrenzten Zahl von Antworten deckt die Präsenzstrafe in Nano und alle möglichen Restmassen nicht ab. Deshalb isoliert G87 zuerst die vollständige Ausgabeprojektion und nutzt die beweisbare Min-p-Grenze erst nach dem vollständigen Kopf. Der vorhandene Gufo-Screeningpfad für andere geeignete Sampler bleibt unverändert.
+
+Der [Release 0.46.0](https://github.com/gufo-org/gufo/releases/tag/v0.46.0) ist die externe Vergleichsversion. Eigene Änderungen bleiben auf dem geprüften 4da5cd87-Baum. Ein Versionssprung würde die Zuordnung von Änderungen bei demselben Test erschweren.

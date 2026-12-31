@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/studio-host.yml'
       - 'integrations/stock-studio/lab90/**'
+      - 'integrations/stock-studio/native87/**'
+      - 'integrations/stock-studio/lab96/**'
+      - '!integrations/stock-studio/lab96/**/*.md'
       - 'integrations/stock-studio/native86/**'
       - 'integrations/stock-studio/lab95/**'
       - '!integrations/stock-studio/lab95/**/*.md'
@@ -130,6 +133,25 @@ jobs:
           python3 -IB "$studio/lab95/head/run.py" base
           python3 -IB "$studio/lab95/verify/run.py" base --rust --timing
           python3 -IB "$studio/lab95/lookup/run.py" base --sanitize
+      - name: Verify G87 single-row sampling, head, planner and device boundaries
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          studio=integrations/stock-studio
+          for patch in lookup mtp verify; do
+            python3 -IB "$studio/native86/$patch.py" base
+          done
+          cp -a base trial87
+          for patch in lookup head verify; do
+            python3 -IB "$studio/native87/$patch.py" trial87
+          done
+          python3 -IB "$studio/lab96/head/run.py" base
+          python3 -IB "$studio/lab96/head/device.py" base --emit-hip before.hip
+          python3 -IB "$studio/lab96/head/device.py" trial87 --emit-hip after.hip
+          cmp before.hip after.hip
+          python3 -IB "$studio/lab96/lookup/run.py" base --integrated trial87 --sanitize
+          python3 -IB "$studio/lab96/verify/run.py" trial87
+          python3 -IB "$studio/lab96/verify/sample.py" base trial87 --rust
       - name: Reject mislabeled field series and recheck verification bounds
         run: |
           python3 -IB integrations/stock-studio/lab84/check_screen.py

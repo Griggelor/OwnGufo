@@ -1,4 +1,4 @@
-"""Local comparison of consecutive Nano G86 probes (G80 and G81 archives separately). Never starts a process."""
+"""Local comparison of consecutive Nano G87 probes (G80 and G81 archives separately). Never starts a process."""
 import ctypes as c
 import hashlib
 import json
@@ -12,7 +12,7 @@ import time
 
 import compare71 as fixture
 
-PATTERN = re.compile(r"Nano-G86-(6001|131k)-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
+PATTERN = re.compile(r"Nano-G87-(6001|131k)-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.json")
 
 ADAPTER = Path(__file__).resolve().parents[1]
 CAPS = (8192, 131072)
@@ -22,25 +22,63 @@ SCHEMES = {"381b4222-f694-41f0-9685-ff5bb260df2e": "balanced",
            "e9a42b02-d5df-448d-aa00-03f14749eb61": "ultimate"}
 
 
+# OEM and copied plans have private GUIDs. Use an unrelated random label for
+# equality within one controller process, never a persistent fingerprint.
+_custom_labels = {}
+
+
+def known_scheme(value):
+    return isinstance(value, str) and (
+        value in SCHEMES.values() or re.fullmatch("custom-[0-9a-f]{24}", value) is not None)
+
+
+def valid_scheme(value):
+    return value == "unknown" or known_scheme(value)
+
+
+class _Unavailable(str):
+    """Keep the original string API and attach a bounded diagnostic for Journal."""
+    def __new__(cls, status):
+        value = super().__new__(cls, "unknown")
+        value.status = status
+        return value
+
+
 def power():
-    """Only save standard names. No custom plan names, GUIDs or device IDs."""
-    if os.name == "nt":
+    """PowerGetActiveScheme returns a LocalFree-owned GUID in Windows byte order."""
+    if os.name != "nt":
+        return _Unavailable("unsupported")
+    try:
+        from uuid import UUID
+        get = c.WinDLL("powrprof").PowerGetActiveScheme
+        get.argtypes = [c.c_void_p, c.POINTER(c.c_void_p)]
+        get.restype = c.c_uint32
+        free = c.WinDLL("kernel32").LocalFree
+        free.argtypes, free.restype = [c.c_void_p], c.c_void_p
+        ptr = c.c_void_p()
+        if get(None, c.byref(ptr)) != 0 or not ptr.value:
+            return _Unavailable("query_failed")
         try:
-            from uuid import UUID
-            get = c.WinDLL("powrprof").PowerGetActiveScheme
-            get.argtypes = [c.c_void_p, c.POINTER(c.c_void_p)]
-            get.restype = c.c_uint32
-            free = c.WinDLL("kernel32").LocalFree
-            free.argtypes, free.restype = [c.c_void_p], c.c_void_p
-            ptr = c.c_void_p()
-            if get(None, c.byref(ptr)) == 0 and ptr.value:
-                try:
-                    return SCHEMES.get(str(UUID(bytes_le=c.string_at(ptr, 16))), "unknown")
-                finally:
-                    free(ptr)
-        except (OSError, AttributeError):
-            pass
-    return "unknown"
+            guid = UUID(bytes_le=c.string_at(ptr, 16))
+        finally:
+            free(ptr)
+        if not guid.int:
+            return _Unavailable("query_failed")
+        standard = SCHEMES.get(str(guid))
+        if standard:
+            return standard
+        key = (os.getpid(), guid)
+        if key not in _custom_labels:
+            _custom_labels.setdefault(key, "custom-" + secrets.token_hex(12))
+        return _custom_labels[key]
+    except (OSError, AttributeError):
+        return _Unavailable("unavailable")
+
+
+def _status(value):
+    if value == "unknown":
+        return getattr(value, "status", "unavailable")
+    return "standard" if value in SCHEMES.values() else "custom"
 
 
 def model_stat(parts):
@@ -74,11 +112,13 @@ class Journal:
         self.path, self.context, self.parts = path, context, parts
         self.info = dict(id=secrets.token_hex(12), started_ms=time.time_ns()//1000000,
                          engine=engine, model_stat=model_stat(parts), scheme=power())
+        self.info["scheme_status"] = _status(self.info["scheme"])
+        self.info["scheme"] = str(self.info["scheme"])
         path.touch(exist_ok=False)
         self.stage("load")
 
     def stage(self, stage):
-        replace_report(self.path, dict(verdict="incomplete", generation=86, reasons=["interrupted_or_running"],
+        replace_report(self.path, dict(verdict="incomplete", generation=87, reasons=["interrupted_or_running"],
                                        requested_context=self.context, run_info=self.info, last_stage=stage))
 
     def finish(self, report, *, series_scheme=None):
@@ -87,6 +127,8 @@ class Journal:
         except OSError:
             same = False
         self.info.update(ended_ms=time.time_ns()//1000000, scheme_end=power(), unchanged=same)
+        self.info["scheme_end_status"] = _status(self.info["scheme_end"])
+        self.info["scheme_end"] = str(self.info["scheme_end"])
         changed = set()
         if not same:
             changed.add("model_changed")
@@ -163,9 +205,9 @@ def matching_mode(report, generation, fast=1):
     if (type(generation) is not int or type(report.get("generation")) is not int
             or report["generation"] != generation):
         return False
-    if generation not in (80, 81, 82, 83, 84, 85, 86) or type(fast) is not int or fast not in (0, 1):
+    if generation not in (80, 81, 82, 83, 84, 85, 86, 87) or type(fast) is not int or fast not in (0, 1):
         return False
-    if (generation in (82, 83, 84, 85, 86) or "adapter_revision" in report) and (
+    if (generation in (82, 83, 84, 85, 86, 87) or "adapter_revision" in report) and (
             not isinstance(report.get("adapter_revision"), str) or
             not re.fullmatch(rf"G{generation}(?:R[0-9]+)?", report["adapter_revision"])):
         return False
@@ -188,20 +230,20 @@ def matching_mode(report, generation, fast=1):
     return True
 
 
-def normalized(data, context, *, generation=86):
+def normalized(data, context, *, generation=87):
     """Read only fields needed for comparison, never copy an input object to output."""
     require(data["verdict"] == "pass" and data["reasons"] == [] and matching_mode(data, generation)
             and data["plus"] is False and data["chats"] == 1 and len(data["requests"]) == 1
             and data["capacity_check"] is True and data["hip_runtime_verified"] is True
             and data["idle_ms"] >= 60000 and data["mtp_sources"]
             and set(data["mtp_sources"]) <= {"top", "lanes"}, "run")
-    if generation in (82, 83, 84, 85, 86):
+    if generation in (82, 83, 84, 85, 86, 87):
         import cache73
         require(cache73.budget_key82(data) == (0, 8192, 0, 0), "cache_budget")
     info, task, row, load = data["run_info"], data["comparison"], data["requests"][0], data["load"]
     require(all(re.fullmatch(r"[a-f0-9]{64}", info[k]) for k in ("engine", "model_stat"))
             and re.fullmatch(r"[a-f0-9]{24}", info["id"]) and info["unchanged"] is True, "identity")
-    require(info["scheme"] == info["scheme_end"] and info["scheme"] in (*SCHEMES.values(), "unknown"), "power")
+    require(info["scheme"] == info["scheme_end"] and valid_scheme(info["scheme"]), "power")
     start = number(info["started_ms"], 1, 10**14, integer=True)
     end = number(info["ended_ms"], start+60000, 10**14, integer=True)
     require(data["requested_context"] == data["context"] == load["context_tokens"] == context
@@ -253,9 +295,9 @@ def read(path):
     return json.loads(raw, object_pairs_hook=no_duplicates, parse_constant=lambda _: require(False, "number"))
 
 
-def analyze(folder, *, generation=86):
-    require(type(generation) is int and generation in (80, 81, 82, 83, 84, 85, 86), "generation")
-    pattern = re.compile(PATTERN.pattern.replace("G86-", f"G{generation}-"))
+def analyze(folder, *, generation=87):
+    require(type(generation) is int and generation in (80, 81, 82, 83, 84, 85, 86, 87), "generation")
+    pattern = re.compile(PATTERN.pattern.replace("G87-", f"G{generation}-"))
     # Newest uninterrupted 8k -> 131k series only. No searching past a rejected run.
     paths = sorted((p for p in folder.iterdir() if pattern.fullmatch(p.name)), reverse=True,
                    key=lambda p: p.name.split("-", 3)[-1])
@@ -267,11 +309,11 @@ def analyze(folder, *, generation=86):
 
 def current_pair(small, large, sid):
     """Compare only this series, independently of other starts and files in the folder."""
-    generation = small.get("generation") if small.get("generation") in (81, 82, 83, 84, 85) else 86
+    generation = small.get("generation") if small.get("generation") in (81, 82, 83, 84, 85, 86) else 87
     return _compare([large, small], lambda report, context: report, sid, generation=generation)
 
 
-def _compare(items, get_report, sid=None, *, generation=86):
+def _compare(items, get_report, sid=None, *, generation=87):
     runs, ids = [], set()
     stop = None
     for item in items[:24]:
@@ -332,11 +374,11 @@ def _compare(items, get_report, sid=None, *, generation=86):
 
 def main():
     report = analyze(ADAPTER)
-    print("G86 Offline-Vergleich. Kein Modellstart. Paare:", report["pairs"],
+    print("G87 Offline-Vergleich. Kein Modellstart. Paare:", report["pairs"],
           "Status:", report["status"], "Grenze:", report["boundary"])
     if not report["pairs"]:
         return 1
-    name = time.strftime("Vergleich-G86-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json"
+    name = time.strftime("Vergleich-G87-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json"
     with (ADAPTER/name).open("x", encoding="utf-8") as out:
         json.dump(report, out, indent=2, allow_nan=False)
     print("Median bei 8192 und 131072 Plaetzen. Je 6001 frische Positionen. Takt separat pruefen.")

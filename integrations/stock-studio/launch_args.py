@@ -52,6 +52,7 @@ def schema(thinking_defaults, host):
     add("--reasoning", ("auto", "on", "off"))
     add("--reasoning-effort", EFFORTS)
     add("--reasoning-budget", integer, None, "an integer from -1 to 2147483647")
+    add("--nano-trial87", ("dense", "profile", "head", "mtp", "lookup", "combined"))
     add("--nano-queues", ("auto", "inherit", "3"), "auto")
     add("--expert-mode", ("auto", "stream", "resident"))
     add("--lazy-mode -lzm", ("on", "off", "auto", "on-direct"))
@@ -181,8 +182,8 @@ def parse_launch(argv, *, thinking_defaults, host, note, require_model):
     errors = []
     options = schema(thinking_defaults, host)
     args, seen = scan(argv, options, errors)
-    if args.nano_trace and (args.direct or args.memory_check or args.memory_plan):
-        errors.append("--nano-trace needs a Studio Nano run.")
+    if (args.nano_trace or args.nano_trial87) and (args.direct or args.memory_check or args.memory_plan):
+        errors.append("--nano-trace or --nano-trial87 needs a Studio Nano run.")
     if args.memory_check:
         args.strict_vram = True
         if args.memory_plan:

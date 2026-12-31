@@ -63,7 +63,7 @@ class Paths(unittest.TestCase):
 
     def exercise(self, data=GPU, *, code=0, seen=True, ram=8192, commit=8192, dedicated=2,
                  shared=4095, unhealthy=False, number=90):
-        trial, label = {90: ("paths","Paths90"), 92: ("qwen","Qwen92")}[number]
+        trial, label = {90: ("paths","Paths90"), 92: ("qwen","Qwen92"), 96: ("head","Head96")}[number]
         proc = Mock(returncode=code)
         proc.communicate.return_value = (data, None)
         watch = Mock(seen_gpu=seen, extrema=[ram, commit, None, None, dedicated, shared])
@@ -85,11 +85,11 @@ class Paths(unittest.TestCase):
             stage.assert_called_once_with(root, folder, trial)
             self.assertFalse(folder.exists())
             budget.assert_called_once()
-            self.assertEqual(child.call_args.args[0], [folder/(label.lower()+".exe"), "--run-gfx1151"])
+            self.assertEqual(child.call_args.args[0], [folder/(label.lower()+".exe"), "--run" if number == 96 else "--run-gfx1151"])
             self.assertTrue(monitor.call_args.kwargs["strict"])
             proc.stdout.close.assert_called_once()
             proc.stdin.close.assert_called_once()
-            path, = (root/"Adapter").glob(f"OwnGufo-G86-{label}-*.json")
+            path, = (root/"Adapter").glob(f"{'Nano' if number == 96 else 'OwnGufo'}-G87-{label}-*.json")
             report = json.loads(path.read_bytes())
             self.assertEqual((report["lab"], report["trial"]), (number, trial))
             return status, report

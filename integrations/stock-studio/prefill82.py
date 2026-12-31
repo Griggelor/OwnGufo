@@ -23,6 +23,7 @@ import labcheck86
 import labcheck88
 import labcheck90
 import labcheck92
+import labcheck96
 import memory_watch
 import pairs72
 import win_guard
@@ -136,6 +137,9 @@ def stage(root, target, trial=None):
     if trial is None:
         program, source, digest, key = PROGRAM, SOURCE, EXE_SHA, "lab82"
         source_key = "lab82_source"
+    elif trial == "head":
+        key, source_key = "head96", "lab96_source"
+        program, source, digest = "lab96/head96.exe", labcheck96.SOURCE, labcheck96.EXE_SHA
     elif trial == "qwen":
         key, source_key = "qwen92", "lab92_source"
         program, source, digest = "lab92/qwen92.exe", labcheck92.SOURCE, labcheck92.EXE_SHA
@@ -182,14 +186,17 @@ def execute(target, check, trial=None):
     env["PATH"] = os.pathsep.join(str(Path(env["SYSTEMROOT"])/part) for part in ("System32", ""))
     programs = {None: "prefill82.exe", "compact": "compact83.exe", "mtp": "mtp83.exe",
                 "reuse": "reuse84.exe", "held": "held85.exe", "short": "short86.exe",
-                "vram": "vram88.exe", "paths": "paths90.exe", "qwen": "qwen92.exe"}
+                "vram": "vram88.exe", "paths": "paths90.exe", "qwen": "qwen92.exe", "head": "head96.exe"}
     require(trial in programs, "program")
     exe = programs[trial]
     test = "--host" if trial == "mtp" else "--check-install"
-    args = [target/exe, test if check else "--run-gfx1151"]
+    args = [target/exe, test if check else "--run" if trial == "head" else "--run-gfx1151"]
     if check:
         result = subprocess.run(args,cwd=target,env=env,capture_output=True,timeout=25)
         require(result.returncode == 0, "load")
+        if trial == "head":
+            require(not result.stderr, "head_host")
+            return labcheck96.parse(result.stdout, host=True)
         if trial == "qwen":
             require(not result.stderr, "qwen_host")
             return labcheck92.parse(result.stdout, host=True)
@@ -247,9 +254,9 @@ def execute(target, check, trial=None):
             if trial == "paths" and proc.returncode == 82:
                 raise Stop("paths_unregister")
             require(proc.returncode == 0, "operator")
-    if trial in ("vram", "paths", "qwen"):
+    if trial in ("vram", "paths", "qwen", "head"):
         try:
-            result = {"vram":labcheck88, "paths":labcheck90, "qwen":labcheck92}[trial].parse(output)
+            result = {"vram":labcheck88, "paths":labcheck90, "qwen":labcheck92, "head":labcheck96}[trial].parse(output)
         except ValueError as exc:
             raise Stop(trial + "_transcript") from exc
         ram, commit, _, _, dedicated, shared = watch.extrema
@@ -283,7 +290,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--lab83", dest="trial", choices=tuple(labcheck83.PINS))
     options = {"reuse": (84, "Reuse84"), "held": (85, "Held85"), "short": (86, "Short86"),
-               "vram": (88, "VRAM88"), "paths": (90, "Paths90"), "qwen": (92, "Qwen92")}
+               "vram": (88, "VRAM88"), "paths": (90, "Paths90"), "qwen": (92, "Qwen92"), "head": (96, "Head96")}
     for name, (number, _) in options.items():
         mode.add_argument(f"--lab{number}", dest="trial", action="store_const", const=name)
     args = parser.parse_args()
@@ -296,6 +303,8 @@ def main():
         number, label = 83, {"mtp": "MTP83", "compact": "Compact83"}[trial]
     if not check:
         print("Nur fuer Radeon 8060S auf Windows. Modelle entladen und laufende Server beenden.")
+        if trial == "head":
+            print("Nano Q8, drei Zeilen gegen die Viererform. Synthetische Daten ohne Modell.")
         if trial == "qwen":
             print("Qwen4 Q8_0, Register gegen Gruppenspeicher. Sechs Testformen ohne Modell.")
         if trial == "paths":
@@ -318,7 +327,7 @@ def main():
         require(os.name=="nt", "windows_required")
         if not check:
             prefix = "OwnGufo" if trial in ("paths", "vram", "qwen") else "Nano"
-            reserved = ROOT/"Adapter"/(time.strftime(f"{prefix}-G86-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
+            reserved = ROOT/"Adapter"/(time.strftime(f"{prefix}-G87-{label}-%Y%m%d-%H%M%S-")+secrets.token_hex(6)+".json")
             reserved.touch(exist_ok=False)
             path = reserved
             pairs72.replace_report(path, report)
@@ -360,6 +369,9 @@ def main():
             print("Vollstaendiges Paket frisch entpacken. manifest.json, Adapter, gufo und "
                   f"lab{number} im selben Hauptordner belassen. Keine DLLs einzeln ersetzen.")
         return 2
+    if trial == "head" and not check:
+        op = report["operator"]
+        print("Alle Logits bitgleich. Median in ms, Viererform", op["padded_ms"], "Dreierform", op["three_ms"])
     print((label.upper()+" READY" if trial else "PREFILL82 READY") if check else "Operator bestanden. Modellleistung weiterhin separat messen.")
     return 0
 

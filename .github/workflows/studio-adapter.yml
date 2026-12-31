@@ -33,12 +33,12 @@ jobs:
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          python -B -u integrations/stock-studio/build65.py staging OwnGufo-Adapter-G86.zip
+          python -B -u integrations/stock-studio/build65.py staging OwnGufo-Adapter-G87.zip
           if errorlevel 1 exit /b 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: OwnGufo-Adapter-G86
-          path: OwnGufo-Adapter-G86.zip
+          name: OwnGufo-Adapter-G87
+          path: OwnGufo-Adapter-G87.zip
           if-no-files-found: error
           retention-days: 30
       - name: Verify the selected Windows bundle against the pinned source
@@ -58,7 +58,7 @@ jobs:
             expected=OwnGufo-G68-db9b741c
             overlay=$source
             generation=$(jq -r '.generation // 68' "$pin")
-            if [[ "$generation" == 79 || "$generation" == 80 || "$generation" == 81 || "$generation" == 82 || "$generation" == 83 || "$generation" == 84 || "$generation" == 85 || "$generation" == 86 ]]; then
+            if [[ "$generation" == 79 || "$generation" == 80 || "$generation" == 81 || "$generation" == 82 || "$generation" == 83 || "$generation" == 84 || "$generation" == 85 || "$generation" == 86 || "$generation" == 87 ]]; then
               expected=OwnGufo-G${generation}-4da5cd87
               overlay=$generation:$source
               ref=$(jq -r .reference_id "$pin")
@@ -112,7 +112,7 @@ jobs:
           gh api "%ARCHIVE%" > engine.zip
           if errorlevel 1 exit /b 1
       - name: Download the HIP control from the same native run
-        if: env.EXPECTED == 'OwnGufo-G86-4da5cd87' || env.EXPECTED == 'OwnGufo-G81-4da5cd87' || env.EXPECTED == 'OwnGufo-G80-4da5cd87' || env.EXPECTED == 'OwnGufo-G79-4da5cd87'
+        if: env.EXPECTED == 'OwnGufo-G87-4da5cd87' || env.EXPECTED == 'OwnGufo-G81-4da5cd87' || env.EXPECTED == 'OwnGufo-G80-4da5cd87' || env.EXPECTED == 'OwnGufo-G79-4da5cd87'
         shell: cmd
         env:
           GH_TOKEN: ${{ github.token }}
@@ -335,13 +335,40 @@ jobs:
         run: |
           gh api "%LAB92%" > lab92.zip
           if errorlevel 1 exit /b 1
+      - name: Verify and retrieve the lab96 Nano Q8 head comparison
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pin=integrations/stock-studio/engine67.json
+          id=$(jq -er .lab96_id "$pin")
+          run=$(jq -er .lab96_run "$pin")
+          sha=$(jq -er .lab96_source "$pin")
+          digest=$(jq -er .lab96_zip_sha256 "$pin")
+          [[ "$id" =~ ^[0-9]+$ && "$run" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ && "$digest" =~ ^[0-9a-f]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg s "$sha" '
+            .conclusion == "success" and .head_branch == "studio" and .head_sha == $s and
+            .path == ".github/workflows/studio-head96.yml"'
+          url="repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          gh api "$url" | jq -e --arg src "$sha" --arg r "$run" --arg d "sha256:$digest" '
+            .expired == false and .name == "gfx1151-head96" and .digest == $d and
+            .workflow_run.head_sha == $src and (.workflow_run.id | tostring) == $r'
+          echo "LAB96=$url/zip" >> "$GITHUB_ENV"
+      - name: Download lab96 in binary mode
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "%LAB96%" > lab96.zip
+          if errorlevel 1 exit /b 1
       - name: Verify manifest and test the fresh install with a minimal PATH
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G86.zip engine.zip final OwnGufo-Windows-x64.zip $env:GITHUB_SHA $env:DIGEST $env:OVERLAY
+          python -B integrations/stock-studio/assemble67.py OwnGufo-Adapter-G87.zip engine.zip final OwnGufo-Windows-x64.zip $env:GITHUB_SHA $env:DIGEST $env:OVERLAY
           if ($LASTEXITCODE) { throw 'assembly failed' }
-          if ($env:EXPECTED -eq 'OwnGufo-G86-4da5cd87') {
+          if ($env:EXPECTED -eq 'OwnGufo-G87-4da5cd87') {
             python -B integrations/stock-studio/checks/archive73.py OwnGufo-Windows-x64.zip engine.zip $env:GITHUB_SHA
             if ($LASTEXITCODE) { throw 'archive audit failed' }
           }
@@ -353,7 +380,7 @@ jobs:
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           foreach ($starter in 'llama-server.exe','Gufo-Direct.exe') {
             $v = & ".\Adapter\$starter" --version
-            if ($LASTEXITCODE -or "$v" -notmatch "G86.*$env:EXPECTED") { throw "identity failed $v" }
+            if ($LASTEXITCODE -or "$v" -notmatch "G87.*$env:EXPECTED") { throw "identity failed $v" }
             Write-Host $v
           }
           $text = & .\gufo\gufo.exe serve --no-download llm --help 2>&1 | Out-String
@@ -363,7 +390,7 @@ jobs:
           }
           Write-Host 'Native serve CLI PASS'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: env.EXPECTED == 'OwnGufo-G86-4da5cd87'
+        if: env.EXPECTED == 'OwnGufo-G87-4da5cd87'
         with:
           name: OwnGufo-${{ env.EXPECTED }}-Windows-x64
           path: OwnGufo-Windows-x64.zip
