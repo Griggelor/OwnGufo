@@ -2,7 +2,21 @@
 
 **Arbeitszweig [studio](https://github.com/Griggelor/OwnGufo/tree/studio).** Dieser Fork enthält das vollständige Projekt für Windows, die Studio-Integration, die eigene Gufo-Engine, Prüfszenarien, Build-Workflows und Messhistorie. Zur Fortsetzung reicht dieses Repo. Vorherige Chats, lokale Pfade und das frühere Entwicklungsrepo sind entbehrlich. Private Gewichte, der reale Chatverlauf sowie Feldlogs bleiben außerhalb des Repos.
 
-**31.12.2026 · [G87](integrations/stock-studio/G87.md)** ist das aktuelle portable Windows-Testpaket für die Radeon 8060S.
+**31.12.2026 · [G88](integrations/stock-studio/G88.md)** ist das aktuelle portable Windows-Testpaket für die Radeon 8060S.
+
+[OwnGufo-G88-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/53035829647/artifacts/18358312621) · [Paketcommit 607a54d6](https://github.com/Griggelor/OwnGufo/commit/607a54d62a43579a6aa81b2cfc94e0f3c49e631b) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/53034505504) · [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/53035264648) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/53035829647)
+
+**152.301.117 Byte** mit 530 geprüften Nutzdateien und `manifest.json`. SHA-256 `ebdf9e9f637c7f0bda600f3046b0cd865acd2719440325ca8992a61fdb9bf895`.
+
+Der Standard behebt den Verlust des Nano-Expertenpuffers und räumt auch nach unvollständiger Initialisierung auf. Ein Slot, StrictVRAM, Nano mit MTP und der vollständige Q8-Zielkopf bleiben erhalten. Die neuen Versuche sind ausgeschaltet. G87 bleibt die letzte Messbasis auf der Radeon 8060S. Flash Next bleibt offline.
+
+**Nächster Schritt.** Alle Modelle entladen, laufende Server beenden und das vollständige ZIP frisch entpacken. Im Ordner `Adapter` nacheinander `Nano-G88.cmd`, `Nano-G88-Lang.cmd` und `Nano-Fortsetzung.cmd` ausführen. Beim ersten Fehler den letzten Bericht sichern und auf weitere Last verzichten. Die drei Sammelberichte für Kurzlauf, Langlauf und Fortsetzung getrennt auswerten. Die langen 128.000 frisch berechneten Positionen und die warme Fortsetzung aus dem Cache sind getrennte Versuche. Das langfristige Ziel von 100–130 Token/s bei langem Kontext ist offen.
+
+[Start und Auswertung](integrations/stock-studio/README.md) · [52 Einzelstände und offene Nachweise](integrations/stock-studio/lab98/README.md) · [Entscheidungsfolge](integrations/stock-studio/ROADMAP.md) · [Prüfkriterien](integrations/stock-studio/BACKLOG.md) · [Bauanleitung](integrations/stock-studio/BUILD.md) · [Vergleichsprojekte](integrations/stock-studio/lab97/README.md)
+
+### Ausgangsstand G87
+
+**31.12.2026 · [G87](integrations/stock-studio/G87.md)** war das vorherige portable Windows-Testpaket für die Radeon 8060S.
 
 [OwnGufo-G87-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310/artifacts/18338369563) · [Paketcommit f17b5a2b](https://github.com/Griggelor/OwnGufo/commit/f17b5a2b36645fdfffdd810c3e04b49aea147e9d) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52986839112) · [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/52988400848) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310)
 
@@ -10,7 +24,7 @@
 
 **[G87 auf der Radeon 8060S](integrations/stock-studio/G87.md#feldmessung-auf-der-8060s).** Der Gerätetest und zehn Modellläufe bestanden. Standard kurz 74,8–74,9 Token/s, lang 69,8–69,9 bei 128.000 frischen Eingabetokens. Kombination lang 66,6 bei kürzerer Ausgabe. Standard beibehalten. Als Nächstes den Modellrumpf mit rund 80 % der Decodezeit aufschlüsseln und die Ausgabetokens je Zielschritt erhöhen. [Lemonade mit Gufo 0.46](integrations/stock-studio/lab96/references/COMPARE.md) steht als kontrollierter Vergleich aus. Qwen4 Q8 im Feld und der Sprachwechsel unter Q4 bleiben offen. Flash Next bleibt offline.
 
-**Nächste Entwicklungsrunde.** [Aktive Roadmap](integrations/stock-studio/ROADMAP.md) · [52 priorisierte Aufgaben](integrations/stock-studio/BACKLOG.md) · [Neue Auswertung und Referenzprojekte](integrations/stock-studio/lab97/README.md). G88 ist geplant. Zuerst den gesicherten Ersatz für Labor 82 vor dem nächsten Paketbau testen (A01), dann Messaufwand, Rumpf und bereits bezahlte MTP-Folgezeilen zusammen prüfen. Das erste Einzelarchiv läuft am 03.01.2027 ab. Das bestehende G87-Paket ist davon unabhängig.
+Die [Referenzprüfung nach G87](integrations/stock-studio/lab97/README.md) war Grundlage für G88. Die gesicherte Laborsammlung ersetzt im G88-Paketbau den befristeten Einzeldownload.
 
 **Anschluss.** [Stand](integrations/stock-studio/STATUS.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Bauanleitung](integrations/stock-studio/BUILD.md) · [Tests](integrations/stock-studio/lab96/README.md) · [Vergleichsprojekte](integrations/stock-studio/lab96/references/README.md)
 

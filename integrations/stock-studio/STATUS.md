@@ -2,13 +2,27 @@
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
 
+## 31.12.2026 · G88 gebaut und unabhängig zusammengesetzt
+
+[OwnGufo-G88-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/53035829647/artifacts/18358312621) · [Paketcommit 607a54d6](https://github.com/Griggelor/OwnGufo/commit/607a54d62a43579a6aa81b2cfc94e0f3c49e631b) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/53034505504) · [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/53035264648) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/53035829647)
+
+Der Standard behebt den Verlust des Nano-Expertenpuffers und räumt auch nach unvollständiger Initialisierung auf. Ein Slot, StrictVRAM, Nano mit MTP und der vollständige Q8-Zielkopf bleiben erhalten. Die neuen Versuche sind ausgeschaltet. G87 bleibt die letzte Messbasis auf der Radeon 8060S. Flash Next bleibt offline.
+
+Unter Windows bestanden alle 1.217 Tests. Beim Bau des portablen Adapters bestanden zusätzlich 38 ausgewählte Prüfungen gegen die gebaute Fassung. Der vollständige Linux-Lauf auf GitHub meldete 1.211 bestandene und sechs übersprungene Tests. Die beiden lokalen Linux-Wiederholungen meldeten jeweils 1.217 Tests mit 1.211 erfolgreichen und sechs übersprungenen Fällen. Die Windows-Prüfung umfasst die beiden portablen Starter, die frisch entpackte Installation mit reduziertem Suchpfad und den nativen CLI-Einstieg. Die Hostprüfungen decken unter anderem Fehlerrücknahme, unterschiedliche Zeilenenden, Verifikationsverteilungen und falsche Messreihen ab. Die Prüfung per lokalem HTTP verwendet kontrollierte Antworten.
+
+Der [erste Linux-Lauf](https://github.com/Griggelor/OwnGufo/actions/runs/53034505514) zeigte nach bestandenem G88-Hosttest eine veraltete Bindung der Offline-Serie an G87. Die [Korrektur](https://github.com/Griggelor/OwnGufo/commit/20ebf7b317e069cd3d257fddb819dd7ac823aae1) betrifft ausschließlich Offline-Auswertung und Tests. Beide Auswertungen prüfen 14 gültige Serien von G81R2 bis G88 und weisen alle sechs Vertauschungen zwischen G86, G87 und G88 zurück. Eine echte Ausführung der Modelle auf der Radeon steht aus.
+
+Die Matrix ordnet jede der 52 Aufgaben nach dem stärksten bisherigen Nachweis ein. Eine Änderung ist im Standard aktiv. 15 Aufgaben sind als separate Versuche erfasst, 11 als Prüfwerkzeuge und 19 als Hostprüfungen. Sechs bleiben mit konkreter Voraussetzung zurückgestellt. Die Einteilung beschreibt den Arbeitsstand. Für viele Aufgaben fehlen Geräte- oder Qualitätsnachweise.
+
+[Messung und Nachweise](G88.md) · [Aufgabenmatrix](lab98/README.md) · [Nächste Entscheidungen](ROADMAP.md)
+
 ## 31.12.2026 · Auswertung nach dem G87-Feldtest
 
 [Backlog](BACKLOG.md) · [Aktive Roadmap](ROADMAP.md) · [Rechnung und Quellvergleich](lab97/README.md)
 
 52 offene Aufgaben, davon 8 Voraussetzungen für den nächsten belastbaren Teststand, 23 vorrangige und 15 bedingte Untersuchungen sowie 6 zurückgestellte Optionen. Der rekonstruierte G87-Quellstand, die vorhandenen zehn Modellläufe und drei technische Detailprüfungen bilden die Basis. Die Berichtspaare ergeben bei 281 vergleichbaren Schritten rund 0,71–0,76 s Differenz im Rumpf. Für 100 Token/s fehlen im langen Serienlauf insgesamt 3,10 s. Bei 66 von 69 weiteren MTP-Aufrufen nach mindestens einem Vorschlag war die nächste Position rechnerisch erreichbar. Die Annahme der zusätzlichen Zeile ist unbekannt.
 
-Die neue Dokumentation enthält eine reproduzierbare Feldrechnung, isolierte Hostprüfungen und Vorschläge für Geräteversuche. Kein geänderter Laufzeitpfad, kein neues Paket und keine neu gemessene Leistung auf der Radeon. G87 Standard bleibt aktuell.
+Die neue Dokumentation enthält eine reproduzierbare Feldrechnung, isolierte Hostprüfungen und Vorschläge für Geräteversuche. Kein geänderter Laufzeitpfad, kein neues Paket und keine neu gemessene Leistung auf der Radeon. Zu diesem Zeitpunkt blieb G87 Standard aktuell.
 
 ## G87 · 31.12.2026 · Windows x64, StrictVRAM
 

@@ -2,6 +2,18 @@
 
 Die [Windows-Pipeline für Studio](https://github.com/Griggelor/OwnGufo/actions?query=branch%3Astudio) prüft Engine und Adapter zusammen und erzeugt das ZIP für Windows x64. Erst nach bestandener Archivprüfung wird der jeweilige Download hier festgehalten. [Installationsanleitung](README.md).
 
+## G88 · 31.12.2026 · Windows x64, StrictVRAM
+
+[OwnGufo-G88-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/53035829647/artifacts/18358312621) · [Paketcommit 607a54d6](https://github.com/Griggelor/OwnGufo/commit/607a54d62a43579a6aa81b2cfc94e0f3c49e631b) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/53034505504) · [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/53035264648) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/53035829647)
+
+**152.301.117 Byte** mit 530 geprüften Nutzdateien und `manifest.json`. SHA-256 `ebdf9e9f637c7f0bda600f3046b0cd865acd2719440325ca8992a61fdb9bf895`.
+
+Der Standard behebt den Verlust des Nano-Expertenpuffers und räumt auch nach unvollständiger Initialisierung auf. Ein Slot, StrictVRAM, Nano mit MTP und der vollständige Q8-Zielkopf bleiben erhalten. Die neuen Versuche sind ausgeschaltet. G87 bleibt die letzte Messbasis auf der Radeon 8060S. Flash Next bleibt offline.
+
+Alle Modelle entladen, laufende Server beenden und das vollständige ZIP frisch entpacken. Im Ordner `Adapter` nacheinander `Nano-G88.cmd`, `Nano-G88-Lang.cmd` und `Nano-Fortsetzung.cmd` ausführen. Beim ersten Fehler den letzten Bericht sichern und auf weitere Last verzichten. Die drei Sammelberichte für Kurzlauf, Langlauf und Fortsetzung getrennt auswerten.
+
+[Einrichtung und weitere Starter](README.md) · [Paketnachweis und Grenzen](G88.md) · [52 Einzelstände](lab98/README.md)
+
 ## G87 · 31.12.2026 · Windows x64, StrictVRAM
 
 [OwnGufo-G87-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310/artifacts/18338369563) · [Paketcommit f17b5a2b](https://github.com/Griggelor/OwnGufo/commit/f17b5a2b36645fdfffdd810c3e04b49aea147e9d) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/52986839112) · [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/52988400848) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/52988460310)

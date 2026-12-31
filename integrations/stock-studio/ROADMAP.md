@@ -2,21 +2,21 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
-## Aktive Planung nach der Referenzprüfung vom 31.12.2026
+## G88 · Entwicklungsstand vom 31.12.2026
 
-[52 offene Aufgaben mit Prüfkriterien](BACKLOG.md) · [Feldanalyse und Reproduktion](lab97/README.md) · [Crucible](lab97/CRUCIBLE.md) · [Gufo](lab97/GUFO.md) · [MTP und Kopierverfahren](lab97/SAMPLING.md)
+[52 Einzelstände](lab98/README.md) · [Prüfkriterien](BACKLOG.md) · [Paket und Messung](G88.md) · [Feldbasis G87](lab97/README.md) · [Crucible](lab97/CRUCIBLE.md) · [Gufo](lab97/GUFO.md) · [MTP und Kopierverfahren](lab97/SAMPLING.md)
 
-**G87 Standard bleibt der letzte gebaute und auf der 8060S vermessene Stand.** G88 und spätere Nummern sind Planungsvorschläge. Die nachfolgenden historischen Abschnitte halten die Entscheidungen der jeweiligen Generation fest. Für neue Arbeit haben dieser Abschnitt und das Backlog Vorrang.
+Der Standard behebt den Verlust des Nano-Expertenpuffers und räumt auch nach unvollständiger Initialisierung auf. Ein Slot, StrictVRAM, Nano mit MTP und der vollständige Q8-Zielkopf bleiben erhalten. Die neuen Versuche sind ausgeschaltet. G87 bleibt die letzte Messbasis auf der Radeon 8060S. Flash Next bleibt offline.
 
-### G88 · Kosten und nutzbare Vorschläge zusammen messen
+Die Matrix ordnet jede der 52 Aufgaben nach dem stärksten bisherigen Nachweis ein. Eine Änderung ist im Standard aktiv. 15 Aufgaben sind als separate Versuche erfasst, 11 als Prüfwerkzeuge und 19 als Hostprüfungen. Sechs bleiben mit konkreter Voraussetzung zurückgestellt. Die Einteilung beschreibt den Arbeitsstand. Für viele Aufgaben fehlen Geräte- oder Qualitätsnachweise.
 
-1. **Baufähigkeit zuerst.** A01 prüft die bereits gesicherten Laborarchive vor dem nächsten Paketbau. Für das erste Original endet die Aufbewahrung am 03.01.2027. A02, A03 und A09 stellen einen verlässlichen Zeit- und Qualitätsvergleich her. A10 ist die Kontrolle vor der Paketübergabe.
-2. **Kosten je Zeile.** A04 und A06 trennen Modellrechnung, Wartezeiten und Folgekosten. Den Unterschied zwischen sieben und acht Zielzeilen gesondert untersuchen. Nicht gleichzeitig die Kopierbreite erhöhen. Den ersten gezielten Vergleich der noch fehlenden MXFP4-Ladepfade K01 hinter einem Schalter vorbereiten.
-3. **Ertrag je Zeile.** A05, S01 und S02 prüfen anhand bereits angefallener Arbeit, wie viele Ausgaben eine weitere Verifikationszeile erwarten lässt. Bei 66 von 69 zusätzlichen MTP-Aufrufen nach einem Vorschlag wurde das bisherige Präfix ganz angenommen. Das ist eine Chance für eine Messung mit der Bonusverteilung. S05 untersucht daneben den Einfluss der Präsenzstrafe ohne geänderte Ziehung.
-4. **Wörterbuch.** L01 und L04 prüfen die erste Abweichung und die Fortsetzung nach sieben Treffern. Bei 12–15 gleichen Vorgängertokens scheitern im langen Standard mindestens 7 von 14 Kopien am ersten Vorschlag. Die kürzere Gruppe und die erfolgreichen Siebenerfenster getrennt erhalten.
-5. **Vergleich.** A07, A08 und P03 bereiten einen fairen Vergleich mit Gufo 0.46 vor. Kurze und lange frische Eingaben, warmer Folgeturn, freie längere Antwort sowie die Zeit über Fehlversuche hinweg getrennt melden. G87 Standard und gezielte Schalter in einem Paket bevorzugen.
+### Reihenfolge bis zur nächsten Standardänderung
 
-**Ausgang von G88.** Für jede häufige Form liegen Kosten mit und ohne Profil, Messunsicherheit, tatsächliche Pfadwahl, Folgezustand und eine begründete Aussage über den Nutzen einer weiteren Zeile vor oder die konkrete Datenlücke ist benannt. Die erste isolierte Optimierung wird nur bei positiver Gegenprobe übernommen. Ein günstiger Mikrotest genügt nicht.
+1. **Grundfunktion und Speicher.** A01 hat die Ersatzquelle im Paketbau und im Nachbau geprüft. A10 und R01 auf Windows mit dem vollständigen Paket abschließen. Beim Modellwechsel und nach Abbruch die Rückkehr zum Ruhewert prüfen. A02, A09 und Q01/Q02 verlangen zusätzlich die vorgesehenen Gewichte, Sampler und passenden Ausgaben.
+2. **Geräteprofile.** Alle Modelle entladen, laufende Server beenden und das vollständige ZIP frisch entpacken. Im Ordner `Adapter` nacheinander `Nano-G88.cmd`, `Nano-G88-Lang.cmd` und `Nano-Fortsetzung.cmd` ausführen. Beim ersten Fehler den letzten Bericht sichern und auf weitere Last verzichten. Die drei Sammelberichte für Kurzlauf, Langlauf und Fortsetzung getrennt auswerten. A04–A06, S01/S02, S05 und L01/L04 über Rumpf, Übergänge, bezahlte und verworfene Vorschläge sowie erste Kopierabweichung auswerten. Überlappende Streams getrennt lesen. Für die 66 von 69 früher erreichbaren Folgepositionen muss erst der mögliche Ertrag gemessen werden.
+3. **Zeit und Gegenprobe.** A03 mit `--lab88 overhead` und `Nano-G88-Streuung.cmd` vor der isolierten Variante. Die Zeitreihe für K01 ist in `Nano-G88-Vergleich.cmd` vorbereitet. Nur mit echten Pfadbelegen und gleicher Arbeit die getrennte Auswertung nutzen. Die Messung im normalen Studio ohne Profil gehört zusätzlich dazu.
+4. **Referenz und Alltag.** A07, A08, P01 und P03 gegen Gufo 0.46 mit gleichen Gewichten, Parametern, Aufgaben und Energieprofil vergleichen. Kalte Eingaben, warme Folgeanfragen und Fehlversuche getrennt zählen. Die erste brauchbare Antwort und die vollständige Zeit ab dem ersten Versuch gehören zum Ergebnis.
+5. **Einzeln entscheiden.** Nur die zur nächsten Tabelle passende Variante erproben. Bei Zeitgewinn innerhalb der Kontrollstreuung, Qualitätsabweichung, fehlendem Rückfall oder unklarem Messaufwand Standard beibehalten. Die übrigen Grenzen stehen pro Aufgabe in der [Matrix](lab98/README.md).
 
 ### G89 · Über den größten gemessenen Verlust entscheiden
 
