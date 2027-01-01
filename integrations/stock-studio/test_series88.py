@@ -15,7 +15,7 @@ def fixture(report,exp,idx,ms):
     for i,r in enumerate(runs):
         t=(idx*20+i)*1000
         r["run_info"].update(series_id=sid,id=f"{i+idx*20:024x}",started_ms=t,ended_ms=t+999)
-        if r["trial88"]=="mx":
+        if r["trial88"]=="group":
             row,=r["requests"]
             row["client_ms"]+=ms
             row["decode_ms"]+=ms
@@ -34,17 +34,47 @@ class Series(unittest.TestCase):
     def test_strict_screen(self):
         ctrl=fixture(self.report,"noise",1,0)
         for ms in (-10,0,10):
-            trial=fixture(self.report,"mx",2,ms)
+            trial=fixture(self.report,"group",2,ms)
             result=series88.evaluate(ctrl,trial)
             self.assertEqual(result["repeat_candidate"],ms<0)
             self.assertFalse(result["automatic_promotion"])
         ctrl["runs"][1]["requests"][0]["client_ms"]+=11
         ctrl["comparison"]=profile88.comparison(ctrl["runs"],"noise")
-        self.assertFalse(series88.evaluate(ctrl,fixture(self.report,"mx",2,-10))["repeat_candidate"])
+        self.assertFalse(series88.evaluate(ctrl,fixture(self.report,"group",2,-10))["repeat_candidate"])
+
+    def test_expert_activation(self):
+        ctrl=fixture(self.report,"noise",1,0)
+        trial=fixture(self.report,"group",2,-10)
+        for key in ("experts","main","mx","width"):
+            damaged = deepcopy(trial)
+            del damaged["runs"][1]["native88"]["gpu"][key]
+            with self.assertRaises(ValueError):
+                series88.evaluate(ctrl,damaged)
+        trial["runs"][1]["native88"]["gpu"]["mx"] = {"0.0":{"n":6}}
+        with self.assertRaises(ValueError):
+            series88.evaluate(ctrl,trial)
+
+    def test_package_binding(self):
+        a,b = fixture(self.report,"noise",1,0),fixture(self.report,"group",2,-10)
+        b["runs"][7]["package_version"] = "G777"
+        with self.assertRaises(ValueError):
+            series88.evaluate(a,b)
+        for r in b["runs"]:
+            r.pop("package_version",None)
+            r["native88"].pop("gpu_pairs",None)
+        with self.assertRaises(ValueError):
+            series88.evaluate(a,b)
+        for r in a["runs"]:
+            r.pop("package_version",None)
+            r["native88"].pop("gpu_pairs",None)
+        self.assertTrue(series88.evaluate(a,b)["repeat_candidate"])
+        b["package_version"] = "G89"
+        with self.assertRaises(ValueError):
+            series88.evaluate(a,b)
 
     def test_tampering(self):
         ctrl=fixture(self.report,"noise",1,0)
-        trial=fixture(self.report,"mx",2,-10)
+        trial=fixture(self.report,"group",2,-10)
         for path,value in [(("weights","mtp"),"e"*64),(("comparison","count"),11),
                 (("runs",3,"run_info","started_ms"),1),(("runs",3,"run_info","id"),trial["runs"][4]["run_info"]["id"]),
                 (("runs",3,"native87","by_rows"),{}),(("runs",3,"requests",0,"client_ms"),50),

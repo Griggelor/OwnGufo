@@ -668,7 +668,13 @@ def _snapshot():
     return (gpu, *(limits or (None, None)))
 
 
-def nano_budget82(requested, floor, ram, commit):
+def wide_cache89(parts, label):
+    # NATIVE88 is the verified engine protocol label. The G89 adapter
+    # requires the new binary marker at identity(), even for this label.
+    return label == NATIVE88 and parts.profile.name == "gufo-nano" and parts.mode == "mtp"
+
+
+def nano_budget82(requested, floor, ram, commit, *, wide=False):
     """Bound optional checkpoints only. All counters and the reserve are bytes.
 
     The first G81R5 field run lost 4727 MiB from preflight to stop, including
@@ -677,7 +683,8 @@ def nano_budget82(requested, floor, ram, commit):
     """
     available = min(ram, commit) if ram is not None and commit is not None else 0
     room = available - floor - 3584 * MIB
-    tier = next((n for n in (2048, 1024, 512) if room >= n * MIB), 0)
+    tiers = (4096, 2048, 1024, 512) if wide and requested == 4096 else (2048, 1024, 512)
+    tier = next((n for n in tiers if room >= n * MIB), 0)
     # 43 MiB leaves 552 pages. A nonempty Nano MTP checkpoint needs
     # at least 554; see lab87/pages.py. Do not start a useless pool.
     selected = min(requested, tier) if requested >= 44 else 0
@@ -705,7 +712,8 @@ def require67(args, parts, note):
     host_need = checkpoint + floor
     if label in (NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, NATIVE87, NATIVE88) and parts.profile.name == "gufo-nano":
         requested = args.cache_ram_mib
-        args.cache_ram_mib, host_need = nano_budget82(requested, floor, ram, commit)
+        args.cache_ram_mib, host_need = nano_budget82(
+            requested, floor, ram, commit, wide=requested == 4096 and wide_cache89(parts, label))
         reason = ("too_small" if 0 < requested < 44 else
                   "pressure" if args.cache_ram_mib < requested else "requested")
         note(f"event=nano_budget82 requested_mib={requested} selected_mib={args.cache_ram_mib} "
@@ -822,7 +830,8 @@ def vram_checkpoint84(result):
             return stop("inconsistent_free")
         pool = count(host, "selected_bytes")
         backing = 0 if not pool and "prepared_host_bytes" not in host else count(host, "prepared_host_bytes")
-        if not ((pool == 0 or 44*MIB <= pool <= 2048*MIB) and pool % MIB == 0
+        wide = pool == 4096*MIB and host.get("requested_mib") == 4096
+        if not ((pool == 0 or 44*MIB <= pool <= 2048*MIB or wide) and pool % MIB == 0
                 and pool == count(host, "backing_limit_bytes") ==
                 (0 if plan.get("checkpoint_bytes") == "off" else count(plan, "checkpoint_bytes"))
                 and (0 < backing <= pool or backing == pool == 0)):

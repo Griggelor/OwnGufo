@@ -158,6 +158,15 @@ def add(stats, event):
         if r["choice"] == "discard":
             key = "first" if depth == "1" else "later"
             tally(stats.setdefault("discarded", {}).setdefault(key, {}), r)
+            if mode == "observe" and key == "later" and r["valid"]:
+                # Reach and estimate are independently rounded to ppm. Keep
+                # a two-ppm ambiguity band including the original float product.
+                product = r["reach"]*r["estimate"]
+                case = ("above" if product > 200002000000 else
+                        "below" if r["estimate"] < 200000 or product < 199998000000 else "boundary")
+                band = stats.setdefault("worth89",{}).setdefault(case,{})
+                inc(band, calls=1, reached=r["reached"], usable=r["usable"],
+                    overlap_ppm=r["overlap"] if r["usable"] else 0)
         if r["valid"]:
             bucket = min(9, r["estimate"] // 100000)
             group = f"d{depth}_p{bucket}"

@@ -111,7 +111,7 @@ class Assembly73(unittest.TestCase):
         (rt.parent / "diagnose.py").write_bytes((src / "checks/field64.py").read_bytes())
         for item in package.HOSTS:
             (rt.parent / item).write_bytes(b"host")
-        info = dict(adapter="G88", engine=None, runtime_sha256=package.PY_SHA,
+        info = dict(adapter="G88", package_version="G89", engine=None, runtime_sha256=package.PY_SHA,
                     sha256=package.hashes(stage), source=self.source)
         with ZipFile(self.adapter, "x") as z:
             z.writestr("manifest.json", json.dumps(info))

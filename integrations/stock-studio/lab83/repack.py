@@ -58,7 +58,7 @@ def reproduce(root):
     meta = json.loads(path.read_bytes())
     files = [p for p in root.rglob("*") if p.is_file()]
     entries = {p.relative_to(root).as_posix():p for p in files if p != path}
-    release = meta["adapter"]
+    release = meta.get("package_version",meta["adapter"])
     if release not in RELEASES:
         raise ValueError("release")
     source, count, expected = RELEASES[release]

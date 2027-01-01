@@ -1,19 +1,30 @@
-# OwnGufo G88 für Unsloth Studio
+# OwnGufo G89 für Unsloth Studio
 
-**Installation.** Das vollständige ZIP in einen neuen Ordner entpacken und in Studio den Ordner `Adapter` wählen. Beide Starter müssen `Gufo Studio G88` und `OwnGufo-G88-4da5cd87` anzeigen. Die Prüfsummen stehen im mitgelieferten Manifest. [Änderungen und Prüfschritte](https://github.com/Griggelor/OwnGufo/blob/studio/integrations/stock-studio/G88.md).
+**Installation.** Das vollständige ZIP frisch entpacken. Im Hauptordner bleiben `manifest.json`, `Adapter`, `gufo` und die neun Laborordner zusammen. In Studio den Ordner `Adapter` wählen. Beide Starter zeigen `Gufo Studio G88, package G89` und `OwnGufo-G88-4da5cd87`. G88 bezeichnet das Protokoll. Die tatsächliche Paketversion steht in `manifest.json` unter `package_version`. Die neue Engine hat eigene Prüfsummen und einen eigenen Binärmarker. Keine Dateien aus früheren Paketen beimischen.
 
-## G88 testen
+## Erste Messung auf der 8060S
 
-Die Standardkonfiguration behält Nano mit MTP, einer Sitzung und StrictVRAM bei. Neu ist die Freigabe des Puffers für das Experten-Update beim Abbau und bei abgebrochener Initialisierung. Die Lade- und Draftversuche sind standardmäßig aus. Auf der 8060S fehlen noch die Geschwindigkeitsmessung und die Kontrolle der Geräteergebnisse.
+1. Modelle entladen und laufende Server beenden. Im Ordner `Adapter` mit **`Nano-G89.cmd`** beginnen. Den ersten Split des unterstützten Nano mit MTP und BF16-Bildprojektor wählen. Pro Serie liest die Prüfung die vier Dateien einmal vollständig für den Inhaltsabgleich. Zwei Modellstarts mit je 65 Sekunden Leerlauf folgen. Der erste erfasst Schrittzähler, der zweite zusätzlich GPU-Zeiten und Verteilungen.
+2. Nur nach `PASS` mit **`Nano-G89-Lang.cmd`** fortsetzen. Dieser Lauf zählt 128.000 frische Eingabepositionen bei 131.072 Kontextplätzen. Er kann höchstens 2.048 Tokens ausgeben. Beide Läufe müssen alle 32 Felder richtig beantworten.
+3. Jeweils den Sammelbericht `Nano-G89-survey-Kurz-*.json` bzw. `Nano-G89-survey-Lang-*.json` aufheben. `PARTIAL` ist eine unvollständige GPU-Diagnose mit geprüftem Modellergebnis. Bei `PARTIAL`, `FAIL` oder Abbruch zunächst den Bericht auswerten. Keinen weiteren Lasttest starten. Falls der Sammelbericht unvollständig ist, auch den letzten Einzelbericht aufheben. Keine Rohlogs nötig.
 
-### Erster Durchgang
+## Gezielte weitere Tests
 
-1. Das **ganze ZIP** frisch entpacken. `manifest.json`, `Adapter`, `gufo` und alle neun `lab*`-Ordner gehören zusammen. Keine einzelnen DLLs oder Starter austauschen.
-2. Andere Server beenden. Im Ordner `Adapter` zuerst `Nano-G88.cmd` starten. Den ersten Teil des Nano-GGUF wählen und die 32 Prüffelder sowie die 65 Sekunden Leerlauf abwarten. Die Prüfung erwartet das unterstützte Nano mit MTP und passendem Bildprojektor.
-3. Nur nach Erfolg `Nano-G88-Lang.cmd` starten. Die Obergrenze ist 131.072, das Ziel sind 128.000 frisch gezählte Eingabepositionen mit höchstens 2.048 Ausgabetokens. Dieser Lauf erzeugt ein Profil. Die Feldmessung verändert den Zeitbedarf.
-4. Danach ist `Nano-Fortsetzung.cmd` der wichtigste Zusatztest für den langen Chat. Er prüft drei Folgefragen, eine Änderung im frühen Präfix, die Rückkehr zum Ausgangstext und die Neuberechnung. Der Cache erhält ein Budget von 2.048 MiB. Ein kleiner Treffer auf einer gemeinsamen Eröffnung belegt keine tiefe Wiederverwendung. `no_deep_reuse` bleibt offen.
+| Starter | Zweck |
+|---|---|
+| `Nano-Alltag-G89.cmd` | Ein kurzer Studio-Test ohne Schrittprotokoll und ohne zusätzliches GPU-Profil. Der Treiber, die Schrittbreiten und verdeckte Ausgaben sind damit nicht als identisch bewiesen. |
+| `Nano-Analyse-G89.cmd` | Einen Studio-Einzelbericht mit `trial88=observe` auswählen oder auf den Starter ziehen. Untersucht Kopierlängen und verworfene MTP-Zeilen lokal. Keine automatische Umschaltung. |
+| `Nano-Cache-G89.cmd` | Zwei getrennte Verläufe bei 65.528 und 128.000 Positionen je Chat. 2.048 MiB Host-Cache, zwölf Anfragen inklusive Neuberechnungen. |
+| `Nano-Cache-G89-Plus.cmd` | Nur nach ordentlichem Ende des vorigen Cachetests und stabiler Speichermessung. Gleicher Test mit 4.096 MiB. Bei knapper Reserve auslassen. |
+| `Nano-Vergleich-G89.cmd` | Optionaler kurzer Streuungs- und Profilvergleich in einem Prozess. 16 Starts mit je 65 Sekunden Leerlauf. Die zusätzliche Messung kann die Laufzeit erhöhen. |
 
-Die lokalen Sammelberichte heißen `Nano-G88-Messung-Kurz-*.json`, `Nano-G88-Messung-Lang-*.json` und `Nano-G88-Fortsetzung-*.json`. Bei einem Abbruch den letzten Bericht aufheben und die Last nicht erhöhen. Beim Vergleich mit Lemonade in `Nano-Referenz.cmd` den **Einzelbericht** `Nano-G88-Studio-*.json` des jeweiligen Standardprofils wählen. Die Messung belegt weder dieselbe geladene Binärdatei noch identische verdeckte Modelltokens.
+`Nano-G89-Cache-*.json` enthält die Wiederverwendung je Rückkehr. Code 2 wegen `no_pair_reuse_128k` im Standardtest bezeichnet eine abgeschlossene Gegenprobe ohne zwei vollständige Treffer. Nur hier ist nach Kontrolle der Reserven der Plus-Versuch sinnvoll. Ein Speicherstopp beendet die Reihe. Vor Plus müssen RAM und Commit jeweils mindestens 15.872 MiB frei haben. Die Grenzen für Shared und dessen Zuwachs bleiben bei 4.096 und 512 MiB. Die 4.096 MiB Cache bezeichnen das Budget für den Hostspeicher, keine zusätzliche GPU-Speicherfreigabe.
+
+Nano bleibt bei einer Sitzung, StrictVRAM und MTP. Die Auswahl der Experten-Lesevarianten, der neue Wörterbuchversuch und geänderte MTP-Tiefen bleiben aus. [G89 mit Versuchsplan und Referenzen](https://github.com/Griggelor/OwnGufo/blob/studio/integrations/stock-studio/G89.md).
+
+## Weiterhin verfügbare G88-Werkzeuge
+
+Die bisherigen Starter laufen gegen die neue Engine. Einzelne Dateinamen und Ereignisse tragen weiterhin die Protokollversion. Die ursprüngliche G88-Engine gehört ausschließlich in ihren eigenen Ordner.
 
 ### Weitere Versuche nach Bedarf
 
@@ -285,7 +296,7 @@ In PowerShell aus dem entpackten Hauptordner lässt sich die Konfiguration ohne 
 
 Der zweite Befehl erzeugt eine bereinigte Zusammenfassung auf der Konsole. Die Phasen load, ready, prepare, chat und idle trennen Aufnahme, Zählung, Generierung und Leerlauf. Bei Direktbetrieb gibt es nur die grobe Phase direct. Fehlende GPU-Zähler sind unbekannt. Gemeinsamen GPU-Speicher nicht zum RAM addieren. In `memory_sampled` stehen die Extremwerte abgeschlossener Messfenster je Phase. `gpu_pairs` zählt Messpunkte mit beiden GPU-Zählern. Die Beobachtung ist kein garantierter Schutz vor einem Systemstillstand.
 
-`--cache-ram-mib` begrenzt Checkpoints im Hostspeicher, 0 bedeutet hier aus. `--cache-reserve-mib` nur zusammen mit einer expliziten Obergrenze verwenden. Der Studio-Alias `--cache-ram` bzw. `-cram` akzeptiert auch auto. G88 mit Nano wählt bis zu 2048 MiB und lässt mindestens 8192 MiB als Hostreserve. Im strikten Profil sind 2048 MiB das Maximum. Studio-Cache-Angaben über 2048 vor dem Start zurücksetzen. Seit G82R1 deaktiviert der Adapter für Qwen4 die zusätzlichen RAM-Checkpoints mit und ohne Strict. Die automatische Platzierung ohne Strict bleibt unverändert. G88 mit Nano verlangt selbst bei abgeschaltetem Cache 1 GiB Zusatzreserve und vor dem Start 512 MiB weiteren Spielraum. G81 und Qwen4 mit StrictVRAM behalten ihre frühere Zusatzreserve von 2 GiB. Bei `event=backing_limited reason=commit_reserve` begrenzt die Engine den optionalen Cache. `event=strict_vram result=deny` bezeichnet dagegen eine abgelehnte Zuteilung.
+`--cache-ram-mib` begrenzt Checkpoints im Hostspeicher, 0 bedeutet hier aus. `--cache-reserve-mib` nur zusammen mit einer expliziten Obergrenze verwenden. Der Studio-Alias `--cache-ram` bzw. `-cram` akzeptiert auch auto. G89 wählt für Nano standardmäßig bis zu 2048 MiB und lässt mindestens 8192 MiB Hostreserve. Als einzige größere Stufe erlaubt das geprüfte Nano-MTP-Paket explizit 4096 MiB. Diese Stufe reserviert den vollen Seitenpool vor Bereitschaft. Studio für den Normalbetrieb auf auto lassen. Seit G82R1 deaktiviert der Adapter für Qwen4 die zusätzlichen RAM-Checkpoints mit und ohne Strict. Die automatische Platzierung ohne Strict bleibt unverändert. G88 mit Nano verlangt selbst bei abgeschaltetem Cache 1 GiB Zusatzreserve und vor dem Start 512 MiB weiteren Spielraum. G81 und Qwen4 mit StrictVRAM behalten ihre frühere Zusatzreserve von 2 GiB. Bei `event=backing_limited reason=commit_reserve` begrenzt die Engine den optionalen Cache. `event=strict_vram result=deny` bezeichnet dagegen eine abgelehnte Zuteilung.
 
 Für eine strikte Vorschau `--memory-plan --strict-vram` verwenden. `--memory-check` statt `--memory-plan` prüft zusätzlich die Windows-Kapazität ohne Modellstart. Ein positives Ergebnis ist keine Speicherreservierung. Batch, Threads, Fit, KV-Typ und Flash Attention werden als Gufo-eigene Entscheidungen ausgewiesen. Gufo ignoriert die alte Draft-Tiefe, der Adapter lehnt deshalb feste Draft-Limits ab.
 

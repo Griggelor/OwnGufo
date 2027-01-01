@@ -327,7 +327,8 @@ def evidence(lines, state, *, live=False):
         calibration = len(state["studio_calibration"].get("counts", ()))
     report = evaluate(lines.copy(), context=state.get("requested_context", 8192), live=live,
                       cancel_index=state.get("cancel_index"), calibration=calibration,
-                      measure=True, long_test=state.get("long_test"), studio85=bool(state.get("studio_sample")))
+                      measure=True, long_test=state.get("long_test"), studio85=bool(state.get("studio_sample")),
+                      plain89=state.get("plain89", False))
     reasons = set(report["reasons"])
     observations = state.get("observations", ())
     if len(report["requests"]) != len(observations):
@@ -638,6 +639,8 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
     key = secrets.token_urlsafe(32)
     env = field_env(key)
     if trial88:
+        if trial88 in profile88.PLAIN:
+            state["plain89"] = True
         state["trial88"] = trial88
         env["OWNGUFO_TRIAL88"] = trial88
     if trial87:
@@ -709,11 +712,15 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
         errors.add("host81_mode")
     if (q8_base or "q8_dispatch80" in report) and report.get("q8_dispatch80", {}).get("split") != int(not q8_base):
         errors.add("q8_mode")
+    report["package_version"] = "G89"
+    partial_gpu = False
     if studio_sample and report["verdict"] == "pass":
         if trial88:
             failures = profile88.check(report, trial88)
-            errors.update(failures)
-            if not failures:
+            partial_gpu = trial88 == "observe" and profile88.partial_observe(report)
+            if not partial_gpu:
+                errors.update(failures)
+            if not failures or partial_gpu:
                 report["timing88"] = profile88.evidence(report)
         if trial87:
             failures = profile87.check(report, trial87)
@@ -757,6 +764,8 @@ def run(argv, folder, port, *, idle=65, plus=False, compare=False, context=8192,
             report.update(verdict="fail", reasons=sorted(set(report["reasons"]) | {"prefix_conflict"}))
         if multimodal:
             score_image_run(report, observations)
+    if partial_gpu and report["verdict"] == "pass" and not errors:
+        report.update(verdict="partial", reasons=["trial88_gpu_coverage"])
     import metrics79
     report["verification_profile"] = metrics79.summarize(report)
     return report
@@ -1028,7 +1037,7 @@ def laboratory88(model, digest, context, experiment):
         raise Stop("nano_only")
     order = profile88.plan(experiment)
     seq = dict(id=secrets.token_hex(12), model=pairs72.model_stat(resolve(str(first), studio=True)),
-               engine=digest, generation=88, adapter_revision=config.ADAPTER_REVISION,
+               engine=digest, generation=88, adapter_revision=config.ADAPTER_REVISION, package_version="G89",
                order=order, experiment=experiment, runs=[], verdict="incomplete",
                display_driver=driver79.version(), requested_context=context)
     if len(order)>1:
@@ -1044,12 +1053,20 @@ def laboratory88(model, digest, context, experiment):
             if driver79.version() != seq["display_driver"]:
                 raise Stop("driver_changed")
             print("Messung", i, "von", len(order), mode, flush=True)
-            if launch(first, digest, context, False, False, False, False, sequence=seq,
-                      studio_sample=True, trial88=mode):
-                raise Stop("trial88_launch")
+            status = launch(first, digest, context, False, False, False, False, sequence=seq,
+                            studio_sample=True, trial88=mode)
             if driver79.version() != seq["display_driver"]:
                 raise Stop("driver_changed")
+            if len(seq["runs"]) != i:
+                raise Stop("trial88_launch")
             row = seq["runs"][-1]
+            if status:
+                if (status == 2 and experiment == "observe" and row.get("verdict") == "partial"
+                        and profile88.partial_observe(row)):
+                    seq.update(verdict="partial", reasons=row["reasons"],
+                               comparison=dict(comparable=False, reasons=["diagnostic_only"]))
+                    return 2
+                raise Stop("trial88_measurement")
             if (row.get("trial88") != mode or profile88.check(row, mode)
                     or row["studio_sample"] != seq["runs"][0]["studio_sample"]):
                 raise Stop("trial88_proof")
@@ -1309,6 +1326,8 @@ def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequ
         prefix = "Nano-G88-Wechsel-"
     if compare:
         prefix = "Nano-G88-131k-" if context == 131072 else "Nano-G88-6001-"
+    if sequence and sequence.get("package_version") == "G89":
+        prefix = prefix.replace("G88", "G89")
     name = prefix + time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(6) + ".json"
     parts = resolve(str(argv[2]), studio=True)
     if sequence is not None:
@@ -1346,6 +1365,11 @@ def launch(model, digest, context, plus, compare, long_test, multimodal, *, sequ
         print("Stopp", report["stop_details"])
     if "post_exit_stop" in report:
         print("Messung nach Prozessende", report["post_exit_stop"])
+    if trial88 == "observe" and report["verdict"] == "partial":
+        import profile88
+        if profile88.partial_observe(report):
+            print("32 Felder korrekt. GPU-Profil unvollstaendig. Nur Diagnose, kein Leistungsvergleich.")
+            return 2
     if report["verdict"] != "pass":
         return 1
     if studio_sample:

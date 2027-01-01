@@ -54,6 +54,8 @@ def _capacity(f, plan, counts, failed):
         keys += ("later_bytes",)
     row = _counters(f, keys)
     counts["capacity_plan"] = row
+    # Enforce the larger overflow bound only for the explicit 4 GiB tier.
+    admission = 4 << 30 if counts.get("cache_budget82", {}).get("selected_mib") == 4096 else 2 << 30
     if f.get("result") == "deny":
         stop = dict(event="capacity_plan", result="deny")
         if f.get("reason") in ("overflow", "invalid_plan", "host", "device"):
@@ -63,7 +65,7 @@ def _capacity(f, plan, counts, failed):
             or not plan or not all(plan) or row["weight_bytes"] < sum(plan)
             or not row["buffer_bytes"] or not (row["state_bytes"] or row["growth_bytes"])
             or row["error_bytes"] != 1 << 30
-            or row["host_bytes"] + (2 << 30) >= 1 << 64
+            or row["host_bytes"] + admission >= 1 << 64
             or sum(row[k] for k in keys if k not in ("host_bytes", "gpu_bytes")) != row["gpu_bytes"]):
         failed.add("capacity_plan")
 
@@ -452,7 +454,7 @@ def record_native(event, f, chat, counts, failed):
                 failed.add("prefill_overflow")
 
 
-def _check_native(chat, row, measure, cancelling, missing, failed):
+def _check_native(chat, row, measure, cancelling, missing, failed, *, plain89=False):
     if chat.pop("_pending86", None) is not None and not cancelling:
         missing.add("verify_pair86")
     if chat.pop("_pending83", None) is not None and not cancelling:
@@ -469,6 +471,8 @@ def _check_native(chat, row, measure, cancelling, missing, failed):
                                            ("accepted", "draft_accepted"))),
                          ("prefill_passes", (("rows", "prefill_tokens"),))):
         if group not in chat:
+            if plain89 and group == "draft_sources":
+                continue
             if measure and not cancelling and any(row.get(field) for _, field in names):
                 missing.add(group)
             continue
@@ -565,7 +569,7 @@ def q8_marker(fields, report, failed, request):
 
 
 def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=False, calibration=None,
-             long_test=None, measure=False, prefill_cancel=False, studio85=False):
+             long_test=None, measure=False, prefill_cancel=False, studio85=False, plain89=False):
     """Check one continuous, serial chat run, including the runner's idle markers."""
     if type(context) is not int or context <= 0 or type(idle_seconds) is not int or idle_seconds <= 0:
         raise ValueError("Positive integer context and idle_seconds required")
@@ -615,6 +619,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
     import profile87
     paths87 = {}
     paths88 = {}
+    pending_gpu88 = None
     import profile88
     paths84, paths85, paths86 = {}, {}, {}
     retention = retention80.Retention(context)
@@ -633,6 +638,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             if (not generation or identity[2] != "gufo-nano"
                     or not re.search(rf"\bdraft=mtp, vision=on, context={context}(?:\s|$)", line)):
                 failed.add("engine_identity")
+            elif generation == 88 and budget82.get("requested_mib") == 4096:
+                counts.update(profile=identity[2], draft="mtp")
             counts["generation"] = generation
             if (generation in (82, 83, 84, 85, 86, 87, 88) or protocol in ("G82", "G83", "G84", "G85", "G86", "G87", "G88")) and protocol != f"G{generation}":
                 failed.add("mixed_session")
@@ -663,15 +670,35 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                     "forward" not in chats[-1] or "done" in chats[-1] or "end" in chats[-1])):
                 failed.add("native88_order")
             try:
-                profile88.observe(paths88, line)
+                pair = profile88.observe(paths88, line)
+                if pair is not None:
+                    if pending_gpu88 is not None:
+                        paths88["gpu_pair_error"] = True
+                    pending_gpu88 = pair
             except (ValueError, KeyError, TypeError, ArithmeticError, IndexError):
                 paths88["invalid"] = True
+                event88 = f.get("event")
+                if event88 not in ("trial88", "nano_gpu88", "nano_mode88", "nano_mtp88", "nano_lookup88"):
+                    event88 = "unknown"
+                bad = paths88.setdefault("rejected_markers", {})
+                bad[event88] = bad.get(event88, 0) + 1
                 failed.add("native88_marker")
         observe83(pairs, paths83)
         observe84(pairs, paths84)
         observe85(pairs, paths85)
         if profile87.observe(pairs, paths87) and generation not in (87, 88):
             failed.add("mixed_session")
+        # Gpu88::Read reports the outer pair immediately during verification.
+        # Report87 closes that same single-slot step. Check before aggregation
+        # can hide an omitted event compensated by a duplicate of equal width.
+        if f.get("event") == "nano_step87" and paths88.get("mode") in profile88.MODES:
+            if profile88.config(paths88["mode"])["profile"]:
+                outer = tuple(_number(f, key) for key in ("rows", "trunk_us", "head_us"))
+                if pending_gpu88 != outer:
+                    paths88["gpu_pair_error"] = True
+                else:
+                    paths88["gpu_pairs"] = paths88.get("gpu_pairs", 0) + 1
+                pending_gpu88 = None
         pair86 = observe86(pairs, paths86)
         if ("event", "nano_verify86") in pairs or ("event", "nano_mtp86") in pairs:
             if generation not in (86, 87, 88):
@@ -923,7 +950,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             if generation in FROM_G80:
                 filter80.finish(chats[-1], counts["requests"][-1], failed)
             if generation in FROM_G73:
-                _check_native(chats[-1], counts["requests"][-1], measure, cancelling, missing, failed)
+                _check_native(chats[-1], counts["requests"][-1], measure, cancelling, missing, failed, plain89=plain89)
         if event == "nano_q8_80":
             if generation not in FROM_G80:
                 failed.add("native_generation")
@@ -1139,6 +1166,8 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
                      or paths85.get("compact") != 1 or paths85.get("full", 0) > 1):
         failed.add("studio_sampling_unverified")
     if paths88:
+        if pending_gpu88 is not None:
+            paths88["gpu_pair_error"] = True
         counts["native88"] = dict(scope="log", **paths88)
         if generation != 88:
             failed.add("mixed_session")
@@ -1148,7 +1177,13 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
             failed.add("native87_marker")
     if paths86:
         counts["native86"] = dict(scope="log", **paths86)
-    if generation in (86, 87, 88) and (studio85 or "total" in paths86) and cancel_index is None:
+    if plain89:
+        if (not studio85 or not measure or generation != 88 or cancel_index is not None
+                or paths88.get("mode") not in profile88.PLAIN or paths87
+                or paths86 != {"launch_top32":1} or not counts.get("draft_rounds")
+                or any(k in counts for k in ("draft_sources","verify_costs","fast81"))):
+            failed.add("plain89_evidence")
+    elif generation in (86, 87, 88) and (studio85 or "total" in paths86) and cancel_index is None:
         if not paths86.get("total") or paths86["total"]["rounds"] != sum(
                 cell["rounds"] for cell in counts.get("verify_costs", {}).values()):
             missing.add("verify_coverage86")
@@ -1191,7 +1226,7 @@ def evaluate(lines, *, context=8192, idle_seconds=60, cancel_index=None, live=Fa
         _compare(counts, calibration, failed, missing, studio_long=studio_long)
     if long_test is not None:
         _long_run(counts, long_test, failed, missing)
-    if generation in FROM_G81 and measure and counts.get("draft_rounds") and "fast81" not in counts:
+    if not plain89 and generation in FROM_G81 and measure and counts.get("draft_rounds") and "fast81" not in counts:
         missing.add("host81")
     if generation in FROM_G79 and measure and "loaded_hip_sha256" not in counts:
         missing.add("loaded_hip")

@@ -17,29 +17,33 @@ ROW = re.compile(EVENT + "".join(
     for k in FIELDS))
 
 
-def require(ok):
+class MarkerError(ValueError):
+    """Fixed labels only. Never copy a decoder error or raw log into the report."""
+
+
+def require(ok, category="shape"):
     if not ok:
-        raise ValueError("invalid nano_gpu88 event")
+        raise MarkerError(category)
 
 
-def parse(line: str) -> dict | None:
+def _decode(line: str) -> dict | None:
     marker = re.search(r"(?<!\S)event=nano_gpu88(?=\s|$)", line)
     if not marker:
         return None
     prefix = line[:marker.start()]
-    require("event=" not in prefix and "\n" not in prefix and "\r" not in prefix)
+    require("event=" not in prefix and "\n" not in prefix and "\r" not in prefix, "prefix")
     record = ROW.fullmatch(line[marker.start():].removesuffix("\n").removesuffix("\r"))
-    require(record is not None)
+    require(record is not None, "schema")
     v = {k: val if k in LABELS else int(val) for k, val in zip(FIELDS, record.groups())}
     rows, prev, keep = v["rows"], v["prev"], v["keep"]
     require(1 <= rows <= 8 and 0 <= keep <= prev <= 8 and bool(prev) == bool(keep))
     require(0 <= v["pos"] <= 2147483647 - rows and 0 <= v["block"] < 256)
     require(0 <= v["replay"] <= 8 and 0 <= v["settled"] <= 8)
-    require(not (v["replay"] and v["settled"]))
+    require(not (v["replay"] and v["settled"]), "transition")
     if prev:
-        require(v["replay"] + v["settled"] == (keep if prev > 1 else 0))
+        require(v["replay"] + v["settled"] == (keep if prev > 1 else 0), "transition")
     else:
-        require(not v["settled"])  # Untraced producers may supply a replay.
+        require(not v["settled"], "transition")  # Untraced producers may supply a replay.
     require(all(v[k] in (0, 1) for k in ("route", "hold", "idx", "e2", "valid")))
     route = v["route"]
     require(not route or v["ffn"] == "moe")
@@ -60,44 +64,91 @@ def parse(line: str) -> dict | None:
     else:
         require(v["splits"] == -1 and v["dsa"] == "none" and not v["idx"])
 
-    def timings(keys, expected):
-        for key in keys.split():
-            value = v[key + "_us"]
-            require(-1 <= value <= 1000000000)
-            if not expected:
-                require(value == -1)
-            elif v["valid"]:
-                require(value >= 0)
-
-    timings("trunk head embed block read mix bridge ffn tail", True)
-    timings("router latent up down wait fork side", route)
-    timings("index iwait select", v["idx"])
-    timings("attn", mqa)
-    if v["valid"]:
-        require(v["embed_us"] + v["block_us"] <= v["trunk_us"] + 2)
-        require(v["side_us"] <= v["fork_us"] + 1 <= v["block_us"] + 2)
-        require(v["index_us"] <= v["mix_us"] + 1)
-        require(v["attn_us"] <= v["mix_us"] + 1)
-        require(v["select_us"] + v["iwait_us"] + v["attn_us"] <= v["mix_us"] + 2)
-        parts = sum(v[k + "_us"] for k in ("read", "mix", "bridge", "ffn", "tail"))
-        if route:
-            parts += v["wait_us"]
-            require(sum(v[k + "_us"] for k in ("router", "latent", "up", "down")) <=
-                    v["side_us"] + 3)
-            require(v["wait_us"] <= v["fork_us"] + 1)
-            require(parts <= v["block_us"] + 4)
-            # HC -> Mixed -> FFN -> Join -> Joined are consecutive on
-            # stream_, including held single-row experts. Joined -> Exit
-            # can still do latent_up. Do not add side-stream durations.
-            span = v["mix_us"] + v["bridge_us"] + v["ffn_us"] + v["wait_us"]
-            # HIP returns float milliseconds. Allow extra quantization
-            # for a block lasting several seconds.
-            slack = v["block_us"] // (1 << 21)
-            require(abs(span - v["fork_us"]) <= 3 + slack)
-            require(v["read_us"] + v["fork_us"] + v["tail_us"] <= v["block_us"] + 2 + slack)
-        else:
-            require(abs(parts - v["block_us"]) <= 3)
+    for field, expected in _intervals(v):
+        value = v[field + "_us"]
+        require(-1 <= value <= 1000000000, "time_range")
+        if not expected:
+            require(value == -1, "unexpected_time")
+        elif v["valid"]:
+            require(value >= 0, "missing_time")
     return v
+
+
+def _intervals(v):
+    for expected, fields in (
+        (True, "trunk head embed block read mix bridge ffn tail"),
+        (v["route"], "router latent up down wait fork side"),
+        (v["idx"], "index iwait select"),
+        (v["mixer"] == "mqa", "attn"),
+    ):
+        for field in fields.split():
+            yield field, expected
+
+
+def _timing_reason(v):
+    """First failed invariant. Native checks mirror Gpu88::Read in native88/gpu.py."""
+    if not v["valid"]:
+        for field, expected in _intervals(v):
+            if expected and v[field + "_us"] < 0:
+                return "missing_" + field
+    if v["block_us"] > v["trunk_us"] + 1:
+        return "block_gt_trunk"
+    if v["side_us"] > v["fork_us"] + 1:
+        return "side_gt_fork"
+    if v["fork_us"] > v["block_us"] + 1:
+        return "fork_gt_block"
+    if v["index_us"] > v["mix_us"] + 1:
+        return "index_gt_mix"
+    if v["embed_us"] + v["block_us"] > v["trunk_us"] + 2:
+        return "embed_block_gt_trunk"
+    if not v["valid"]:
+        return "native_unspecified"
+    # Extra cross-checks. Keep independent rounding bounds, even for the
+    # diagnostic path. Never add side-stream durations to the main stream.
+    if v["attn_us"] > v["mix_us"] + 1:
+        return "attention_gt_mix"
+    if v["select_us"] + v["iwait_us"] + v["attn_us"] > v["mix_us"] + 2:
+        return "index_join_attention_gt_mix"
+    parts = sum(v[k + "_us"] for k in ("read", "mix", "bridge", "ffn", "tail"))
+    if not v["route"]:
+        return "main_span" if abs(parts - v["block_us"]) > 3 else None
+    if sum(v[k + "_us"] for k in ("router", "latent", "up", "down")) > v["side_us"] + 3:
+        return "experts_gt_side"
+    if v["wait_us"] > v["fork_us"] + 1:
+        return "wait_gt_fork"
+    if parts + v["wait_us"] > v["block_us"] + 4:
+        return "main_wait_gt_block"
+    # HC -> Mixed -> FFN -> Join -> Joined are consecutive on stream_.
+    # HIP returns float milliseconds. Allow extra quantization for long blocks.
+    span = v["mix_us"] + v["bridge_us"] + v["ffn_us"] + v["wait_us"]
+    slack = v["block_us"] // (1 << 21)
+    if abs(span - v["fork_us"]) > 3 + slack:
+        return "fork_span"
+    if v["read_us"] + v["fork_us"] + v["tail_us"] > v["block_us"] + 2 + slack:
+        return "read_fork_tail_gt_block"
+    return None
+
+
+def parse(line: str) -> dict | None:
+    """Strict standalone reader, including all temporal cross-checks."""
+    v = _decode(line)
+    if v and v["valid"]:
+        require(_timing_reason(v) is None, "timing")
+    return v
+
+
+def observe(stats, line):
+    """Only structurally complete GPU events may account for a step."""
+    try:
+        v = _decode(line)
+        require(v is not None, "schema")
+        require(stats.setdefault("mx", v["mx"]) == v["mx"], "mx_mode")
+    except MarkerError as exc:
+        _sum(stats.setdefault("gpu_rejected", {}), **{str(exc): 1})
+        raise
+    stats["used"] = stats.get("used", 0) | v["used"]
+    add(stats.setdefault("gpu", {}), v)
+    return v["rows"], v["trunk_us"], v["head_us"]
 
 
 def _sum(dest, **amounts):
@@ -116,8 +167,16 @@ def _bucket(result, name, key, v, times):
 
 def add(result: dict, v: dict):
     """Separate aggregates per run. Never retain positions or individual events."""
-    _sum(result, events=1, valid=v["valid"], invalid=1-v["valid"])
-    if not v["valid"]:
+    reason = _timing_reason(v)
+    _sum(result, events=1, valid=int(reason is None), invalid=int(reason is not None))
+    if reason:
+        _sum(result, timing_rejected=v["valid"], native_invalid=1-v["valid"])
+        _sum(result.setdefault("reasons", {}), **{reason: 1})
+        # The outer pair is independently reported in nano_step87. Keep
+        # rejected sums separate, exclusively for coverage reconciliation.
+        _bucket(result, "excluded_width", str(v["rows"]), v, "trunk head")
+        path = f'{v["mixer"]}.{v["ffn"]}.side{v["route"]}.idx{v["idx"]}'
+        _sum(result.setdefault("excluded_paths", {}), **{path: 1})
         return
     n, pos = v["rows"], v["pos"]
     context = ("dense" if pos+n <= 2048 else "lt16k" if pos < 16384 else

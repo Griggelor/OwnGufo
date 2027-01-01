@@ -107,7 +107,7 @@ def _media_ranges(images, covered, size=None):
     return (old and size - covered <= 1 << 20) or (medium and (5 << 19) <= size <= (4 << 20))
 
 
-def host_evidence82(safety, plans, summaries, ambiguous):
+def host_evidence82(safety, plans, summaries, ambiguous, *, generation=None):
     """Keep admission, optional backing and observed low water marks separate."""
     data = {}
     seen = set()
@@ -163,7 +163,9 @@ def host_evidence82(safety, plans, summaries, ambiguous):
         if plans:
             value = plans[0].get("checkpoint_bytes")
             budget["plan_bytes"] = 0 if value == "off" else value
-        key = budget_key82(dict(cache_budget82=budget, capacity_plan=capacity))
+        plan = plans[0] if plans else {}
+        key = budget_key82(dict(cache_budget82=budget, capacity_plan=capacity, generation=generation,
+                                profile=plan.get("profile"), draft=plan.get("draft")))
         data["budget_consistent"] = key is not None
         if key is not None:
             data.update(requested_mib=key[0], floor_mib=key[1], selected_bytes=key[2], backing_limit_bytes=key[3])
@@ -613,7 +615,7 @@ def summarize(lines):
                 plan["checkpoint_bytes"] = "off"
             if f.get("draft") in ("mtp","dflash2"):
                 plan["draft"] = f["draft"]
-            if f.get("profile") in ("gufo-qwen4-q4", "gufo-qwen4-q8"):
+            if f.get("profile") in ("gufo-qwen4-q4", "gufo-qwen4-q8", "gufo-nano"):
                 plan["profile"] = f["profile"]
             plans.append(plan)
         elif event == "chat_options":
@@ -762,7 +764,8 @@ def summarize(lines):
         result["native82"] = dict(scope="log", **native82)
     if malformed_guards:
         result["guard_anomalies81"] = malformed_guards
-    evidence = host_evidence82(safety, plans, summaries, ambiguous82 or malformed_guards or len(revisions) > 1)
+    evidence = host_evidence82(safety, plans, summaries, ambiguous82 or malformed_guards or len(revisions) > 1,
+                               generation=next(iter(revisions), None))
     if evidence is not None:
         result["host82"] = evidence
     if scans:

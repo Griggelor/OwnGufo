@@ -20,12 +20,16 @@ import test_profile87
 from checks import field64
 
 
-def gpu(rows):
+def gpu(rows,mask=0):
     v = dict.fromkeys(gpu88parse.FIELDS, -1)
     v.update(rows=rows, prev=0, keep=0, replay=0, settled=0, pos=128000, block=1,
              mixer="gdp", ffn="dense", route=0, hold=0, e2=0, mx=0, used=0, dsa="none",
              idx=0, trunk_us=5200, head_us=890, embed_us=8, block_us=100, read_us=5,
              mix_us=34, bridge_us=11, ffn_us=38, tail_us=12, valid=1)
+    if mask:
+        v.update(ffn="moe",route=1,mx=mask,used=mask & (51 if rows==1 else 60),
+                 router_us=8,latent_us=10,up_us=20,down_us=30,side_us=74,wait_us=3,
+                 fork_us=86,tail_us=9)
     return gpu88parse.EVENT+" "+" ".join(f"{k}={x}" for k,x in v.items())
 
 
@@ -91,8 +95,13 @@ def series(report, experiment):
             r["native87"]["total"]["timed"]=0
             r["native88"] = dict(mode=mode)
             r.pop("timing88",None)
-        elif mode=="check-mx":
-            s.update(mx=63, used=63)
+        elif mode.startswith("check-") and experiment in obs.MX:
+            # Exercise the actual parser and the actual sampled widths.
+            for key in ("gpu","mx","used"):
+                del s[key]
+            for key, row in r["native87"]["by_rows"].items():
+                for _ in range(row["timed"]):
+                    gpu88parse.observe(s,gpu(int(key.split("_")[-1]),obs.MX[experiment]))
         elif mode=="check-lookup":
             s.update(active=1)
             s["lookup"].update(trials=2, dispatched=0)
@@ -167,15 +176,29 @@ class Evidence(unittest.TestCase):
                               mtp=dict(mode="worth",aborted_calls=3,stops={"abort":1}))
         self.assertIn("trial88_draft_coverage",obs.check(bad,"worth"))
 
+    def test_hidden_extra_zero_draft_step(self):
+        def extra(lines):
+            step = test_profile87.make(0,0,1,"mtp").replace("trunk_us=5200 head_us=890","trunk_us=-1 head_us=-1")
+            lines.insert(next(i for i,s in enumerate(lines) if "event=nano_cost79 " in s), step)
+            return lines
+        result = simulate("control",extra)
+        self.assertIn("trial89_emitted",result["reasons"])
+        runs = series(simulate(),"noise")
+        runs[-1]["requests"][0]["generated_tokens"]+=1
+        with self.assertRaises(ValueError):
+            obs.comparison(runs,"noise")
+
     def test_series_guards(self):
         report=simulate()
-        for exp in ("noise","overhead","mx","lookup"):
+        # No width-one sample in this recording. The complete mask is unproven.
+        self.assertIn("path_not_observed",obs.comparison(series(report,"mx"),"mx")["reasons"])
+        for exp in ("noise","overhead","group","lookup"):
             runs=series(report,exp)
             result=obs.comparison(runs,exp)
             self.assertEqual(result["comparable"], exp!="lookup",result)
             self.assertEqual(result["delta_ms"],[0]*4)
             self.assertEqual(result["count"],8 if exp in ("noise","overhead") else 10)
-            if exp=="mx":
+            if exp=="group":
                 runs[1]["native88"]["used"]=60
                 self.assertIn("path_not_observed",obs.comparison(runs,exp)["reasons"])
             if exp=="lookup":
@@ -184,7 +207,7 @@ class Evidence(unittest.TestCase):
                 self.assertEqual(obs.comparison(runs,exp)["reasons"],["policy_changes_work"])
             runs[-1]["run_info"]["scheme_end"]="unknown"
             runs[-1]["run_info"]["model_stat"]="b"*64
-            runs[-1]["requests"][0]["generated_tokens"]+=1
+            runs[-1]["requests"][0]["prefill_tokens"]+=1
             self.assertTrue({"inputs","power","different_work"}<=set(obs.comparison(runs,exp)["reasons"]))
             with self.assertRaises(ValueError):
                 obs.comparison(runs[:-1],exp)
@@ -208,6 +231,7 @@ class Modes(unittest.TestCase):
                                  obs.flags(mode))
                 self.launch(p.config.NATIVE88, env=dict(OWNGUFO_FIELD_TEST="1", OWNGUFO_TRIAL88=mode))
                 _, env, _ = self.started[-1]
+                self.assertEqual("OWNGUFO_TRACE73" in env, mode not in obs.PLAIN)
                 for k,v in obs.flags(mode).items():
                     self.assertEqual(env[k],v)
             for extra in (["--nano-trace"],["--memory-plan"],["--nano-trial87","profile"]):

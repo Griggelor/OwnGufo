@@ -9,7 +9,8 @@ import profile87
 MX = {"mx": 63, "values": 21, "scales": 42, "single": 3, "group": 12, "pairs": 48}
 DRAFT = ("worth", "next1", "next2", "next3")
 TRIALS = (*MX, *DRAFT, "lookup", "head")
-MODES = ("control", "observe", *TRIALS, *("check-" + name for name in TRIALS))
+PLAIN = ("plain", *("plain-"+x for x in TRIALS))
+MODES = ("control", "observe", *PLAIN, *TRIALS, *("check-" + name for name in TRIALS))
 EVENT = re.compile(r"(?<!\S)event=(nano_\w+88|trial88)(?=\s|$)")
 
 
@@ -17,7 +18,7 @@ def config(mode):
     if mode not in MODES:
         raise ValueError("Invalid G88 mode")
     profile = mode == "observe" or mode.startswith("check-")
-    name = mode.removeprefix("check-")
+    name = mode.removeprefix("check-").removeprefix("plain-")
     return dict(profile=int(profile), mx=MX.get(name, 0), lookup=int(name == "lookup"),
                 mtp=name if name in DRAFT else "observe" if profile else "off",
                 head=int(name == "head"))
@@ -63,11 +64,7 @@ def observe(stats, line):
             raise ValueError("mode marker")
         stats.update(announced=m[1], mtp_trace=int(m[2]))
     elif event == "nano_gpu88":
-        v = gpu88parse.parse(line)
-        if v is None or stats.setdefault("mx", v["mx"]) != v["mx"]:
-            raise ValueError("gpu mode")
-        stats["used"] = stats.get("used", 0) | v["used"]
-        gpu88parse.add(stats.setdefault("gpu", {}), v)
+        return gpu88parse.observe(stats, line)
     elif event == "nano_lookup88":
         v = lookup88parse.parse(line)
         if v is None or stats.setdefault("active", v["active"]) != v["active"]:
@@ -90,6 +87,11 @@ def coverage(report, c):
     errors = profile87.check(report, "head" if c["head"] else "profile")
     if not c["profile"]:
         errors.discard("profile87_timing")
+    # These synthetic Studio requests must finish normally, without a direct
+    # fallback. A zero-draft step still emits one verified target token.
+    if not errors and (g.get("direct") or g["total"]["steps"] + g["total"]["accepted"]
+                       != report["requests"][0].get("generated_tokens")):
+        errors.add("trial89_emitted")
     if errors:
         return errors
 
@@ -116,25 +118,94 @@ def coverage(report, c):
                 or l.get("hits") != expected_hits+l.get("via_mtp",0)
                 or l.get("shadow",{}).get("broken")):
             errors.add("trial88_lookup_coverage")
-        def widths(groups, gpu):
-            out = {}
-            for name,v in groups.items():
-                width = int(name.rsplit(".r" if gpu else "_",1)[1])
-                row = out.setdefault(width,[0,0,0])
-                for i,k in enumerate(("n" if gpu else "timed","trunk_us","head_us")):
-                    row[i] += v.get(k,0)
-            return out
-        if widths(by,False) != widths(s.get("gpu",{}).get("width",{}),True):
-            errors.add("trial88_gpu_coverage")
     return errors
+
+
+def gpu_coverage(report):
+    """Keep accepted samples distinct from outer step pairs and unknown gaps."""
+    s = report.get("native88", {})
+    gpu = s.get("gpu", {})
+    g = report.get("native87", {})
+    total = g.get("total", {})
+    expected = total.get("timed")
+    events, valid = gpu.get("events", 0), gpu.get("valid", 0)
+    invalid = gpu.get("invalid", 0)
+    # Legacy G88 recorded valid=0 only. No cause survives in those summaries.
+    native = gpu.get("native_invalid", invalid)
+    rejected = gpu.get("timing_rejected", 0)
+    reasons = gpu.get("reasons", {})
+    result = dict(expected=expected, events=events, valid=valid, native_invalid=native,
+                  timing_rejected=rejected, reasons=reasons,
+                  missing=max(0, expected-events) if expected is not None else None,
+                  matched=False, complete=False)
+    legacy = (report.get("adapter_revision") == "G88" and not invalid
+              and report.get("package_version", "G88") == "G88")
+    if (not expected or events != expected or valid + invalid != events
+            or any(type(n) is not int or n < 0 for n in
+                   (expected, events, valid, native, rejected, invalid, *reasons.values()))
+            or native + rejected != invalid or invalid != sum(reasons.values())
+            or s.get("invalid") or s.get("gpu_rejected") or s.get("gpu_pair_error")
+            or s.get("gpu_pairs", expected if legacy else None) != expected):
+        return result
+
+    # Compare both time totals and the width distribution. An omitted or
+    # corrupt GPU record is never inferred from the G87 remainder.
+    def insert(out, width, row, count):
+        sums = out.setdefault(width, [0, 0, 0])
+        for i, key in enumerate((count, "trunk_us", "head_us")):
+            sums[i] += row.get(key, 0)
+
+    def totals(groups):
+        return [sum(row[i] for row in groups.values()) for i in range(3)]
+
+    reference, measured = {}, {}
+    for key, row in g.get("by_rows", {}).items():
+        insert(reference, key.rsplit("_", 1)[1], row, "timed")
+    for key, row in gpu.get("width", {}).items():
+        insert(measured, key.rsplit(".r", 1)[1], row, "n")
+    if totals(measured) != [valid, gpu.get("trunk_us", 0), gpu.get("head_us", 0)]:
+        return result
+    for width, row in gpu.get("excluded_width", {}).items():
+        insert(measured, width, row, "n")
+    if measured == reference and totals(measured) == [
+            expected, total.get("trunk_us"), total.get("head_us")]:
+        result.update(matched=True, complete=invalid == 0)
+    return result
+
+
+def partial_observe(report):
+    """Diagnostic-only eligibility. Call after independent field and process checks."""
+    if (report.get("trial88") != "observe" or report.get("verdict") not in ("pass", "partial")
+            or report.get("reasons") not in ([], ["trial88_gpu_coverage"])
+            or report.get("studio_sample", {}).get("verified_fields") != 32
+            or check(report, "observe") != {"trial88_gpu_coverage"}
+            or report["requests"][0].get("finish") != "stop"
+            or report["native88"].get("mx") != 0):
+        return False
+    gpu = gpu_coverage(report)
+    return gpu["matched"] and 0 < gpu["valid"] < gpu["expected"]
 
 
 def check(report, mode):
     c = config(mode)
     s = report.get("native88", {})
     errors = set()
-    if s.get("mode") != mode or s.get("invalid") or report.get("generation") != 88:
+    if (s.get("mode") != mode or s.get("invalid") or s.get("rejected_markers")
+            or report.get("generation") != 88):
         errors.add("trial88_identity")
+    if mode in PLAIN:
+        # Distinct evidence contract. No per-step attribution in a Studio timing.
+        target = dict(scope="log", mode=mode)
+        if c["mtp"] != "off":
+            target.update(announced=c["mtp"], mtp_trace=0)
+        if (s != target or report.get("package_version") != "G89"
+                or report.get("native86") != {"scope":"log","launch_top32":1}
+                or report.get("native85",{}).get("compact") != 1
+                or len(report.get("requests",())) != 1 or not report.get("mtp_sources")
+                or not report.get("draft_rounds") or not report.get("draft_proposed")
+                or any(k in report for k in ("native87","verify_costs","draft_sources","fast81"))):
+            errors.add("plain89_evidence")
+        return errors
     if s and not s.get("invalid"):
         errors.update(coverage(report,c))
     if not c["profile"]:
@@ -149,10 +220,8 @@ def check(report, mode):
             errors.add("trial88_unexpected_mtp")
         return errors
     totals = report.get("native87", {}).get("total", {})
-    gpu, mtp = s.get("gpu", {}), s.get("mtp", {})
-    if not (gpu.get("events") and gpu.get("events") == gpu.get("valid") == totals.get("timed")
-            and gpu.get("trunk_us") == totals.get("trunk_us")
-            and gpu.get("head_us") == totals.get("head_us") and s.get("mx") == c["mx"]):
+    mtp = s.get("mtp", {})
+    if not gpu_coverage(report)["complete"] or s.get("mx") != c["mx"]:
         errors.add("trial88_gpu_coverage")
     if (s.get("announced") != c["mtp"] or s.get("mtp_trace") != 1 or mtp.get("mode") != c["mtp"]
             or mtp.get("aborted_calls") or mtp.get("calls") != totals.get("calls")):
@@ -219,12 +288,13 @@ def evidence(report):
     s = report["native88"]
     c = config(s["mode"])
     m = s.get("mtp", {})
-    out = dict(settings=c, field_trace=True, gpu_samples=s.get("gpu", {}).get("valid", 0),
+    out = dict(settings=c, field_trace=s["mode"] not in PLAIN, gpu_samples=s.get("gpu", {}).get("valid", 0),
                mx_observed=s.get("used", 0), lookup_trials=s.get("lookup", {}).get("trials", 0),
                lookup_dispatched=s.get("lookup", {}).get("dispatched", 0),
                mtp_calls=m.get("calls", 0), mtp_discarded=m.get("discarded", {}),
                head_rows=report.get("native87", {}).get("head_submission"))
     if c["profile"]:
+        out["gpu_coverage"] = gpu_coverage(report)
         out["analysis88"] = diagnostics(s)
         out.update(profile87.insights(report["native87"], report["requests"][0]))
     return out
@@ -239,6 +309,52 @@ def plan(experiment):
     # First prove the dispatch separately. Keep it out of the performance pairs.
     runs = [] if experiment in ("noise", "overhead") else ["observe", "check-" + experiment]
     return runs + ["control" if x == "A" else challenge for x in "ABBABAAB"]
+
+
+def mx_proof(report, expected):
+    """Rebuild sampled activation, including the shapes unable to use a requested bit."""
+    from collections import Counter
+    try:
+        stats = report["native88"]
+        groups = stats["gpu"]
+        def size(row):
+            n = row["n"]
+            if type(n) is not int or n <= 0:
+                raise ValueError("count")
+            return n
+        pairs = stats.get("gpu_pairs",groups["events"] if report.get("package_version","G88")=="G88" else None)
+        if not (stats["mx"] == expected == stats["used"] and expected in MX.values()
+                and groups["valid"] == groups["events"] == pairs):
+            return False
+        # The aggregate bitset alone cannot prove seeing both single and grouped Up.
+        main, routed, paths, masks = Counter(), Counter(), Counter(), Counter()
+        for key,row in groups["main"].items():
+            region,width,mixer,ffn,side = key.split(".")
+            if mixer not in gpu88parse.LABELS["mixer"] or ffn not in gpu88parse.LABELS["ffn"]:
+                return False
+            main[region+"."+width] += size(row)
+            if side == "side1" and ffn == "moe":
+                routed[region,width,mixer] += size(row)
+            elif side == "side0":
+                masks[f"{expected}.0"] += size(row)
+            else:
+                return False
+        used = 0
+        for key,row in groups["experts"].items():
+            region,width,mixer,hold,e2,mask = key.split(".")
+            bits = expected & (51 if width == "r1" else 60)
+            if (not re.fullmatch("r[1-8]",width) or mask != f"used{bits}"
+                    or hold not in ("hold0","hold1") or hold=="hold1" and width!="r1"
+                    or e2 not in ("e2_0","e2_1")):
+                return False
+            used |= bits
+            masks[f"{expected}.{bits}"] += size(row)
+            paths[region,width,mixer] += size(row)
+        return (used == expected and paths == routed and sum(main.values()) == groups["valid"]
+                and main == {key:size(row) for key,row in groups["width"].items()}
+                and masks == {key:size(row) for key,row in groups["mx"].items()})
+    except (ValueError,TypeError,KeyError,AttributeError):
+        return False
 
 
 def comparison(runs, experiment):
@@ -267,7 +383,7 @@ def comparison(runs, experiment):
             reasons.add("power")
     if len(order) == 10:
         proof = evidence(runs[1])
-        if (experiment in MX and proof["mx_observed"] != MX[experiment]
+        if (experiment in MX and not mx_proof(runs[1],MX[experiment])
                 or experiment == "lookup" and not proof["lookup_dispatched"]
                 or experiment == "head" and proof["head_rows"] != 3):
             reasons.add("path_not_observed")

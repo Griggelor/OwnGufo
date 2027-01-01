@@ -27,8 +27,11 @@ def budget_key82(run):
     cap = selected * mib
     too_small = 0 < requested < 44
     reason = "too_small" if too_small else "pressure" if selected < requested else "requested"
-    if (requested > 2048 or (too_small and selected != 0)
-            or selected not in {min(requested, tier) for tier in (0, 512, 1024, 2048)}
+    wide = (requested == 4096 and type(run.get("generation")) is int and run["generation"] == 88
+            and run.get("profile") == "gufo-nano" and run.get("draft") == "mtp")
+    tiers = (0, 512, 1024, 2048, 4096) if wide else (0, 512, 1024, 2048)
+    if ((requested > 2048 and not wide) or (too_small and selected != 0)
+            or selected not in {min(requested, tier) for tier in tiers}
             or plan["floor_mib"] < 8192 or plan["startup_mib"] != 512 or plan["working_mib"] != 3072
             or plan.get("reason") != reason or plan["disk_capacity_bytes"] or plan["disk_backing_bytes"]
             or plan.get("ram_cache") != ("on" if cap else "off")

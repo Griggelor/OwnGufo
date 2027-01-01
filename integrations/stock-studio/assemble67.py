@@ -90,7 +90,7 @@ def assemble(adapter, engine, root, target, source, engine_sha, native_source):
         z.extractall(root)
     manifest = root / "manifest.json"
     info = json.loads(manifest.read_bytes())
-    require(info["adapter"] == "G88" and info["source"] == source and
+    require(info["adapter"] == "G88" and info["package_version"] == "G89" and info["source"] == source and
             info["runtime_sha256"] == PY_SHA and info["engine"] is None and
             info["sha256"] == hashes(root), "Bad adapter manifest")
     a = root / "Adapter"

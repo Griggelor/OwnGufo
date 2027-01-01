@@ -1,6 +1,6 @@
 """A request to disable expert streaming is weaker than a strict allocator."""
 from pathlib import Path
-from budget67 import qwen_limit
+from budget67 import qwen_limit, wide_cache89
 from adapter_config import NATIVE82, NATIVE83, NATIVE84, NATIVE85, NATIVE86, NATIVE87, NATIVE88, PINNED, NATIVES, COUNTED, CAPACITY, native_hash
 
 def has_index82():
@@ -50,7 +50,9 @@ def configure(args, parts, label, note):
     args.strict_vram = strict
     if strict:
         if args.cache_ram_mib is not None and args.cache_ram_mib > 2048:
-            raise ValueError("Strict VRAM permits --cache-ram up to 2048 MiB. Use auto for up to 2048 MiB, or 0 to disable checkpoints.")
+            if args.cache_ram_mib != 4096 or not wide_cache89(parts, label):
+                raise ValueError("Strict VRAM permits --cache-ram up to 2048 MiB. "
+                                 "Only verified G89 Nano MTP also permits exactly 4096 MiB.")
         if args.cache_reserve_mib is not None and args.cache_reserve_mib < 8192:
             raise ValueError("Strict VRAM requires --cache-reserve-mib >= 8192.")
     qwen = parts.profile.name in ("gufo-qwen4-q4", "gufo-qwen4-q8")

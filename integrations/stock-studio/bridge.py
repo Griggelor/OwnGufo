@@ -74,7 +74,7 @@ HELP = f"""Gufo Studio adapter {ADAPTER_REVISION} for Nano, Flash-Next and Qwen4
 --direct                     native Gufo control, port 8091 by default
 --version                    show adapter version
 """
-VERSION = f"version: Gufo Studio {ADAPTER_REVISION}, MTP, DFlash2 and vision"
+VERSION = f"version: Gufo Studio {ADAPTER_REVISION}, package G89, MTP, DFlash2 and vision"
 
 
 def note(message):
@@ -1357,6 +1357,8 @@ def main(argv, home, direct=False):
             elif os.environ.get("OWNGUFO_Q8_CONTROL80") == "original":
                 env["OWNGUFO_Q8_BASE80"] = "1"
     if trial88:
+        if trial88 in profile88.PLAIN:
+            env.pop("OWNGUFO_TRACE73", None)
         env.update(profile88.flags(trial88))
         note(profile88.marker(trial88))
     if label in (NATIVE87, NATIVE88) and (trial87 or args.nano_trace):

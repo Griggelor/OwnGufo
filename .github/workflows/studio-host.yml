@@ -12,6 +12,9 @@ on:
       - 'integrations/stock-studio/lab85/suffix85.py'
       - 'integrations/stock-studio/lab85/check_suffix.py'
       - 'integrations/stock-studio/lab90/**'
+      - 'integrations/stock-studio/native89/**'
+      - 'integrations/stock-studio/lab99/**'
+      - '!integrations/stock-studio/lab99/**/*.md'
       - 'integrations/stock-studio/native88/**'
       - 'integrations/stock-studio/lab98/**'
       - '!integrations/stock-studio/lab98/**/*.md'
@@ -162,6 +165,19 @@ jobs:
           python3 -IB "$studio/lab96/verify/run.py" trial87
           python3 -IB "$studio/lab96/verify/sample.py" base trial87 --rust
           python3 -IB "$studio/lab98/run.py" trial87
+      - name: Verify G89 clocks, protected lookup bands and the optional two-prefix budget
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          studio=integrations/stock-studio
+          python3 -IB "$studio/native88/apply.py" trial87
+          python3 -IB "$studio/native89/apply.py" trial87
+          python3 -IB "$studio/lab99/gpu/replay.py"
+          python3 -IB "$studio/lab99/cache/layout.py" trial87
+          python3 -IB "$studio/lab99/lookup.py" trial87
+          python3 -IB "$studio/lab98/gpu/host.py" trial87
+          python3 -IB "$studio/lab98/mtp/host.py" trial87
+          python3 -IB "$studio/lab98/mtp/syntax.py" trial87
       - name: Reject mislabeled field series and recheck verification bounds
         run: |
           python3 -IB integrations/stock-studio/lab84/check_screen.py

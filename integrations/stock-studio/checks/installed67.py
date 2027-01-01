@@ -89,7 +89,7 @@ for variant in 'AB':
 
 def exercise(folder):
     info = json.loads((folder / "manifest.json").read_bytes())
-    if info["adapter"] != "G88":
+    if info["adapter"] != "G88" or info.get("package_version") != "G89":
         raise ValueError("Expected G88 adapter manifest")
     native = bool(info["native_overlay"])
     rt = folder / "Adapter/runtime"
@@ -123,7 +123,7 @@ def exercise(folder):
     valid = type(info.get("native_generation")) is int and info["native_generation"] == 88
     for host in ("llama-server.exe", "Gufo-Direct.exe"):
         banner = subprocess.check_output([folder / "Adapter" / host, "--version"], timeout=20)
-        if b"Gufo Studio G88," not in banner or (valid and NATIVE88.encode() not in banner):
+        if b"Gufo Studio G88, package G89," not in banner or (valid and NATIVE88.encode() not in banner):
             raise ValueError(f"Wrong adapter version in {host}")
     check = subprocess.run(probe+["--flash-plan", "--check-install"], capture_output=True, timeout=20)
     if check.returncode or check.stdout.strip() != b"Flash dialog OK":
@@ -138,9 +138,20 @@ def exercise(folder):
         raise ValueError(f"Broken reference check {check_ref!r}")
     subprocess.run([*probe[:-1], rt/"qwen88.py", "--check-install"], timeout=25, check=True)
     subprocess.run([*probe[:-1], rt/"series88.py", "--check-install"], timeout=25, check=True)
-    for v in ("workloads88.py","continuation88.py"):
+    for v in ("workloads88.py","continuation88.py","bench89.py","policy89.py"):
         subprocess.run([*probe[:-1], rt/v, "--check-install"], timeout=25, check=True)
     subprocess.run([*probe[:-1], rt/"warm88.py", "--check-install"], timeout=25, check=True)
+    for launcher in ("Nano-Alltag-G89", "Nano-G89", "Nano-G89-Lang", "Nano-Cache-G89", "Nano-Cache-G89-Plus",
+                     "Nano-Vergleich-G89"):
+        run = subprocess.run(["cmd.exe", "/d", "/c", str(rt.parent/(launcher+".cmd"))],
+                             input=b"nein\r\nx\r\n", timeout=30, capture_output=True)
+        if run.returncode or b"[ja/Nein]" not in run.stdout:
+            raise ValueError(f"G89 cancellation failed {launcher} {run.stdout[:240]!r}")
+    check89 = subprocess.run(["cmd.exe", "/d", "/c", "Nano-Analyse-G89.cmd", "--check-install"],
+                             cwd=rt.parent, input=b"x\r\n", timeout=30, capture_output=True)
+    if check89.returncode or b"G89 MTP" not in check89.stdout:
+        raise ValueError(f"G89 offline analysis arguments {check89!r}")
+    print("G89 launchers cancelled before model selection")
     for flags in (["--lab88","observe"], ["--lab88","mx","--long-context"], ["--lab87"], ["--lab87", "--long-context"], ["--verify-trial"], ["--studio-sample", "--long-context"], ["--studio-sample"], ["--qwen-budget"], ["--host-trial"], ["--filter-trial"], ["--q8-trial"], ["--boundary"], ["--prefill-cancel"], ["--plus"], ["--long-test"], ["--long-agent"], ["--switch-test"], ["--series"], ["--compare-6001"], ["--compare-6001", "--long-context"]):
         extra = subprocess.run(probe+flags+["--check-install"], capture_output=True, timeout=20, input=b"")
         if (extra.returncode, extra.stdout) != (check.returncode, check.stdout):

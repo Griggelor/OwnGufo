@@ -1,4 +1,4 @@
-"""Opt-in local Nano G88 continuation measurement. Only synthetic requests."""
+"""Opt-in local Nano G88 continuation and G89 pair measurements. Synthetic requests only."""
 import http.client
 import json
 from pathlib import Path
@@ -8,10 +8,13 @@ import socket
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import budget67
+import cache73
 import long73 as fixture
 import pairs72
 import probe70 as api
@@ -90,8 +93,116 @@ def exercise(count, send, report):
         same_generated_length=len({r["generated_tokens"] for r in group}) == 1,
         first_source=group[0]["cache_reuse"], return_source=group[1]["cache_reuse"],
         warm_observed=any(r["cached_tokens"] >= TARGET for r in rows[1:4]),
-        restore_observed=any(r["cache_reuse"] == "ram" for r in group),
+        restore_observed=any(r["cache_reuse"] == "ram" and r["cache_restore_bytes"] > 0 for r in group),
+        return_reuse=return_evidence(group[1], TARGET),
         fresh_positions=[r["prefill_tokens"] for r in rows[1:4]])
+
+
+# Separate opening seals keep the shorter pair from warming the long pair.
+PAIR_SEALS = {
+    fixture.BOUNDARY_TARGET: (("157264 403612 628148 324701", "752611 742589 169832 293405"),
+                              ("858114 524660 497357 127304", "632457 198754 320745 670140")),
+    TARGET: (VALUES[:2], ("360759 521794 628571 783924", CHANGED)),
+}
+
+
+def return_evidence(row, target):
+    cached = row["cached_tokens"]
+    source = row["cache_reuse"]
+    return dict(source=source, cached_tokens=cached, fresh_tokens=row["prefill_tokens"],
+                depth="full_prefix" if cached >= target else "partial" if cached else "miss",
+                ram_restored=source == "ram" and row["cache_restore_bytes"] > 0)
+
+
+def pair_preflight(parts, report, requested=2048):
+    # The adapter repeats this same gate immediately before loading the model.
+    args = SimpleNamespace(strict_vram=True, memory_plan=False, ctx_size=CONTEXT,
+                           cache_ram_mib=requested, cache_reserve_mib=8192, engine_label=api.config.NATIVE88)
+    def record(line):
+        data = dict(fields(line))
+        if data.get("event") == "memory_preflight":
+            report["preflight"] = {k:int(data[k]) for k in (
+                "dedicated_free_bytes", "dxgi_local_free_bytes", "gpu_required_bytes",
+                "ram_free_bytes", "commit_free_bytes", "host_required_bytes")
+                if data.get(k, "").isdigit()}
+    try:
+        budget67.require67(args, parts, record)
+    except ValueError:
+        raise Stop("memory_preflight") from None
+    report["preflight_selected_mib"] = args.cache_ram_mib
+    need(args.cache_ram_mib == requested, "budget_reduced")
+
+
+def pair_budget(state, requested=2048):
+    key = cache73.budget_key82(state)
+    need(key is not None and key[:2] == (requested, 8192), "cache_contract")
+    need(key[2:] == (requested << 20, requested << 20), "budget_reduced")
+
+
+def pair_backing(log, report):
+    # The pinned Nano layout uses 64 KiB pages. This is the payload pool,
+    # distinct from the host admission and the configured cache budget.
+    requested = report["requested_mib"]
+    marker = "G89 Nano extended checkpoint admission"
+    need(sum(marker in s for s in log) == int(requested == 4096), "cache_marker")
+    event = one(log, "event=backing_prepared ")
+    need(event.get("backing") == "host_pages" and event.get("schema") == "component-cache-v1",
+         "cache_backing")
+    sizes = {k:int(event[k]) for k in ("committed_bytes", "capacity_bytes", "prepare_ms")
+             if re.fullmatch(r"[0-9]{1,20}", event.get(k, ""))}
+    report["backing_prepared"] = sizes
+    pages = {2048: 28980, 4096: 58018}
+    need(sizes.get("committed_bytes") == sizes.get("capacity_bytes") == pages[requested] * 65536,
+         "cache_backing")
+
+
+def exercise_pairs(count, send, report):
+    """Two independent A–B–A–B histories per size with uncached controls."""
+    for target, seals in PAIR_SEALS.items():
+        trial = dict(target=target, calibration={}, returns={})
+        report.setdefault("pairs", []).append(trial)
+
+        def ask(step, raw, expected, initial=False):
+            name = str(target) + "_" + step
+            row, answer = send(name, raw, target=target, initial=initial)
+            report["rows"].append(row)
+            need(isinstance(answer, str) and answer.isascii() and len(answer) <= 512
+                 and answer.split() == expected.split(), "wrong_answer")
+            row["correct"] = True
+            need(row["count_delta"] == 0, "count")
+            if step.startswith("recompute"):
+                need(not row["cached_tokens"] and row.get("cache_miss_reason") == "disabled",
+                     "unexpected_reuse")
+            print(name, row["cache_reuse"], "neu", row["prefill_tokens"], "Cache",
+                  row["cached_tokens"], "TTFT ms", round(row["ttft_ms"], 2), flush=True)
+            return row, answer
+
+        histories = {}
+        for label, (alpha, bravo) in zip("AB", seals):
+            def register(rows, tags):
+                return payload(rows, tags).replace(VALUES[0].encode(), alpha.encode()).replace(
+                    VALUES[1].encode(), bravo.encode())
+
+            raw = fixture.calibrate(count, trial["calibration"].setdefault(label, {}),
+                                    payload=register, target=target)
+            _, answer = ask("cold_" + label, raw, alpha, initial=True)
+            histories[label] = json.loads(raw)["messages"] + [
+                dict(role="assistant", content=answer), user(QUESTIONS[0])]
+        returned = {label: ask("return_" + label, encode(histories[label]), bravo)
+                    for label, (_, bravo) in zip("AB", seals)}
+        for label, (_, bravo) in zip("AB", seals):
+            row, answer = returned[label]
+            cold, control = ask("recompute_" + label, encode(histories[label], False), bravo)
+            need(row["prompt_tokens"] == cold["prompt_tokens"], "request_drift")
+            evidence = return_evidence(row, target)
+            trial["returns"][label] = evidence
+            evidence["identical_output"] = answer == control
+            need(answer == control and row["generated_tokens"] == cold["generated_tokens"],
+                 "output_drift")
+            for key in ("ttft_ms", "client_ms"):
+                evidence["recompute_minus_return_" + key] = round(cold[key] - row[key], 3)
+        trial["both_full_prefix"] = all(r["depth"] == "full_prefix" for r in trial["returns"].values())
+        trial["both_ram_restored"] = all(r["ram_restored"] for r in trial["returns"].values())
 
 
 def fields(line):
@@ -144,7 +255,8 @@ def validate(lines, row):
 def guard(lines):
     baseline = None
     for line in lines:
-        need(not any(marker in line for marker in ("[ERROR]", "event=memory_stop", "event=load_failed",
+        need("event=memory_stop" not in line, "memory_stop")
+        need(not any(marker in line for marker in ("[ERROR]", "event=load_failed",
              "event=adapter_incomplete", "device_lost", "event=nano_wide result=failed")), "engine")
         if "event=memory" not in line and "event=strict_vram" not in line:
             continue
@@ -189,7 +301,7 @@ def run(argv, port, report):
         checked()
         return api.request(proc, port, key, body=raw, count_timeout=timeout)["input_tokens"]
 
-    def send(name, raw):
+    def send(name, raw, *, target=TARGET, initial=None):
         checked()
         start, state = len(lines), {}
         data = api.chat(proc, port, key, state, fixture.STEPS[0], raw)
@@ -199,7 +311,8 @@ def run(argv, port, report):
         row["step"] = name
         need(not row.get("usage_missing") and not row.get("usage_mismatch")
              and data.get("cache_persist") is False and row["cache_disk_queued_bytes"] == 0, "usage")
-        fixture.record_usage(data, int(name != "cold"), {"turns":[]}, target=TARGET)
+        first = name == "cold" if initial is None else initial
+        fixture.record_usage(data, int(not first), {"turns":[]}, target=target)
         validate(lines[start:], row)
         return row, reply(data)["content"]
 
@@ -229,7 +342,12 @@ def run(argv, port, report):
                      and not set(state["reasons"]) - {"chat","chat_window","idle_window","mtp_execution"}
                      and state.get("loaded_hip_sha256") == report["hip_runtime_sha256"], "startup_evidence")
                 report.update(cache_budget82=state["cache_budget82"], capacity_plan=state["capacity_plan"])
-                exercise(count, send, report)
+                if report.get("kind") == "cache_pair":
+                    pair_budget(state, report["requested_mib"])
+                    pair_backing(log, report)
+                    exercise_pairs(count, send, report)
+                else:
+                    exercise(count, send, report)
                 proc.stdin.write(b"field-stop\n")
                 proc.stdin.close()
                 need(proc.wait(timeout=20) == 0, "shutdown")
@@ -248,7 +366,8 @@ def run(argv, port, report):
     need(report["memory"]["samples"] > 0, "memory_samples")
 
 
-def launch(path):
+def launch(path, *, pair=False, requested=2048):
+    need(requested == 2048 or (pair and requested == 4096), "arguments")
     engine, hip = binding()
     first, profile = api.first_split(path)
     need(profile.name == "gufo-nano", "nano_only")
@@ -257,19 +376,33 @@ def launch(path):
     with socket.socket() as sock:
         sock.bind((api.HOST, 0))
         port = sock.getsockname()[1]
-    argv = api.command(first, port, context=CONTEXT) + ["--cache-ram-mib","2048"]
+    argv = api.command(first, port, context=CONTEXT) + ["--cache-ram-mib",str(requested)]
     report = dict(generation=88, adapter_revision=api.config.ADAPTER_REVISION, kind="continuation",
                   context=CONTEXT, profile=profile.name, draft="mtp", engine=engine, hip_runtime_sha256=hip,
                   model_stat=before, rows=[], verdict="incomplete", approved=False)
-    out = api.ADAPTER / ("Nano-G88-Fortsetzung-" + secrets.token_hex(8) + ".json")
+    if pair:
+        report.update(kind="cache_pair", package_version="G89", pairs=[], requested_mib=requested)
+    prefix = "Nano-G89-Cache-" if pair else "Nano-G88-Fortsetzung-"
+    if requested == 4096:
+        prefix += "Plus-"
+    out = api.ADAPTER / (prefix + secrets.token_hex(8) + ".json")
     out.touch(exist_ok=False)
     print("Bericht", out.name, flush=True)
     pairs72.replace_report(out, report)
     try:
+        if pair:
+            pair_preflight(parts, report, requested)
         run(argv, port, report)
         need(api.resolve(str(first), studio=True) == parts and pairs72.model_stat(parts) == before
              and binding() == (engine, hip), "changed_files")
-        report["verdict"] = "measured" if report["comparison"]["warm_observed"] else "no_deep_reuse"
+        if pair:
+            short, long = report["pairs"]
+            need([short["target"], long["target"]] == list(PAIR_SEALS), "pair_order")
+            report["verdict"] = "measured" if long["both_full_prefix"] else "no_pair_reuse_128k"
+            print("Beide Präfixe vollständig wiederverwendet (65.528 / 128.000)",
+                  short["both_full_prefix"], "/", long["both_full_prefix"])
+        else:
+            report["verdict"] = "measured" if report["comparison"]["warm_observed"] else "no_deep_reuse"
     except Stop as exc:
         report.update(verdict="failed", reason=str(exc) if re.fullmatch("[a-z_]{1,48}", str(exc)) else "guard")
         raise
@@ -283,15 +416,21 @@ def main(args):
     if args == ["--check-install"]:
         need(changed(payload([],0)) != payload([],0) and CONTEXT == 131072 and TARGET == 128000, "fixture")
         return 0
+    pair = args[:1] in (["--cache-pair"], ["--cache-wide"])
+    requested = 4096 if args[:1] == ["--cache-wide"] else 2048
+    if pair:
+        args = args[1:]
     if not args:
-        if input("Nano-Langtest mit sieben Anfragen starten? [ja/Nein] ").strip().lower() != "ja":
+        prompt = (f"Nano-Cachetest mit {requested} MiB und zwölf Anfragen starten?" if pair else
+                  "Nano-Langtest mit sieben Anfragen starten?")
+        if input(prompt + " [ja/Nein] ").strip().lower() != "ja":
             return 0
         path = api.select_model()
     elif len(args) == 2 and args[0] == "--model":
         path = args[1]
     else:
         raise Stop("arguments")
-    return launch(path) if path else 0
+    return launch(path, pair=pair, requested=requested) if path else 0
 
 
 if __name__ == "__main__":

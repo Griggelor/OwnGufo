@@ -41,7 +41,16 @@ def require(ok):
         raise ValueError("unmatched_series")
 
 
+def version(series):
+    versions = {r.get("package_version","G88") for r in series["runs"]}
+    require(len(versions) == 1)
+    actual = versions.pop()
+    require(actual in ("G88","G89") and series.get("package_version",actual) == actual)
+    return actual
+
+
 def validate(series):
+    version(series)
     exp = series["experiment"]
     order = profile88.plan(exp)
     require(series["verdict"]=="pass" and series["generation"]==88 and
@@ -81,6 +90,7 @@ def delta(runs,metric):
 def evaluate(noise,trial):
     require(noise["experiment"]=="noise" and trial["experiment"] not in ("noise","observe"))
     a,b=validate(noise),validate(trial)
+    require(version(noise)==version(trial))
     require(noise["id"]!=trial["id"] and not a.intersection(b))
     require(all(noise[k]==trial[k] for k in ("engine","model","weights","requested_context","display_driver")))
     x,y=noise["runs"][0],trial["runs"][0]
