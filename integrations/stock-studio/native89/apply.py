@@ -28,6 +28,11 @@ def edit(name, src):
             src=once(src,'      if (budget > policy82.cap)', '''      if (policy82.cap == (4ull << 30))
         std::fprintf(stderr, "G89 Nano extended checkpoint admission\\n");
       if (budget > policy82.cap)''')
+            src=once(src, "    backing->pool->GrowAhead(cache::kPreparedBackingBytes);",
+                     """    // G89. The isolated two-prefix trial must charge all host pages
+    // before the ready snapshot. A partial reserve is not a valid Plus run.
+    backing->pool->GrowAhead(policy82.active && policy82.cap == (4ull << 30)
+        ? allocation.blocks * allocation.block_bytes : cache::kPreparedBackingBytes);""")
         return src
     if name==ENGINE:
         return once(src, """  auto interval = [&](Point a, Point b, bool expected = true) {
