@@ -16,6 +16,8 @@ Die Matrix ordnet jede der 52 Aufgaben nach dem stärksten bisherigen Nachweis e
 
 [Sechs Arbeitspunkte mit Nachweisen](G89.md) · [CPU-Prüfung der GPU-Uhr](lab99/gpu/README.md) · [Zwei Präfixe](lab99/cache/README.md) · [MTP und Kopierlängen](lab99/policy/README.md)
 
+**[Prüfung WarpGrid #486](../../docs/review/warpgrid486/README.md).** S02/S05 und H01 um den Vergleich der Nano-Vorauswahl mit dem dichten Q8-Vorschlagskopf ergänzen. Für Q01/Q02 die tatsächliche DFlash2-Vokabulargröße und den wirksamen Softcap erfassen. Der bisherige Zähler `small_head_cycles` belegt diesen Pfad nicht. Hostproben und Gegenbeispiele sind im Prüfbericht verlinkt.
+
 Die ursprüngliche Matrix bleibt als Ausgangsbasis erhalten. Die folgenden Punkte ersetzen die damalige Reihenfolge. Die sechs Arbeiten sind im Testpaket enthalten. Kein Gerätepunkt wird allein wegen eines grünen Hosttests geschlossen.
 
 | Priorität | Bezug | Erreicht und noch offen |
