@@ -1,4 +1,4 @@
-name: OwnGufo G88 native pinned Windows build
+name: OwnGufo G89 native Windows build (G88 protocol)
 
 # Reusable native build for Windows validation (devlab-windows.yml) and the
 # release ZIP (windows-release.yml). Keep caches here so both callers share the
@@ -120,6 +120,7 @@ jobs:
             integrations/stock-studio/native86
             integrations/stock-studio/native87
             integrations/stock-studio/native88
+            integrations/stock-studio/native89
       - name: Apply hash-checked native overlay
         run: |
           python build/own/integrations/stock-studio/native82/apply.py .
@@ -150,6 +151,8 @@ jobs:
           }
           python -IB "build/own/integrations/stock-studio/native88/apply.py" .
           if ($LASTEXITCODE) { throw "G88 overlay mismatch" }
+          python -IB "build/own/integrations/stock-studio/native89/apply.py" .
+          if ($LASTEXITCODE) { throw "G89 overlay mismatch" }
           git diff --stat
 
       # The executable stays at the release tag. The packaging tools are main's,

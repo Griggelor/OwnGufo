@@ -1,0 +1,22 @@
+{
+  "src/models/nemochonk_nano/nemochonk_runner.cpp": [
+    "2b9dd31b904eb5a26a0feaa7ee968fb0bf2e082f7daa0805f5f92f9273292b09",
+    "69ad95c390b7826c11d06bb3a71dff4e2b3e8238cc4ef4f42592beae465f167b"
+  ],
+  "src/families/qwen/qwen4exp_engine/engine.cpp": [
+    "ebbc1b59c78694dfdd92db911a7aa20c59f2e56e251c72eb52b18e204a0e8cbe",
+    "f70cc267666d9e3a771485d203b2c90b2778c6e47638dccd8094800a8ea0fc36"
+  ],
+  "src/runtime/hip/component_cache_resources.cpp": [
+    "f2fd146992f579438df793b101afa0f0c2729e5d4f400b204560a2af14f07e7c",
+    "eaf77e86f6c285e4d4a2a9052d1216f6c9d357c16a1784348871c946a58945f4"
+  ],
+  "src/models/nemochonk_nano/nemochonk_engine.cpp": [
+    "9e217880183dd7767b24c950beb71e72c3bc0385f54cc2e6d16760f244c5c968",
+    "b92c32d956541d2cb19aed09bab0617566dea1bebe4b5bcee3aa59d61760260a"
+  ],
+  "src/models/nemochonk_nano/nemochonk_speculative.hpp": [
+    "4fbfa3e2e068035e17de3d481f09e590e84bcffb3a7532d75e6f794552527f31",
+    "6e9a1122442744b7feac944b7de26efa75e61dac2ee852aeb263bf9665e90f21"
+  ]
+}

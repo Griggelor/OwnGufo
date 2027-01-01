@@ -1,4 +1,4 @@
-name: OwnGufo G88 native
+name: OwnGufo G89 native (G88 protocol)
 on:
   push:
     branches: [studio]
@@ -6,6 +6,7 @@ on:
       - '.github/workflows/studio-g88.yml'
       - '.github/workflows/windows-g88.yml'
       - 'integrations/stock-studio/native88/**'
+      - 'integrations/stock-studio/native89/**'
   workflow_dispatch:
 permissions:
   contents: read
