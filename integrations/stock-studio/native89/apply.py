@@ -35,11 +35,16 @@ def edit(name, src):
         ? allocation.blocks * allocation.block_bytes : cache::kPreparedBackingBytes);""")
         return src
     if name==ENGINE:
+        src=once(src, "  auto us = [&](hipEvent_t a, hipEvent_t b) {",
+                 "  auto us = [&](hipEvent_t a, hipEvent_t b, float* raw = nullptr) {")
+        src=once(src, "    if (!(ms >= 0 && ms < 1000000)) {",
+                 "    if (raw) *raw = ms;\n    if (!(ms >= 0 && ms < 1000000)) {")
         return once(src, """  auto interval = [&](Point a, Point b, bool expected = true) {
     return expected ? us(at(a), at(b)) : -1;
   };""", """  // G89. Measure each boundary once, from one origin on its own
   // stream. Adjacent spans telescope, including very short empty spans.
   // Never subtract timestamps across streams or repair reversed events.
+  float raw89[Count]{};
   int offset89[Count]{};
   bool read89[Count]{};
   auto offset = [&](Point p) {
@@ -51,7 +56,7 @@ def edit(name, src):
         valid = false;
         offset89[p] = -1;
       } else {
-        offset89[p] = p == base ? 0 : us(at(base), at(p));
+        offset89[p] = p == base ? 0 : us(at(base), at(p), &raw89[p]);
       }
     }
     return offset89[p];
@@ -60,7 +65,7 @@ def edit(name, src):
     if (!expected) return -1;
     const int lo = offset(a);
     const int hi = offset(b);
-    if (lo < 0 || hi < lo) {
+    if (lo < 0 || hi < lo || raw89[b] < raw89[a]) {
       valid = false;
       return -1;
     }
