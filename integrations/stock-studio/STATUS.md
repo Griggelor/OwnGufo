@@ -1,6 +1,22 @@
-# OwnGufo · Stand 31.12.2026
+# OwnGufo · Stand 01.01.2027
 
 [Bedienung](README.md) · [Pakete](PORTABLE.md) · [Roadmap](ROADMAP.md) · [Bau](BUILD.md)
+
+## 01.01.2027 · G89 fertig gebaut und reproduziert
+
+[OwnGufo-G89-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/53144898631/artifacts/18403694332) · 152.319.922 Byte · 539 Nutzdateien und `manifest.json` · [Paketcommit 565b9bbc](https://github.com/Griggelor/OwnGufo/commit/565b9bbc0b58986ec7078bdfa460adc3a8df46c3)
+
+SHA-256 `593e932b033eeff8540ae5a25ddaeb498057a9b6fca23b8659a3a2d375bcec01`. Das direkte GitHub-Artefakt ist laut Aufbewahrungsfrist bis zum 31.01.2027 verfügbar.
+
+[Windows-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/53131156572) · [Herkunft und Binärprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/53143324816) · [Windows und Paket](https://github.com/Griggelor/OwnGufo/actions/runs/53143482884) · [Linux und Hostprüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/53143482906) · [Unabhängiger Nachbau](https://github.com/Griggelor/OwnGufo/actions/runs/53144898631)
+
+Windows bestand 1.255 von 1.255 Tests und weitere 38 ausgewählte Paketprüfungen. Unter Linux liefen 1.249 Tests erfolgreich durch, sechs wurden übersprungen. Der unabhängige Nachbau aus dem Windows-Adapter, der Engine und den neun Laborarchiven stimmt bytegenau mit dem fertigen ZIP überein. Zehn Laborprogramme wurden bereitgestellt, sechs beschädigte Paketvarianten abgewiesen und ein anschließender Qwen-Wiederanlauf geprüft. Die Ergebnisse enthalten keine Radeon-Messung mit Modellgewichten.
+
+Die früheren nativen Läufe [53129524007](https://github.com/Griggelor/OwnGufo/actions/runs/53129524007) und [53129854038](https://github.com/Griggelor/OwnGufo/actions/runs/53129854038) wurden durch Folgecommits zur vollständigen Vorbelegung und zur Erkennung von Zeitrücksprüngen unter 1 µs automatisch abgelöst. Die ausgelieferte Engine entstammt ausschließlich Lauf 53131156572. Der erste Hosttest zum Rücksprung um 0,3 µs reproduzierte die fehlerhafte Annahme. Der korrigierte C++-Pfad erkennt ihn. Im Test mit zehn simulierten Ereignissen blieben vier absichtlich ungültige Fälle gesperrt. Die künstliche Abweichung der direkten Intervallmessung verursachte nur in G88 einen weiteren Ausschluss.
+
+Die Hostprüfungen erfassten 1.536 Dispatches, 29 zurückgewiesene GPU-Mutationen und elf MTP-Szenarien in fünf Modi mit und ohne Profil. Der vierteilige Kontrollvergleich prüft gemischte Versionen, Energiepläne und die Übereinstimmung der aktiven Expertenmaske mit den beobachteten Breiten. Weitere Gegenfälle betreffen doppelte Schritte ohne Vorschlag, fehlende Marker und veränderte Dateien.
+
+[G88-Feldanalyse und G89-Testplan](G89.md). 32/32 korrekte Felder in beiden älteren Modellläufen. Der frühere Markerabbruch bleibt dokumentiert. Ein Leistungsgewinn ist noch offen.
 
 ## 31.12.2026 · G88 gebaut und unabhängig zusammengesetzt
 

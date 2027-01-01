@@ -1,6 +1,19 @@
 # OwnGufo für Windows x64 bauen
 
-[Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G88.md) · [Prüfstatus](STATUS.md)
+[Projektstart](../../START_HERE.md) · [Aktuelles Paket](PORTABLE.md) · [Feldversuch](G89.md) · [Prüfstatus](STATUS.md)
+
+## G89 · 01.01.2027
+
+[OwnGufo-G89-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/53144898631/artifacts/18403694332) · 152.319.922 Byte · 539 Nutzdateien und `manifest.json` · [Paketcommit 565b9bbc](https://github.com/Griggelor/OwnGufo/commit/565b9bbc0b58986ec7078bdfa460adc3a8df46c3)
+
+SHA-256 `593e932b033eeff8540ae5a25ddaeb498057a9b6fca23b8659a3a2d375bcec01`. Das direkte GitHub-Artefakt ist laut Aufbewahrungsfrist bis zum 31.01.2027 verfügbar.
+
+[Windows-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/53131156572) · [Herkunft und Binärprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/53143324816) · [Windows und Paket](https://github.com/Griggelor/OwnGufo/actions/runs/53143482884) · [Linux und Hostprüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/53143482906) · [Unabhängiger Nachbau](https://github.com/Griggelor/OwnGufo/actions/runs/53144898631)
+
+1. Für den binärgleichen Nachbau den Paketcommit `565b9bbc0b58986ec7078bdfa460adc3a8df46c3` und dessen [engine67.json](engine67.json) verwenden. Der native Commit [91624cae](https://github.com/Griggelor/OwnGufo/commit/91624cae478bb1f3f5703268d01b4b43bd2d4777) nutzt `studio-g88.yml` und `windows-g88.yml` mit Protokoll 88. Nach G88 wendet [native89/apply.py](native89/apply.py) auf den festgelegten Quellstand fünf hashgeprüfte Änderungen an.
+2. [studio-g89-digests.yml](../../.github/workflows/studio-g89-digests.yml) verifiziert beide Archive, die Herkunft und den neuen Marker. Die Engine-ZIP hat SHA-256 `5beccc7407dcbfcf6f78752166a32c7eb141b0f571c09fbe24a9d709b25a4bca`. Für `gufo.exe` gilt `a9f9da0c618567a151363486236ee015bb9694c96cd00e934a8a5340f6d0b5cb`, für die mitgelieferte HIP-Bibliothek `1742ada70fb013062b062f03d7720e7bddcf42c548388d1bb07c32f9ad5f7b16`.
+3. [studio-adapter.yml](../../.github/workflows/studio-adapter.yml) baut beide Starter, prüft das vollständige Manifest und testet die frische Installation mit kleinem Suchpfad. Die Zwischennamen tragen weiterhin G88. Der [Nachbau](../../.github/workflows/studio-g89-reproduce.yml) prüft 539 Nutzdateien und den SHA-256-Wert des gesamten Windows-ZIP. Die [neue Sammlung der neun Labore](https://github.com/Griggelor/OwnGufo/actions/runs/53144898631/artifacts/18403866644) hat SHA-256 `ac18cf3b2ccf60e909bf423513eb01a06d8e16fe6c2fd67dff9cd24edce6525e`. Die Herkunft im Paketcommit bleibt unverändert.
+4. Zum lokalen Nachweis an einem unveränderten, frisch entpackten Paket mit dem nachgetragenen G89-Eintrag aus [lab83/repack.py](lab83/repack.py) im Studio-Quellordner `python3 -IB lab83/repack.py /pfad/zum/entpackten/Paket` ausführen. Für die Arbeitskopie mit G89-Quellen siehe den letzten nativen Prüfschritt in [studio-host.yml](../../.github/workflows/studio-host.yml). Ein neuer Compilerlauf kann andere Binärdateien erzeugen. Die Bytegleichheit gilt für die geprüften Eingabearchive.
 
 ## G88 · 31.12.2026
 

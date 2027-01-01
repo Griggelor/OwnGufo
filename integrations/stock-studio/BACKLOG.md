@@ -1,8 +1,8 @@
-# OwnGufo · Entwicklungsbacklog mit Stand G88
+# OwnGufo · Entwicklungsbacklog mit Stand G89
 
-Stand 31.12.2026 · [Start](../../START_HERE.md) · [Roadmap](ROADMAP.md) · [Feldstand G87](G87.md#feldmessung-auf-der-8060s) · [Auswertung und Rechnungen](lab97/README.md) · [Tests](STATUS.md) · [Build](BUILD.md)
+Stand 01.01.2027 · [Start](../../START_HERE.md) · [Roadmap](ROADMAP.md) · [Feldstand G87](G87.md#feldmessung-auf-der-8060s) · [Auswertung und Rechnungen](lab97/README.md) · [Tests](STATUS.md) · [Build](BUILD.md)
 
-**Aktueller Stand.** [Umsetzung und verbleibende Nachweise je ID](lab98/README.md) · [Paket und Messanleitung](G88.md) · [Reihenfolge der Geräteproben](ROADMAP.md)
+**Ausgangsmatrix G88.** [Umsetzung und verbleibende Nachweise je ID](lab98/README.md) · [Paket und Messanleitung](G88.md) · [Reihenfolge der Geräteproben](ROADMAP.md)
 
 Die Matrix ordnet jede der 52 Aufgaben nach dem stärksten bisherigen Nachweis ein. Eine Änderung ist im Standard aktiv. 15 Aufgaben sind als separate Versuche erfasst, 11 als Prüfwerkzeuge und 19 als Hostprüfungen. Sechs bleiben mit konkreter Voraussetzung zurückgestellt. Die Einteilung beschreibt den Arbeitsstand. Für viele Aufgaben fehlen Geräte- oder Qualitätsnachweise.
 
@@ -11,6 +11,21 @@ Die Matrix ordnet jede der 52 Aufgaben nach dem stärksten bisherigen Nachweis e
 **Ausgangslage.** Kontrolliert lang 69,8–69,9 Token/s, kurz 74,8–74,9. Für die langen 718 Tokens müssen rund 3,10 s entfallen, um 100 zu erreichen. Selbst perfekte Annahme der vorhandenen Vorschläge bei fixierter Arbeit ergäbe erst 82,61. Es braucht günstigere Schritte und mehr verwertbare Ausgaben je Schritt. G87 Standard bleibt der Vergleich. Die kombinierte Variante lieferte 66,6 bei 512 Ausgaben. Für den freien G87-Chat fehlt noch die Messung.
 
 **52 Aufgaben in acht Bereichen.** Messung und Freigabe A01–A10, MTP S01–S09, Rumpf K01–K10, Wörterbuch L01–L06, Ausgabeprojektion H01–H04, Prefill und Cache P01–P05, Qwen4 Q01–Q03, Robustheit und Optionen R01–R05. Davon 8 in P0, 23 in P1, 15 in P2 und 6 in P3.
+
+## G89 · Fortschreibung der 52 Aufgaben
+
+[Sechs Arbeitspunkte mit Nachweisen](G89.md) · [CPU-Prüfung der GPU-Uhr](lab99/gpu/README.md) · [Zwei Präfixe](lab99/cache/README.md) · [MTP und Kopierlängen](lab99/policy/README.md)
+
+Die ursprüngliche Matrix bleibt als Ausgangsbasis erhalten. Die folgenden Punkte ersetzen die damalige Reihenfolge. Die sechs Arbeiten sind im Testpaket enthalten. Kein Gerätepunkt wird allein wegen eines grünen Hosttests geschlossen.
+
+| Priorität | Bezug | Erreicht und noch offen |
+|---|---|---|
+| P0 | A01–A06, A09–A10 | Binärnachbau, gemeinsame Zeitbasis, Messwertabgleich, Teilprofil und getrennter Kontrolllauf. Offen sind gültige GPU-Paare auf der 8060S, Streuung und Profilkosten. |
+| P0 | P01–P05 | Kapazitätsgrenze für zwei 128k-Verläufe nachgewiesen. Die Plus-Stufe fordert den größeren Pool vor Bereitschaft an. Belegung, Rückkehr und Shared-Reserve am Gerät prüfen. |
+| P1 | L01–L06 | Im Band 12–15 beginnt der Einzelversuch mit MTP. Geschützte Kopierlängen und Lernreihenfolge auf dem Host geprüft. Zeit und Qualität auf zusätzlichen Verläufen prüfen. |
+| P1 | K01–K10, H01–H04 | Kosten je Ausgabe und konsistente Aktivierungsbelege. Noch kein Nachweis für eine schnellere Geräteinstruktion oder eine geänderte Ausgabeprojektion. |
+| P1 | S01–S09 | Präfix-, Tiefen- und Verteilungsabgleich sowie Schwellenbereich für verworfene Folgezeilen. Kontrollierte Versuche zu tatsächlicher Übernahme und Verifikationskosten offen. |
+| unverändert | Q01–Q03, R01–R05 | Qwen-Start, Sprache und Bilder mit echten Gewichten sowie verbleibende Robustheits- und Freigabeaufgaben weiterführen. |
 
 ## Was jetzt zu entscheiden ist
 

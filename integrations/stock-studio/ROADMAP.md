@@ -2,6 +2,16 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## G89 · Reihenfolge nach dem Paketbau am 01.01.2027
+
+[Sechs Arbeitspunkte, Quellbelege und Messplan](G89.md) · [Start](README.md) · [Testbelege](STATUS.md)
+
+1. **Messung absichern.** Das gesamte ZIP in einen leeren Ordner entpacken und andere Modellserver beenden. Im Ordner `Adapter` zuerst `Nano-G89.cmd`, nur nach PASS anschließend `Nano-G89-Lang.cmd` ausführen. Die beiden `Nano-G89-survey-*.json` enthalten jeweils den Kontrolllauf und das Profil. Bei einem Teilprofil oder Fehler zunächst den Bericht auswerten. Ein Wechsel zu mehr Cache ist erst nach der separaten Gegenprobe `Nano-Cache-G89.cmd` und bei ausreichenden Reserven sinnvoll.
+2. **Kosten trennen.** Mit `Nano-Alltag-G89.cmd` den Betrieb ohne Schrittprotokoll prüfen. Erst bei vollständigen Profilen Kosten und Streuung mit `Nano-Vergleich-G89.cmd` einordnen. Mehrere Kopien desselben Einzelberichts nur einmal zählen.
+3. **Zwei Verläufe prüfen.** Vor der größeren Stufe die Rückkehr bei 65.528 und 128.000 Positionen auswerten. Bei bestätigter Vorbelegung ohne zwei tiefe Treffer Verdrängung, Fragmentierung und stabile Rückfallpunkte untersuchen.
+4. **Rumpf und Verifikation.** Die Pfade nach beobachteter Zielbreite und Warteanteil gruppieren. Erst `group` mit aktiver Kontrollstreuung, dann getrennt `lookup`, `worth` und `next3` gegen die unveränderte Auswahl. Lange Kopien bewahren. Pro Variante weitere Aufgaben und Seeds sowie korrekte freie Tool- und Bildantworten verlangen.
+5. **Freigabe.** Nach wiederholtem Vorteil bei gleicher Qualität, stabilen Speichermessungen und reproduzierter Pfadwahl gezielt einen Standardwechsel prüfen. Das Ziel von 100–130 Token/s bei langem Kontext ist weiterhin offen. Qwen4 Q8, Vision und das gesperrte Flash-Next bleiben im Backlog.
+
 ## G88 · Entwicklungsstand vom 31.12.2026
 
 [52 Einzelstände](lab98/README.md) · [Prüfkriterien](BACKLOG.md) · [Paket und Messung](G88.md) · [Feldbasis G87](lab97/README.md) · [Crucible](lab97/CRUCIBLE.md) · [Gufo](lab97/GUFO.md) · [MTP und Kopierverfahren](lab97/SAMPLING.md)

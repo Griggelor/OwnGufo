@@ -2,7 +2,25 @@
 
 **Arbeitszweig [studio](https://github.com/Griggelor/OwnGufo/tree/studio).** Dieser Fork enthält das vollständige Projekt für Windows, die Studio-Integration, die eigene Gufo-Engine, Prüfszenarien, Build-Workflows und Messhistorie. Zur Fortsetzung reicht dieses Repo. Vorherige Chats, lokale Pfade und das frühere Entwicklungsrepo sind entbehrlich. Private Gewichte, der reale Chatverlauf sowie Feldlogs bleiben außerhalb des Repos.
 
-**31.12.2026 · [G88](integrations/stock-studio/G88.md)** ist das aktuelle portable Windows-Testpaket für die Radeon 8060S.
+**01.01.2027 · [G89](integrations/stock-studio/G89.md)** ist das aktuelle Windows-Testpaket für die Radeon 8060S.
+
+[OwnGufo-G89-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/53144898631/artifacts/18403694332) · 152.319.922 Byte · 539 Nutzdateien und `manifest.json` · [Paketcommit 565b9bbc](https://github.com/Griggelor/OwnGufo/commit/565b9bbc0b58986ec7078bdfa460adc3a8df46c3)
+
+SHA-256 `593e932b033eeff8540ae5a25ddaeb498057a9b6fca23b8659a3a2d375bcec01`. Das direkte GitHub-Artefakt ist laut Aufbewahrungsfrist bis zum 31.01.2027 verfügbar.
+
+[Windows-Engine](https://github.com/Griggelor/OwnGufo/actions/runs/53131156572) · [Herkunft und Binärprüfung](https://github.com/Griggelor/OwnGufo/actions/runs/53143324816) · [Windows und Paket](https://github.com/Griggelor/OwnGufo/actions/runs/53143482884) · [Linux und Hostprüfungen](https://github.com/Griggelor/OwnGufo/actions/runs/53143482906) · [Unabhängiger Nachbau](https://github.com/Griggelor/OwnGufo/actions/runs/53144898631)
+
+Das Paket startet weiter mit einem Slot, StrictVRAM und Nano MTP. Das Standardbudget für Checkpoints beträgt bis zu 2.048 MiB. 4.096 MiB, andere Expertenzugriffe, die neue Wörterbuchreihenfolge und MTP-Tiefen sind getrennte Versuche. Die Adapter- und Ereignisversion G88 bleibt aus Kompatibilitätsgründen erhalten. Paketkennung und Startbanner tragen zusätzlich G89.
+
+Windows bestand 1.255 von 1.255 Tests und weitere 38 ausgewählte Paketprüfungen. Unter Linux liefen 1.249 Tests erfolgreich durch, sechs wurden übersprungen. Der unabhängige Nachbau aus dem Windows-Adapter, der Engine und den neun Laborarchiven stimmt bytegenau mit dem fertigen ZIP überein. Zehn Laborprogramme wurden bereitgestellt, sechs beschädigte Paketvarianten abgewiesen und ein anschließender Qwen-Wiederanlauf geprüft. Die Ergebnisse enthalten keine Radeon-Messung mit Modellgewichten.
+
+**Nächster Schritt**
+
+Das gesamte ZIP in einen leeren Ordner entpacken und andere Modellserver beenden. Im Ordner `Adapter` zuerst `Nano-G89.cmd`, nur nach PASS anschließend `Nano-G89-Lang.cmd` ausführen. Die beiden `Nano-G89-survey-*.json` enthalten jeweils den Kontrolllauf und das Profil. Bei einem Teilprofil oder Fehler zunächst den Bericht auswerten. Ein Wechsel zu mehr Cache ist erst nach der separaten Gegenprobe `Nano-Cache-G89.cmd` und bei ausreichenden Reserven sinnvoll.
+
+[Bedienung](integrations/stock-studio/README.md) · [Roadmap](integrations/stock-studio/ROADMAP.md) · [Backlog](integrations/stock-studio/BACKLOG.md) · [Bauanleitung](integrations/stock-studio/BUILD.md)
+
+## 31.12.2026 · [G88](integrations/stock-studio/G88.md) als Vorgänger
 
 [OwnGufo-G88-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/53035829647/artifacts/18358312621) · [Paketcommit 607a54d6](https://github.com/Griggelor/OwnGufo/commit/607a54d62a43579a6aa81b2cfc94e0f3c49e631b) · [Windows](https://github.com/Griggelor/OwnGufo/actions/runs/53034505504) · [Linux](https://github.com/Griggelor/OwnGufo/actions/runs/53035264648) · [Reproduktion](https://github.com/Griggelor/OwnGufo/actions/runs/53035829647)
 
