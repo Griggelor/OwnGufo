@@ -2,7 +2,7 @@
 
 **Arbeitszweig [studio](https://github.com/Griggelor/OwnGufo/tree/studio).** Dieser Fork enthält das vollständige Projekt für Windows, die Studio-Integration, die eigene Gufo-Engine, Prüfszenarien, Build-Workflows und Messhistorie. Zur Fortsetzung reicht dieses Repo. Vorherige Chats, lokale Pfade und das frühere Entwicklungsrepo sind entbehrlich. Private Gewichte, der reale Chatverlauf sowie Feldlogs bleiben außerhalb des Repos.
 
-**02.01.2027 · [Erste G89-Feldmessung](integrations/stock-studio/G89-FELD.md)** · [Aktuelle Prioritäten](integrations/stock-studio/ROADMAP.md). Nano 95B bleibt Hauptmodell. Der kurze Kontrolllauf bestand mit 32/32 Feldern, 2.207,8 Token/s Prefill und 74,6 Token/s Decode. Profil, Langlauf und Rückkehr in zwei Chats noch separat bewerten. Muse bleibt zurückgestellt. Es läuft keine neue Entwicklungsrunde.
+**02.01.2027 · [G89-Feldmessungen](integrations/stock-studio/G89-FELD.md)** · [Prioritäten](integrations/stock-studio/ROADMAP.md). Nano bleibt Hauptmodell. Beide Kontrollen und beide Beobachtungen lieferten 32/32 korrekte Felder. Kontrolle kurz 74,6 Token/s, lang 69,6 bei 128.000 frischen Eingabetokens und 2.655,1 Token/s Prefill. Beide GPU-Profile bleiben teilweise ungültig. Im separaten 2-GiB-Test gelangen beide Rückkehrvorgänge bei 65.528 und keiner bei 128.000. Der optionale [Plus-Test](integrations/stock-studio/lab99/cache/README.md) steht aus. Muse bleibt zurückgestellt. Keine neue Entwicklungsrunde.
 
 **01.01.2027 · [G89](integrations/stock-studio/G89.md)** ist das aktuelle Windows-Testpaket für die Radeon 8060S.
 
@@ -16,7 +16,7 @@ Das Paket startet weiter mit einem Slot, StrictVRAM und Nano MTP. Das Standardbu
 
 Windows bestand 1.255 von 1.255 Tests und weitere 38 ausgewählte Paketprüfungen. Unter Linux liefen 1.249 Tests erfolgreich durch, sechs wurden übersprungen. Der unabhängige Nachbau aus dem Windows-Adapter, der Engine und den neun Laborarchiven stimmt bytegenau mit dem fertigen ZIP überein. Zehn Laborprogramme wurden bereitgestellt, sechs beschädigte Paketvarianten abgewiesen und ein anschließender Qwen-Wiederanlauf geprüft. Die Ergebnisse enthalten keine Radeon-Messung mit Modellgewichten.
 
-**Nächster Schritt**
+**Ursprüngliche Testreihenfolge für G89**
 
 Das gesamte ZIP in einen leeren Ordner entpacken und andere Modellserver beenden. Im Ordner `Adapter` zuerst `Nano-G89.cmd`, nur nach PASS anschließend `Nano-G89-Lang.cmd` ausführen. Die beiden `Nano-G89-survey-*.json` enthalten jeweils den Kontrolllauf und das Profil. Bei einem Teilprofil oder Fehler zunächst den Bericht auswerten. Ein Wechsel zu mehr Cache ist erst nach der separaten Gegenprobe `Nano-Cache-G89.cmd` und bei ausreichenden Reserven sinnvoll.
 

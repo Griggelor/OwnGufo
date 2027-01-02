@@ -14,14 +14,14 @@ Die Matrix ordnet jede der 52 Aufgaben nach dem stärksten bisherigen Nachweis e
 
 ## 02.01.2027 · Laufende Auswertung vor weiterer Entwicklung
 
-[Roadmap](ROADMAP.md) · [Feldbefund und Quellen](G89-FELD.md). Diese Reihenfolge hat Vorrang vor den historischen Tabellen. Die bestehenden 52 IDs bleiben erhalten. Nur die kurze G89-Kontrolle liegt vor. Muse ist zurückgestellt.
+[Roadmap](ROADMAP.md) · [Feldbefund und Quellen](G89-FELD.md). Diese Reihenfolge hat Vorrang vor den historischen Tabellen. Die bestehenden 52 IDs bleiben erhalten. Zwei G89-Kontrollen, zwei Teilprofile und der 2-GiB-Cacheversuch mit zwölf Anfragen sind ausgewertet. Muse ist zurückgestellt.
 
 | Priorität | Bezug | Noch zu klären und Kriterium |
 |---|---|---|
-| P0 | A02–A06, A09–A10 | Kurzprofil zur Kontrolle zuordnen, danach Langpaar und Alltag prüfen. Eindeutige Läufe, vollständige Antwort, passende Zähler, keine fehlenden Profilgrenzen bei Kostenentscheidungen. |
-| P0 | P01, P03–P05, A08 | Getrennte Chats und Rücknahme einer langen Tool-Ausgabe getrennt werten. Beide Präfixe, Quelle, echte Restarbeit und Zeitgewinn gegenüber erzwungener Neuberechnung nachweisen. 2 GiB bleibt Standard. |
+| P0 | A02–A06, A09–A10 | Alle 460 Marker zugeordnet, 267 gültige Blockprofile. Embed-Messung, übrige ungültige Intervalle und Zeitbeziehungen prüfen. Erst vollständige Profile erlauben die Reihenfolge nach Kernelkosten. Alltag und Wiederholungen getrennt. |
+| P0 | P01, P03–P05, A08 | Mit 2 GiB bei 65.528 zwei volle RAM-Treffer, bei 128.000 zwei Fehltreffer. Plus-Versuch getrennt prüfen, bei 128k beide Rückkehrzeiten, Restarbeit und Speichergrenzen belegen. 2 GiB bleibt Standard. Rücknahme einer langen Tool-Ausgabe und Abfall bei wiederholtem Prefill separat untersuchen. |
 | P0 | P04–P05, R01 | Ursache je Verdrängung belegen. Belegte Einträge, freie und zusammenhängende Seiten, zurückgegebene Seiten, Druckereignis, Art der Sicherung und stabile Grenze erfassen. Bei 128 Einträgen #2796 gegen eine ruhende Unterhaltung prüfen. Bei Druck #2756 und #2755, bei fehlender Rückfallkopie #2757 separat beurteilen. Keine fingierte stabile Grenze. |
-| P1 | L01–L03, K01–K05 | Fünf kurze Kopierrunden mit Trefferlänge 12–15 ergeben 1/15 angenommene Vorschläge. Weitere Aufgaben und Seeds, Zeit pro Ausgabe und erste Ablehnung erfassen. Gute Kopien und gemessene Kontrollstreuung erhalten. |
+| P1 | L01–L03, K01–K05 | Trefferlänge 12–15 ergibt kurz 1/15, lang 7/42. Bei 16–32 lang 70/70 schützen. Weitere Aufgaben und Seeds, Zeit pro Ausgabe und erste Ablehnung erfassen. Gute Kopien und gemessene Kontrollstreuung erhalten. |
 | P1 | S01–S06, H01–H03 | Breite gegen Gesamtkosten paaren. Verlorene Masse in der Vorauswahl vor und nach Präsenzkorrektur messen. #2784 und WarpGrid #517 nur bei passendem belegtem Engpass weiterverfolgen. |
 | Nachrangig | Q01–Q03, L05 | Qwen4 #2750 als Korrektheitsfall prüfen, #2785 und #2789 als modellspezifische Experimente führen. Keine direkte Übertragung der Breite oder der Messwerte auf Nano. |
 
