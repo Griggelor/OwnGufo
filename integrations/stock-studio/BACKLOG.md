@@ -12,6 +12,19 @@ Die Matrix ordnet jede der 52 Aufgaben nach dem stärksten bisherigen Nachweis e
 
 **52 Aufgaben in acht Bereichen.** Messung und Freigabe A01–A10, MTP S01–S09, Rumpf K01–K10, Wörterbuch L01–L06, Ausgabeprojektion H01–H04, Prefill und Cache P01–P05, Qwen4 Q01–Q03, Robustheit und Optionen R01–R05. Davon 8 in P0, 23 in P1, 15 in P2 und 6 in P3.
 
+## 02.01.2027 · Laufende Auswertung vor weiterer Entwicklung
+
+[Roadmap](ROADMAP.md) · [Feldbefund und Quellen](G89-FELD.md). Diese Reihenfolge hat Vorrang vor den historischen Tabellen. Die bestehenden 52 IDs bleiben erhalten. Nur die kurze G89-Kontrolle liegt vor. Muse ist zurückgestellt.
+
+| Priorität | Bezug | Noch zu klären und Kriterium |
+|---|---|---|
+| P0 | A02–A06, A09–A10 | Kurzprofil zur Kontrolle zuordnen, danach Langpaar und Alltag prüfen. Eindeutige Läufe, vollständige Antwort, passende Zähler, keine fehlenden Profilgrenzen bei Kostenentscheidungen. |
+| P0 | P01, P03–P05, A08 | Getrennte Chats und Rücknahme einer langen Tool-Ausgabe getrennt werten. Beide Präfixe, Quelle, echte Restarbeit und Zeitgewinn gegenüber erzwungener Neuberechnung nachweisen. 2 GiB bleibt Standard. |
+| P0 | P04–P05, R01 | Ursache je Verdrängung belegen. Belegte Einträge, freie und zusammenhängende Seiten, zurückgegebene Seiten, Druckereignis, Art der Sicherung und stabile Grenze erfassen. Bei 128 Einträgen #2796 gegen eine ruhende Unterhaltung prüfen. Bei Druck #2756 und #2755, bei fehlender Rückfallkopie #2757 separat beurteilen. Keine fingierte stabile Grenze. |
+| P1 | L01–L03, K01–K05 | Fünf kurze Kopierrunden mit Trefferlänge 12–15 ergeben 1/15 angenommene Vorschläge. Weitere Aufgaben und Seeds, Zeit pro Ausgabe und erste Ablehnung erfassen. Gute Kopien und gemessene Kontrollstreuung erhalten. |
+| P1 | S01–S06, H01–H03 | Breite gegen Gesamtkosten paaren. Verlorene Masse in der Vorauswahl vor und nach Präsenzkorrektur messen. #2784 und WarpGrid #517 nur bei passendem belegtem Engpass weiterverfolgen. |
+| Nachrangig | Q01–Q03, L05 | Qwen4 #2750 als Korrektheitsfall prüfen, #2785 und #2789 als modellspezifische Experimente führen. Keine direkte Übertragung der Breite oder der Messwerte auf Nano. |
+
 ## G89 · Fortschreibung der 52 Aufgaben
 
 [Sechs Arbeitspunkte mit Nachweisen](G89.md) · [CPU-Prüfung der GPU-Uhr](lab99/gpu/README.md) · [Zwei Präfixe](lab99/cache/README.md) · [MTP und Kopierlängen](lab99/policy/README.md)
@@ -29,7 +42,7 @@ Die ursprüngliche Matrix bleibt als Ausgangsbasis erhalten. Die folgenden Punkt
 | P1 | S01–S09 | Präfix-, Tiefen- und Verteilungsabgleich sowie Schwellenbereich für verworfene Folgezeilen. Kontrollierte Versuche zu tatsächlicher Übernahme und Verifikationskosten offen. |
 | unverändert | Q01–Q03, R01–R05 | Qwen-Start, Sprache und Bilder mit echten Gewichten sowie verbleibende Robustheits- und Freigabeaufgaben weiterführen. |
 
-## Was jetzt zu entscheiden ist
+## Entscheidungsfolge vom 01.01.2027
 
 | Reihenfolge | Nächste Entscheidung | Beleg und Konsequenz |
 |---:|---|---|

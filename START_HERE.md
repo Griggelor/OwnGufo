@@ -2,6 +2,8 @@
 
 **Arbeitszweig [studio](https://github.com/Griggelor/OwnGufo/tree/studio).** Dieser Fork enthält das vollständige Projekt für Windows, die Studio-Integration, die eigene Gufo-Engine, Prüfszenarien, Build-Workflows und Messhistorie. Zur Fortsetzung reicht dieses Repo. Vorherige Chats, lokale Pfade und das frühere Entwicklungsrepo sind entbehrlich. Private Gewichte, der reale Chatverlauf sowie Feldlogs bleiben außerhalb des Repos.
 
+**02.01.2027 · [Erste G89-Feldmessung](integrations/stock-studio/G89-FELD.md)** · [Aktuelle Prioritäten](integrations/stock-studio/ROADMAP.md). Nano 95B bleibt Hauptmodell. Der kurze Kontrolllauf bestand mit 32/32 Feldern, 2.207,8 Token/s Prefill und 74,6 Token/s Decode. Profil, Langlauf und Rückkehr in zwei Chats noch separat bewerten. Muse bleibt zurückgestellt. Es läuft keine neue Entwicklungsrunde.
+
 **01.01.2027 · [G89](integrations/stock-studio/G89.md)** ist das aktuelle Windows-Testpaket für die Radeon 8060S.
 
 [OwnGufo-G89-StrictVRAM-Windows-x64.zip](https://github.com/Griggelor/OwnGufo/actions/runs/53144898631/artifacts/18403694332) · 152.319.922 Byte · 539 Nutzdateien und `manifest.json` · [Paketcommit 565b9bbc](https://github.com/Griggelor/OwnGufo/commit/565b9bbc0b58986ec7078bdfa460adc3a8df46c3)

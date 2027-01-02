@@ -2,6 +2,22 @@
 
 [Projektstart](../../START_HERE.md) · [Teststand](STATUS.md) · [Pakete](PORTABLE.md) · [Build](BUILD.md) · [G64 im Detail](G64.md) · [Rulith-Erfahrungen](TRANSFER.md)
 
+## 02.01.2027 · Nano bleibt Hauptmodell
+
+[Messstand und Quellenprüfung](G89-FELD.md) · [Backlog](BACKLOG.md) · [Cacheversuch](lab99/cache/README.md) · [MTP und Wörterbuch](lab99/policy/README.md)
+
+Dieser Abschnitt bestimmt die Reihenfolge. Die älteren Abschnitte halten den damaligen Stand fest. G89 bleibt das Testpaket. Aktuell nur Auswertung und Planung. Keine neue Engine, keine Übernahme aus Gufo und keine Änderung der Standardwerte.
+
+**Ziel.** Korrekte vollständige Nano-Antworten auf Windows 11 / Radeon 8060S mit einem Slot, StrictVRAM, bisherigen Q4-Gewichten, MTP und vollem Q8-Zielkopf. 100–130 Token/s Decode bei rund 130k und 2.500–3.000 Token/s frischer Prefill bleiben offen. Für die Nutzung zählen auch die Zeit bis zur ersten Ausgabe und zur korrekten Antwort einschließlich Wiederanlauf. Muse bleibt wegen Prefill und bislang unzureichend belegter Leistung im langen Chat zurückgestellt. Kein Muse-Port und kein Modellwechsel. Qwen4 bleibt ein separater Kompatibilitätspfad.
+
+1. **P0 · G89 auswerten, bevor sich der Vergleichsstand ändert.** Kurz ist nur die Kontrolle mit Schrittzählern belegt. Eingehende Einzel- und Sammelberichte anhand der Laufkennung zusammenführen. Kontrolle, Profil und Alltag getrennt bewerten. Frische 128.000 Eingabetokens im 131.072er-Slot von einer warmen Fortsetzung trennen. 32/32 Prüffelder, korrektes Ende, Pfad, Leistungseinstellung, Antwortlänge und Versionsgleichheit prüfen. Fehlende GPU-Zeiten sperren Aussagen zu einzelnen Kerneln, nicht die separat bestätigte Antwort.
+2. **P0 · Rückkehr nach langen Verläufen.** Zuerst A/B/A/B bei 65.528 und 128.000 mit 2.048 MiB auswerten. Die optionale 4.096-MiB-Stufe bleibt an die [bisherigen Reserve- und Abbruchregeln](lab99/cache/README.md) gebunden. Ein eigener Fall ist A → A mit langem Werkzeugergebnis → A. Dafür kompakte und große Änderungen sowie eine Neuberechnung mit identischer Eingabe vergleichen. Volle Tabelle, Seitenmangel, fehlendes stabiles Präfix und Speicherdruck getrennt untersuchen. Gufo #2796 ist nur beim ersten Fall ein direkter Kandidat. Keine pauschale Erhöhung von Cache oder Chunkgröße.
+3. **P1 · Kosten pro korrektem Ausgabetoken.** Erst brauchbare GPU-Profile und Streuung nachweisen. Zielarbeit nach Zeilenbreite, Vorgänger, wiederholter Arbeit, Experten und Kontext trennen. Den G89-Versuch `group` mit Kontrollstreuung bewerten. Wörterbuch 12–15 gegen MTP isolieren, 8–11 und 16–32 schützen. Danach `worth` und `next3` einzeln. Für jede Variante volle Antwortzeit samt zusätzlicher Vorschlagsarbeit und verworfenen Zeilen vergleichen. Die bereits beobachtete Akzeptanz ist kein kausaler Vergleich fester Tiefen.
+4. **P1 · Qualität der Nano-Vorauswahl.** Auf denselben MTP-Zuständen den Verlust nach 2.048 und nach 32 Kandidaten getrennt gegen die dichte Q8-Vorschlagsprojektion messen. Dasselbe mit Präsenzstrafe, danach Abgleich mit der finalen Zielverteilung. Die teure Referenz aus den Zeitläufen heraushalten. Die Speicheridee aus Gufo #2784 folgt erst bei tatsächlichem Engpass. Den Startpfad mit Min-p und aktivierter Präsenzstrafe als eigene Last behandeln.
+5. **P1 · Frischer Prefill und Alltag.** Kalte Eingabe, kleiner Nachtrag, Rückkehr und vorangehende Kontextablehnungen einzeln bilanzieren. Gegen Gufo nur bei übereinstimmenden Gewichten, Parametern, Prompt und Wiederverwendung vergleichen. Eigene Bild-, Werkzeug- und freie Antworten bleiben erforderlich. Kein Standardwechsel ohne wiederholte Vorteile bei gleicher Qualität, Speicherreserve und nachgewiesenem Ausführungspfad.
+
+**Nachrückende Themen.** Qwen4 Q8, Sprache, Vision und das Reasoning-Ende bei langen Kopien bleiben offen. Flash Next bleibt gesperrt. Muse wird erst bei neuem Nutzennachweis zu kaltem Prefill, langer Ausgabe und Alltagsqualität erneut priorisiert.
+
 ## G89 · Reihenfolge nach dem Paketbau am 01.01.2027
 
 [Sechs Arbeitspunkte, Quellbelege und Messplan](G89.md) · [Start](README.md) · [Testbelege](STATUS.md)
